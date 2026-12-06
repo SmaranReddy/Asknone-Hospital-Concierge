@@ -57,6 +57,10 @@ $env:ASKNONE_DB_PATH = "$PWD\scratch.db"; streamlit run app.py
 
 Older databases are migrated in place on start-up (new columns/tables are added, conversations silenced by the old behaviour are released, old "return to AI" closures are labelled `CLOSED_LEGACY`). Edited demo records are not overwritten on restart; `Store.reset_demo_data()` restores the seed data.
 
+## Optional Claude routing fallback
+
+Off by default. With `pip install -r requirements-llm.txt` and `ASKNONE_USE_LLM=1` plus `ANTHROPIC_API_KEY`, messages the rules classify as `general_coordination` are sent (text only) to Claude, which may only pick a label from the existing intent list. Replies stay deterministic templates, danger signs are decided by rules before this runs, and all identity/privacy gates still apply. Each use is audited as `routing.llm_fallback`. See `asknone_hospital/llm_router.py`.
+
 ## Run the tests
 
 ```bash

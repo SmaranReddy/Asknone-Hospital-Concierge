@@ -12,7 +12,7 @@ from .constants import (
     STAGE_OWNERS, HANDOFF_PROFILES, FALLBACK_PROFILE, DEMO_STAFF, DEMO_HOSPITAL_INFO, WAIT_ESCALATION_MINUTES,
     OPEN_STATUSES, JOURNEY_STAGES,
 )
-from . import nlu, memory
+from . import nlu, memory, llm_router
 from .nlu import normalize, classify_intent, detect_language, extract_slots, make_summary, fmt_due
 from .replies import say, sub, EMERGENCY_EN, EMERGENCY_HI
 from .storage import profile_for
@@ -175,6 +175,12 @@ def handle_message(store, patient, conversation_id: str, text: str, role: Option
                     "message.queued_for_human", {"message": text})
         return {"reply": None, "intent": "human_active", "handoff_id": None, "status": "HUMAN_ACTIVE",
                 "notice": say(lang, "human_active")}
+
+    if intent == "general_coordination" and not nlu.is_injection(text) and not nlu.unsupported_script(text):
+        guess = llm_router.classify_fallback(text, HANDLERS)   # optional; None unless ASKNONE_USE_LLM is on
+        if guess:
+            store.audit(patient["id"], conversation_id, None, "system", "routing.llm_fallback", {"intent": guess})
+            intent = guess
 
     status, reply = _route(turn, intent)
     _remember_from_message(store, patient, conversation_id, text, role, speaker, now)
