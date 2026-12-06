@@ -1,0 +1,883 @@
+"""SQLite persistence and the human-handoff state machine.
+
+Conversation ownership rules (see ARCHITECTURE.md):
+  * conversations.owner_mode is 'AI' or 'HUMAN'.
+  * It becomes 'HUMAN' ONLY when a staff member accepts a handoff (PENDING -> HUMAN_ACTIVE).
+  * It returns to 'AI' only when the staff member resolves the handoff or explicitly returns control,
+    and only if no other handoff on the same conversation is still HUMAN_ACTIVE.
+  * Creating, routing or approving something never changes ownership by itself.
+Every state change is a single conditional UPDATE inside a BEGIN IMMEDIATE transaction, so two staff members
+acting at once cannot both succeed.
+"""
+import json
+import os
+import sqlite3
+import uuid
+from contextlib import contextmanager
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Optional
+
+from .constants import (
+    JOURNEY_STAGES, STAGE_OWNERS, DEMO_STAFF, ESCALATION_CHAIN, ESCALATED_SLA_MINUTES,
+    HANDOFF_PROFILES, FALLBACK_PROFILE, OPEN_STATUSES, FOLLOWUP_DAYS,
+)
+from .replies import say
+from . import memory as mem
+from .seed import DEMO_PATIENTS, PATIENT_FACTS, SEED_CONTENT, SEED_FOLLOWUPS, PREP_ITEMS, SEED_PREP
+
+PROFILE_KEYS = ("insurance_type", "out_of_state", "documents", "documents_pending", "language_pref", "insurance_provider", "employer_name",
+                "travel_origin", "accommodation_needed", "attendant_required", "attendant_name", "preferred_contact_method",
+                "appointment_type_preference")
+PATIENT_COLUMNS = {"name", "age", "language", "hospital", "specialty", "stage", "owner", "family_contact", "visit_date",
+                   "appointment_status", "insurance_status", "insurance_detail", "estimate_inr", "running_bill_inr",
+                   "bill_note", "next_update", "last_doctor_update", "journey_note"}
+
+
+def _iso(now: Optional[datetime] = None) -> str:
+    now = now or datetime.now(timezone.utc)
+    if now.tzinfo is None:
+        now = now.replace(tzinfo=timezone.utc)
+    return now.astimezone(timezone.utc).isoformat(timespec="seconds")
+
+
+def utcnow() -> str:
+    return _iso()
+
+
+def default_db_path() -> str:
+    return os.environ.get("ASKNONE_DB_PATH", str(Path(__file__).resolve().parent.parent / "data" / "asknone_demo.db"))
+
+
+def profile_for(handoff_type: str):
+    return HANDOFF_PROFILES.get(handoff_type, FALLBACK_PROFILE)
+
+
+class Store:
+    def __init__(self, db_path: Optional[str] = None):
+        self.db_path = db_path or default_db_path()
+        Path(self.db_path).parent.mkdir(parents=True, exist_ok=True)
+        self.last_error = ""
+        self.init_db()
+        self.seed_patients()
+
+    # ------------------------------------------------------------------ connection
+    @contextmanager
+    def connect(self, write: bool = True):
+        con = sqlite3.connect(self.db_path, timeout=20, isolation_level=None)
+        con.row_factory = sqlite3.Row
+        con.execute("PRAGMA foreign_keys = ON")
+        try:
+            if write:
+                con.execute("BEGIN IMMEDIATE")
+            yield con
+            if write:
+                con.execute("COMMIT")
+        except Exception:
+            if write:
+                try:
+                    con.execute("ROLLBACK")
+                except sqlite3.Error:
+                    pass
+            raise
+        finally:
+            con.close()
+
+    # ------------------------------------------------------------------ schema
+    def init_db(self):
+        with self.connect(False) as con:
+            con.executescript("""
+            CREATE TABLE IF NOT EXISTS patients (
+                id TEXT PRIMARY KEY, name TEXT NOT NULL, age INTEGER, language TEXT, hospital TEXT, specialty TEXT,
+                stage INTEGER NOT NULL, owner TEXT, family_contact TEXT, visit_date TEXT, appointment_status TEXT,
+                insurance_status TEXT, insurance_detail TEXT, estimate_inr INTEGER, running_bill_inr INTEGER,
+                bill_note TEXT, next_update TEXT, last_doctor_update TEXT, journey_note TEXT, updated_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS patient_facts (
+                patient_id TEXT NOT NULL REFERENCES patients(id), key TEXT NOT NULL, value TEXT,
+                PRIMARY KEY (patient_id, key)
+            );
+            CREATE TABLE IF NOT EXISTS conversations (
+                id TEXT PRIMARY KEY, patient_id TEXT NOT NULL REFERENCES patients(id),
+                owner_mode TEXT NOT NULL DEFAULT 'AI', created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS messages (
+                id INTEGER PRIMARY KEY AUTOINCREMENT, conversation_id TEXT NOT NULL REFERENCES conversations(id),
+                sender TEXT NOT NULL, body TEXT NOT NULL, created_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS handoffs (
+                id TEXT PRIMARY KEY, patient_id TEXT NOT NULL REFERENCES patients(id),
+                conversation_id TEXT NOT NULL REFERENCES conversations(id),
+                handoff_type TEXT NOT NULL, priority TEXT NOT NULL DEFAULT 'NORMAL', status TEXT NOT NULL DEFAULT 'PENDING',
+                assigned_to TEXT NOT NULL, requested_by TEXT NOT NULL DEFAULT 'AI assistant', summary TEXT NOT NULL,
+                transcript_json TEXT NOT NULL, latest_request TEXT NOT NULL, reviewer_note TEXT, accepted_by TEXT,
+                created_at TEXT NOT NULL, updated_at TEXT NOT NULL, resolved_at TEXT
+            );
+            CREATE TABLE IF NOT EXISTS audit_events (
+                id INTEGER PRIMARY KEY AUTOINCREMENT, patient_id TEXT, conversation_id TEXT, handoff_id TEXT,
+                actor TEXT NOT NULL, event_type TEXT NOT NULL, details TEXT NOT NULL, created_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS clinical_content (
+                id INTEGER PRIMARY KEY AUTOINCREMENT, seed_key TEXT UNIQUE, patient_id TEXT NOT NULL REFERENCES patients(id),
+                kind TEXT NOT NULL, body TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'DRAFT', source TEXT NOT NULL,
+                author TEXT, reviewed_by TEXT, reviewed_at TEXT, created_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS followups (
+                id INTEGER PRIMARY KEY AUTOINCREMENT, patient_id TEXT NOT NULL REFERENCES patients(id),
+                day INTEGER NOT NULL, due_date TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'SCHEDULED',
+                reported_text TEXT, updated_at TEXT, UNIQUE(patient_id, day)
+            );
+            CREATE TABLE IF NOT EXISTS prep_items (
+                patient_id TEXT NOT NULL REFERENCES patients(id), item TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'PENDING',
+                updated_by TEXT, updated_at TEXT, PRIMARY KEY (patient_id, item)
+            );
+            CREATE INDEX IF NOT EXISTS idx_messages_conversation ON messages(conversation_id, id);
+            CREATE INDEX IF NOT EXISTS idx_handoffs_status ON handoffs(status, priority, created_at);
+            CREATE INDEX IF NOT EXISTS idx_audit_patient ON audit_events(patient_id, id);
+            """)
+        with self.connect() as con:
+            # Migrations for databases created by earlier versions of the prototype.
+            self._ensure_columns(con, "conversations", {"context_json": "TEXT", "role": "TEXT", "speaker_name": "TEXT"})
+            self._ensure_columns(con, "messages", {"sender_role": "TEXT"})
+            self._ensure_columns(con, "handoffs", {
+                "stage": "INTEGER", "reason": "TEXT", "next_step": "TEXT", "due_at": "TEXT", "due_kind": "TEXT",
+                "escalation_level": "INTEGER DEFAULT 0", "assigned_person": "TEXT", "resolved_by": "TEXT",
+                "confirmed_at": "TEXT", "reopened_count": "INTEGER DEFAULT 0", "context_json": "TEXT",
+                "records_json": "TEXT", "original_assigned_to": "TEXT", "accepted_at": "TEXT",
+                "first_response_at": "TEXT", "sla_breached": "INTEGER DEFAULT 0",
+            })
+            self._normalise_legacy(con)
+            self._migrate_reported(con)
+
+    @staticmethod
+    def _migrate_reported(con):
+        """Import the first version's flat patient_facts['reported'] blob into structured, provenance-tagged memory (idempotent)."""
+        for row in con.execute("SELECT patient_id, value FROM patient_facts WHERE key='reported'").fetchall():
+            try:
+                old = json.loads(row["value"]) or {}
+            except ValueError:
+                old = {}
+            memory = Store._memory(con, row["patient_id"])
+            conv = {"insurance_type": old.get("insurance_type"), "out_of_state": old.get("out_of_state") or None,
+                    "preferred_language": old.get("language_pref"),
+                    "documents": {d: "provided" for d in (old.get("documents") or [])} or None}
+            for k, v in conv.items():
+                nv = mem.validate_fact(k, v) if v is not None else None
+                if nv is not None and k not in memory:
+                    memory[k] = {"value": nv, "source": "patient_reported", "status": "unverified", "updated_at": utcnow(), "conversation_id": None}
+            con.execute("INSERT OR REPLACE INTO patient_facts(patient_id,key,value) VALUES(?,?,?)",
+                        (row["patient_id"], "memory", json.dumps(memory, ensure_ascii=False)))
+            con.execute("DELETE FROM patient_facts WHERE patient_id=? AND key='reported'", (row["patient_id"],))
+
+    @staticmethod
+    def _normalise_legacy(con):
+        """Idempotent clean-up of databases written by the first prototype version.
+
+        * Old code put a conversation into HUMAN mode as soon as a handoff was *created*. Under the current rules a conversation is
+          HUMAN only while some handoff is HUMAN_ACTIVE, so release any conversation that nobody actually owns.
+        * Old code treated 'return to AI' as a CLOSURE (it set resolved_at). The current code keeps such an issue open and never sets
+          resolved_at on return, so RETURNED_TO_AI + resolved_at marks a legacy closure. It is labelled CLOSED_LEGACY, not RESOLVED,
+          because no patient confirmation was ever collected.
+        """
+        con.execute("UPDATE conversations SET owner_mode='AI' WHERE owner_mode='HUMAN' AND NOT EXISTS "
+                    "(SELECT 1 FROM handoffs h WHERE h.conversation_id=conversations.id AND h.status='HUMAN_ACTIVE')")
+        con.execute("UPDATE handoffs SET status='CLOSED_LEGACY', due_at=NULL WHERE status='RETURNED_TO_AI' AND resolved_at IS NOT NULL")
+
+    @staticmethod
+    def _ensure_columns(con, table, columns):
+        existing = {r["name"] for r in con.execute(f"PRAGMA table_info({table})").fetchall()}
+        for col, decl in columns.items():
+            if col not in existing:
+                con.execute(f"ALTER TABLE {table} ADD COLUMN {col} {decl}")
+
+    def seed_patients(self):
+        now = utcnow()
+        with self.connect() as con:
+            for p in DEMO_PATIENTS:
+                con.execute("""INSERT OR IGNORE INTO patients
+                (id,name,age,language,hospital,specialty,stage,owner,family_contact,visit_date,appointment_status,
+                 insurance_status,insurance_detail,estimate_inr,running_bill_inr,bill_note,next_update,last_doctor_update,
+                 journey_note,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                    (p["id"], p["name"], p["age"], p["language"], p["hospital"], p["specialty"], p["stage"], p["owner"],
+                     p["family_contact"], p["visit_date"], p["appointment_status"], p["insurance_status"], p["insurance_detail"],
+                     p["estimate_inr"], p["running_bill_inr"], p["bill_note"], p["next_update"], p["last_doctor_update"],
+                     p["journey_note"], now))
+            for pid, facts in PATIENT_FACTS.items():
+                for k, v in facts.items():
+                    con.execute("INSERT OR IGNORE INTO patient_facts(patient_id,key,value) VALUES(?,?,?)",
+                                (pid, k, json.dumps(v, ensure_ascii=False)))
+            for c in SEED_CONTENT:
+                con.execute("""INSERT OR IGNORE INTO clinical_content(seed_key,patient_id,kind,body,status,source,author,reviewed_by,reviewed_at,created_at)
+                    VALUES(?,?,?,?,?,?,?,?,?,?)""",
+                            (f"{c['patient_id']}:{c['kind']}", c["patient_id"], c["kind"], c["body"], c["status"], c["source"],
+                             c["author"], c["reviewed_by"], now if c["reviewed_by"] else None, now))
+            for pid, day, due, status, text in SEED_FOLLOWUPS:
+                con.execute("INSERT OR IGNORE INTO followups(patient_id,day,due_date,status,reported_text,updated_at) VALUES(?,?,?,?,?,?)",
+                            (pid, day, due, status, text, now))
+            for pid, items in SEED_PREP.items():
+                for item in PREP_ITEMS:
+                    con.execute("INSERT OR IGNORE INTO prep_items(patient_id,item,status,updated_at) VALUES(?,?,?,?)",
+                                (pid, item, items.get(item, "PENDING"), now))
+
+    # ------------------------------------------------------------------ patients
+    def list_patients(self):
+        with self.connect(False) as con:
+            rows = con.execute("SELECT * FROM patients ORDER BY id").fetchall()
+            return [self._patient_dict(con, r) for r in rows]
+
+    def get_patient(self, patient_id: str):
+        with self.connect(False) as con:
+            row = con.execute("SELECT * FROM patients WHERE id=?", (patient_id,)).fetchone()
+            return self._patient_dict(con, row) if row else None
+
+    @staticmethod
+    def _patient_dict(con, row):
+        d = dict(row)
+        d["stage_name"] = JOURNEY_STAGES[d["stage"] - 1]
+        d["stage_owner"] = STAGE_OWNERS[d["stage"]]
+        facts = {}
+        for r in con.execute("SELECT key,value FROM patient_facts WHERE patient_id=?", (d["id"],)).fetchall():
+            try:
+                facts[r["key"]] = json.loads(r["value"])
+            except (TypeError, ValueError):
+                facts[r["key"]] = r["value"]
+        d["reported"] = facts.pop("reported", {}) or {}
+        d["facts"] = facts
+        return d
+
+    def update_patient(self, patient_id: str, **fields):
+        bad = set(fields) - PATIENT_COLUMNS
+        if bad:
+            raise ValueError(f"Unknown patient field(s): {sorted(bad)}")
+        if not fields:
+            return
+        sets = ",".join(f"{k}=?" for k in fields)
+        with self.connect() as con:
+            con.execute(f"UPDATE patients SET {sets}, updated_at=? WHERE id=?", (*fields.values(), utcnow(), patient_id))
+            self._audit(con, patient_id, None, None, "system", "patient.record_updated", {"fields": sorted(fields)})
+
+    def set_fact(self, patient_id: str, key: str, value):
+        with self.connect() as con:
+            con.execute("INSERT OR REPLACE INTO patient_facts(patient_id,key,value) VALUES(?,?,?)",
+                        (patient_id, key, json.dumps(value, ensure_ascii=False)))
+
+    # ------------------------------------------------------------------ conversations
+    def create_conversation(self, patient_id: str, role: str = "patient", speaker_name: Optional[str] = None) -> str:
+        cid = "CONV-" + uuid.uuid4().hex[:10].upper()
+        now = utcnow()
+        with self.connect() as con:
+            con.execute("INSERT INTO conversations(id,patient_id,owner_mode,created_at,updated_at,context_json,role,speaker_name) VALUES(?,?,?,?,?,?,?,?)",
+                        (cid, patient_id, "AI", now, now, "{}", role, speaker_name))
+            self._audit(con, patient_id, cid, None, "system", "conversation.created", {"conversation_id": cid})
+        return cid
+
+    def get_conversation(self, conversation_id: str):
+        with self.connect(False) as con:
+            row = con.execute("SELECT * FROM conversations WHERE id=?", (conversation_id,)).fetchone()
+        if not row:
+            return None
+        d = dict(row)
+        d["context"] = json.loads(d.pop("context_json") or "{}")
+        return d
+
+    def get_latest_conversation(self, patient_id: str):
+        with self.connect(False) as con:
+            row = con.execute("SELECT id FROM conversations WHERE patient_id=? ORDER BY created_at DESC, rowid DESC LIMIT 1",
+                              (patient_id,)).fetchone()
+        return self.get_conversation(row["id"]) if row else None
+
+    def get_context(self, conversation_id: str) -> dict:
+        """Conversation context, with persistent patient memory as defaults (conversation values win)."""
+        conv = self.get_conversation(conversation_id)
+        if not conv:
+            return {}
+        with self.connect(False) as con:
+            ctx = self.memory_to_context(self._memory(con, conv["patient_id"]))
+        ctx.update(conv["context"])
+        return ctx
+
+    def update_context(self, conversation_id: str, **updates):
+        """Update CONVERSATION context only (topic, requested speciality ...). Patient-level facts go through remember()."""
+        with self.connect() as con:
+            row = con.execute("SELECT context_json FROM conversations WHERE id=?", (conversation_id,)).fetchone()
+            if not row:
+                raise KeyError("Unknown conversation")
+            ctx = json.loads(row["context_json"] or "{}")
+            for k, v in updates.items():
+                if k in PROFILE_KEYS:
+                    continue            # persistent patient memory is never stored per conversation
+                if v is None:
+                    ctx.pop(k, None)
+                else:
+                    ctx[k] = v
+            con.execute("UPDATE conversations SET context_json=?, updated_at=? WHERE id=?",
+                        (json.dumps(ctx, ensure_ascii=False), utcnow(), conversation_id))
+
+    # ------------------------------------------------------------------ persistent patient memory
+    def get_memory(self, patient_id: str) -> dict:
+        """{key: {value, source, status, updated_at, conversation_id}} for this patient only."""
+        with self.connect(False) as con:
+            return self._memory(con, patient_id)
+
+    @staticmethod
+    def _memory(con, patient_id):
+        row = con.execute("SELECT value FROM patient_facts WHERE patient_id=? AND key='memory'", (patient_id,)).fetchone()
+        try:
+            data = json.loads(row["value"]) if row and row["value"] else {}
+        except ValueError:
+            data = {}
+        return data if isinstance(data, dict) else {}
+
+    def remember(self, patient_id: str, key: str, value, source: str = "patient_reported", conversation_id: Optional[str] = None,
+                 actor: str = "patient", only_if_absent: bool = False, now: Optional[datetime] = None) -> str:
+        """Validate and store one administrative fact. Returns recorded | updated | unchanged | blocked | invalid.
+
+        * the value must pass memory.validate_fact (no clinical content, no free text beyond short names)
+        * a lower-trust source never overwrites a higher-trust one (patient < staff < hospital record); LLM candidates never overwrite anything
+        """
+        if source not in mem.SOURCE_RANK:
+            raise ValueError("Unknown memory source")
+        norm = mem.validate_fact(key, value)
+        if norm is None:
+            return "invalid"
+        now_s = _iso(now)
+        with self.connect() as con:
+            if not con.execute("SELECT 1 FROM patients WHERE id=?", (patient_id,)).fetchone():
+                raise KeyError(patient_id)
+            memory = self._memory(con, patient_id)
+            old = memory.get(key)
+            if old is not None and (only_if_absent or source == "patient_reported_llm"):
+                return "unchanged"
+            if old is not None and mem.SOURCE_RANK[source] < mem.SOURCE_RANK.get(old.get("source"), 1):
+                self._audit(con, patient_id, conversation_id, None, actor, "memory.conflict_blocked",
+                            {"key": key, "kept_source": old.get("source"), "attempted_source": source}, now)
+                return "blocked"
+            if key == "documents":
+                norm = mem.merge_documents(old["value"] if old else None, norm)
+            if old is not None and old.get("value") == norm and old.get("source") == source:
+                return "unchanged"
+            memory[key] = {"value": norm, "source": source, "status": mem.STATUS_FOR[source], "updated_at": now_s,
+                           "conversation_id": conversation_id}
+            con.execute("INSERT OR REPLACE INTO patient_facts(patient_id,key,value) VALUES(?,?,?)",
+                        (patient_id, "memory", json.dumps(memory, ensure_ascii=False)))
+            self._audit(con, patient_id, conversation_id, None, actor, "memory.recorded" if old is None else "memory.updated",
+                        {"key": key, "from": (old or {}).get("value"), "to": norm, "source": source}, now)
+            return "recorded" if old is None else "updated"
+
+    def correct_memory(self, patient_id: str, key: str, value, by: str) -> str:
+        """Authorised staff correction (source staff_entered; outranks anything the patient reported)."""
+        if not (by or "").strip():
+            raise ValueError("Staff name required")
+        return self.remember(patient_id, key, value, source="staff_entered", actor=by.strip())
+
+    def forget_memory(self, patient_id: str, key: str, by: str) -> bool:
+        with self.connect() as con:
+            memory = self._memory(con, patient_id)
+            if key not in memory:
+                return False
+            old = memory.pop(key)
+            con.execute("INSERT OR REPLACE INTO patient_facts(patient_id,key,value) VALUES(?,?,?)",
+                        (patient_id, "memory", json.dumps(memory, ensure_ascii=False)))
+            self._audit(con, patient_id, None, None, by, "memory.removed", {"key": key, "was": old.get("value")})
+            return True
+
+    @staticmethod
+    def memory_to_context(memory: dict) -> dict:
+        """Flat view used by the agent's handlers (kept compatible with the older context key names)."""
+        flat = {}
+        for k, f in memory.items():
+            v = f.get("value")
+            if k == "documents":
+                flat["documents"] = [d for d, st in v.items() if st in ("provided", "verified")]
+                flat["documents_pending"] = [d for d, st in v.items() if st == "pending"]
+            elif k == "preferred_language":
+                flat["language_pref"] = v
+            else:
+                flat[k] = v
+        return flat
+
+    def set_speaker(self, conversation_id: str, role: str, speaker_name: Optional[str]):
+        if role not in {"patient", "family"}:
+            raise ValueError("role must be 'patient' or 'family'")
+        with self.connect() as con:
+            con.execute("UPDATE conversations SET role=?, speaker_name=?, updated_at=? WHERE id=?",
+                        (role, (speaker_name or "").strip() or None, utcnow(), conversation_id))
+
+    # ------------------------------------------------------------------ messages
+    def append_message(self, conversation_id: str, sender: str, body: str, role: Optional[str] = None) -> bool:
+        """Append a message. An 'assistant' (AI) message is refused while a human owns the conversation."""
+        if sender not in {"patient", "assistant", "human", "system"}:
+            raise ValueError("Invalid sender")
+        with self.connect() as con:
+            return self._append(con, conversation_id, sender, body, role)
+
+    def _append(self, con, conversation_id, sender, body, role=None) -> bool:
+        conv = con.execute("SELECT owner_mode, patient_id FROM conversations WHERE id=?", (conversation_id,)).fetchone()
+        if not conv:
+            raise KeyError("Unknown conversation")
+        if sender == "assistant" and conv["owner_mode"] == "HUMAN":
+            self._audit(con, conv["patient_id"], conversation_id, None, "system", "assistant.blocked_human_active", {})
+            return False
+        now = utcnow()
+        con.execute("INSERT INTO messages(conversation_id,sender,body,created_at,sender_role) VALUES(?,?,?,?,?)",
+                    (conversation_id, sender, body, now, role))
+        con.execute("UPDATE conversations SET updated_at=? WHERE id=?", (now, conversation_id))
+        return True
+
+    def list_messages(self, conversation_id: str):
+        with self.connect(False) as con:
+            return self._messages(con, conversation_id)
+
+    @staticmethod
+    def _messages(con, conversation_id):
+        rows = con.execute("SELECT * FROM messages WHERE conversation_id=? ORDER BY id", (conversation_id,)).fetchall()
+        return [dict(r) for r in rows]
+
+    # ------------------------------------------------------------------ handoffs
+    def create_handoff(self, patient: dict, conversation_id: str, handoff_type: str, priority: str,
+                       assigned_to: str, summary: str, latest_request: str, *, reason: str = "", next_step: str = "",
+                       sla_minutes: Optional[int] = None, context: Optional[dict] = None, records: Optional[dict] = None,
+                       now: Optional[datetime] = None):
+        """Create a handoff. Does NOT change conversation ownership. Returns (handoff, created)."""
+        with self.connect() as con:
+            conv = con.execute("SELECT patient_id FROM conversations WHERE id=?", (conversation_id,)).fetchone()
+            if not conv or conv["patient_id"] != patient["id"]:
+                raise PermissionError("Conversation does not belong to this patient")
+            placeholders = ",".join("?" for _ in OPEN_STATUSES)
+            existing = con.execute(f"""SELECT * FROM handoffs WHERE conversation_id=? AND handoff_type=?
+                AND status IN ({placeholders}) ORDER BY created_at DESC, rowid DESC LIMIT 1""",
+                                   (conversation_id, handoff_type, *OPEN_STATUSES)).fetchone()
+            if existing:
+                self._audit(con, patient["id"], conversation_id, existing["id"], "system", "handoff.duplicate_suppressed",
+                            {"type": handoff_type})
+                return self._handoff_dict(con, existing), False
+            hid = "HN-" + uuid.uuid4().hex[:8].upper()
+            now_s = _iso(now)
+            sla = sla_minutes if sla_minutes is not None else profile_for(handoff_type)[2]
+            due = _iso((now or datetime.now(timezone.utc)) + timedelta(minutes=sla)) if sla else None
+            person = DEMO_STAFF.get(assigned_to)
+            transcript = self._messages(con, conversation_id)
+            con.execute("""INSERT INTO handoffs
+                (id,patient_id,conversation_id,handoff_type,priority,status,assigned_to,summary,transcript_json,latest_request,
+                 created_at,updated_at,stage,reason,next_step,due_at,due_kind,escalation_level,assigned_person,context_json,
+                 records_json,original_assigned_to)
+                 VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                        (hid, patient["id"], conversation_id, handoff_type, priority, "PENDING", assigned_to, summary,
+                         json.dumps(transcript, ensure_ascii=False), latest_request, now_s, now_s, patient["stage"], reason,
+                         next_step, due, "ACCEPT", 0, person, json.dumps(context or {}, ensure_ascii=False),
+                         json.dumps(records or {}, ensure_ascii=False), assigned_to))
+            self._audit(con, patient["id"], conversation_id, hid, "AI assistant", "handoff.created",
+                        {"type": handoff_type, "priority": priority, "assigned_to": assigned_to, "accountable_person": person,
+                         "due_at": due, "reason": reason}, now)
+            return self._handoff_dict(con, con.execute("SELECT * FROM handoffs WHERE id=?", (hid,)).fetchone()), True
+
+    def refresh_handoff(self, handoff_id: str, summary: Optional[str] = None):
+        """Re-snapshot the transcript (and optionally summary) of an OPEN handoff so staff always see the full thread."""
+        with self.connect() as con:
+            row = con.execute("SELECT conversation_id,status FROM handoffs WHERE id=?", (handoff_id,)).fetchone()
+            if not row or row["status"] not in OPEN_STATUSES:
+                return
+            transcript = json.dumps(self._messages(con, row["conversation_id"]), ensure_ascii=False)
+            if summary is None:
+                con.execute("UPDATE handoffs SET transcript_json=?, updated_at=? WHERE id=?", (transcript, utcnow(), handoff_id))
+            else:
+                con.execute("UPDATE handoffs SET transcript_json=?, summary=?, updated_at=? WHERE id=?",
+                            (transcript, summary, utcnow(), handoff_id))
+
+    def update_handoff_transcript(self, handoff_id: str, transcript):
+        with self.connect() as con:
+            con.execute("UPDATE handoffs SET transcript_json=?, updated_at=? WHERE id=?",
+                        (json.dumps(transcript, ensure_ascii=False), utcnow(), handoff_id))
+
+    def _handoff_dict(self, con, row):
+        d = dict(row)
+        d["transcript"] = json.loads(d.pop("transcript_json") or "[]")
+        d["context"] = json.loads(d.pop("context_json") or "{}")
+        d["records"] = json.loads(d.pop("records_json") or "{}")
+        p = con.execute("SELECT * FROM patients WHERE id=?", (d["patient_id"],)).fetchone()
+        d["patient"] = self._patient_dict(con, p) if p else None
+        return d
+
+    def list_handoffs(self, statuses=None, patient_id: Optional[str] = None):
+        q, args = "SELECT * FROM handoffs", []
+        where = []
+        if statuses:
+            where.append("status IN (%s)" % ",".join("?" for _ in statuses))
+            args += list(statuses)
+        if patient_id:
+            where.append("patient_id=?")
+            args.append(patient_id)
+        if where:
+            q += " WHERE " + " AND ".join(where)
+        q += " ORDER BY CASE priority WHEN 'URGENT' THEN 0 WHEN 'HIGH' THEN 1 ELSE 2 END, created_at DESC, rowid DESC"
+        with self.connect(False) as con:
+            return [self._handoff_dict(con, r) for r in con.execute(q, args).fetchall()]
+
+    def get_active_handoff_for_conversation(self, conversation_id: str):
+        with self.connect(False) as con:
+            row = con.execute("""SELECT * FROM handoffs WHERE conversation_id=? AND status IN ('PENDING','HUMAN_ACTIVE')
+                ORDER BY created_at DESC, rowid DESC LIMIT 1""", (conversation_id,)).fetchone()
+            return self._handoff_dict(con, row) if row else None
+
+    def open_handoffs_for_conversation(self, conversation_id: str):
+        ph = ",".join("?" for _ in OPEN_STATUSES)
+        with self.connect(False) as con:
+            rows = con.execute(f"SELECT * FROM handoffs WHERE conversation_id=? AND status IN ({ph}) ORDER BY created_at, rowid",
+                               (conversation_id, *OPEN_STATUSES)).fetchall()
+            return [self._handoff_dict(con, r) for r in rows]
+
+    def get_handoff(self, handoff_id: str):
+        with self.connect(False) as con:
+            row = con.execute("SELECT * FROM handoffs WHERE id=?", (handoff_id,)).fetchone()
+            return self._handoff_dict(con, row) if row else None
+
+    def _restore_ai_if_free(self, con, conversation_id, now_s):
+        busy = con.execute("SELECT 1 FROM handoffs WHERE conversation_id=? AND status='HUMAN_ACTIVE' LIMIT 1", (conversation_id,)).fetchone()
+        if not busy:
+            con.execute("UPDATE conversations SET owner_mode='AI', updated_at=? WHERE id=?", (now_s, conversation_id))
+        return not busy
+
+    def _ctx_lang(self, con, conversation_id):
+        row = con.execute("SELECT context_json FROM conversations WHERE id=?", (conversation_id,)).fetchone()
+        ctx = json.loads(row["context_json"] or "{}") if row else {}
+        return ctx.get("language", "English")
+
+    def _owner_label(self, row):
+        person = row["accepted_by"] or row["assigned_person"]
+        return f"{row['assigned_to']} ({person})" if person and person != row["assigned_to"] else row["assigned_to"]
+
+    def accept_handoff(self, handoff_id: str, reviewer: str, now: Optional[datetime] = None) -> bool:
+        reviewer = (reviewer or "").strip()
+        if not reviewer:
+            self.last_error = "A reviewer name is required."
+            return False
+        now_s = _iso(now)
+        with self.connect() as con:
+            row = con.execute("SELECT * FROM handoffs WHERE id=?", (handoff_id,)).fetchone()
+            if not row:
+                self.last_error = "Unknown handoff."
+                return False
+            res_sla = profile_for(row["handoff_type"])[3]
+            due = _iso((now or datetime.now(timezone.utc)) + timedelta(minutes=res_sla)) if res_sla else None
+            cur = con.execute("""UPDATE handoffs SET status='HUMAN_ACTIVE', accepted_by=?, accepted_at=?, due_at=?, due_kind='RESOLVE',
+                updated_at=? WHERE id=? AND status IN ('PENDING','RETURNED_TO_AI')""", (reviewer, now_s, due, now_s, handoff_id))
+            if cur.rowcount != 1:
+                self.last_error = f"Handoff is {row['status']}; only PENDING (or RETURNED_TO_AI) handoffs can be accepted."
+                return False
+            con.execute("UPDATE conversations SET owner_mode='HUMAN', updated_at=? WHERE id=?", (now_s, row["conversation_id"]))
+            self._audit(con, row["patient_id"], row["conversation_id"], handoff_id, reviewer,
+                        "handoff.accepted" if row["status"] == "PENDING" else "handoff.retaken",
+                        {"previous_status": row["status"], "resolve_due_at": due}, now)
+            lang = self._ctx_lang(con, row["conversation_id"])
+            self._append(con, row["conversation_id"], "system",
+                         say(lang, "joined", name=reviewer, team=row["assigned_to"], ref=handoff_id))
+            self._snapshot(con, handoff_id, row["conversation_id"])
+            return True
+
+    def _snapshot(self, con, handoff_id, conversation_id):
+        con.execute("UPDATE handoffs SET transcript_json=?, updated_at=? WHERE id=?",
+                    (json.dumps(self._messages(con, conversation_id), ensure_ascii=False), utcnow(), handoff_id))
+
+    def human_reply(self, handoff_id: str, reviewer: str, body: str, now: Optional[datetime] = None) -> bool:
+        body = (body or "").strip()
+        if not body:
+            self.last_error = "Reply is empty."
+            return False
+        with self.connect() as con:
+            row = con.execute("SELECT * FROM handoffs WHERE id=?", (handoff_id,)).fetchone()
+            if not row or row["status"] != "HUMAN_ACTIVE":
+                self.last_error = "Handoff is not HUMAN_ACTIVE; accept it first."
+                return False
+            if row["accepted_by"] != reviewer:
+                self.last_error = f"This handoff is owned by {row['accepted_by']}; reassign it before replying."
+                return False
+            last = con.execute("SELECT sender, body FROM messages WHERE conversation_id=? ORDER BY id DESC LIMIT 1",
+                               (row["conversation_id"],)).fetchone()
+            if last and last["sender"] == "human" and last["body"] == body:
+                self.last_error = "Duplicate reply ignored."
+                return False
+            self._append(con, row["conversation_id"], "human", body)
+            now_s = _iso(now)
+            con.execute("UPDATE handoffs SET first_response_at=COALESCE(first_response_at, ?), updated_at=? WHERE id=?",
+                        (now_s, now_s, handoff_id))
+            self._audit(con, row["patient_id"], row["conversation_id"], handoff_id, reviewer, "human.replied", {"message": body}, now)
+            self._snapshot(con, handoff_id, row["conversation_id"])
+            return True
+
+    def return_to_ai(self, handoff_id: str, reviewer: str, note: str = "", now: Optional[datetime] = None) -> bool:
+        """Staff explicitly hands the conversation back to the AI. The issue stays OPEN (RETURNED_TO_AI) and owned."""
+        now_s = _iso(now)
+        with self.connect() as con:
+            row = con.execute("SELECT * FROM handoffs WHERE id=?", (handoff_id,)).fetchone()
+            if not row or row["status"] != "HUMAN_ACTIVE" or row["accepted_by"] != reviewer:
+                self.last_error = "Only the owning staff member can return an active handoff to the AI."
+                return False
+            cur = con.execute("UPDATE handoffs SET status='RETURNED_TO_AI', reviewer_note=?, updated_at=? WHERE id=? AND status='HUMAN_ACTIVE'",
+                              (note, now_s, handoff_id))
+            if cur.rowcount != 1:
+                return False
+            self._restore_ai_if_free(con, row["conversation_id"], now_s)
+            lang = self._ctx_lang(con, row["conversation_id"])
+            self._append(con, row["conversation_id"], "system", say(lang, "returned", name=reviewer, ref=handoff_id))
+            self._audit(con, row["patient_id"], row["conversation_id"], handoff_id, reviewer, "handoff.returned_to_ai",
+                        {"note": note, "issue_still_open": True}, now)
+            self._snapshot(con, handoff_id, row["conversation_id"])
+            return True
+
+    def resolve_handoff(self, handoff_id: str, reviewer: str, note: str = "", now: Optional[datetime] = None) -> bool:
+        now_s = _iso(now)
+        with self.connect() as con:
+            row = con.execute("SELECT * FROM handoffs WHERE id=?", (handoff_id,)).fetchone()
+            if not row or row["status"] not in ("HUMAN_ACTIVE", "RETURNED_TO_AI") or row["accepted_by"] != reviewer:
+                self.last_error = "Only the owning staff member can resolve an accepted handoff."
+                return False
+            cur = con.execute("""UPDATE handoffs SET status='RESOLVED', reviewer_note=?, resolved_at=?, resolved_by=?, due_at=NULL,
+                updated_at=? WHERE id=? AND status IN ('HUMAN_ACTIVE','RETURNED_TO_AI')""", (note, now_s, reviewer, now_s, handoff_id))
+            if cur.rowcount != 1:
+                return False
+            self._restore_ai_if_free(con, row["conversation_id"], now_s)
+            lang = self._ctx_lang(con, row["conversation_id"])
+            self._append(con, row["conversation_id"], "system",
+                         say(lang, "resolved", name=reviewer, ref=handoff_id,
+                             note=((" टिप्पणी: " if lang == "Hindi" else " Note: ") + note) if note else ""))
+            ctxrow = con.execute("SELECT context_json FROM conversations WHERE id=?", (row["conversation_id"],)).fetchone()
+            ctx = json.loads(ctxrow["context_json"] or "{}")
+            ctx["awaiting_confirmation"] = handoff_id
+            con.execute("UPDATE conversations SET context_json=? WHERE id=?", (json.dumps(ctx, ensure_ascii=False), row["conversation_id"]))
+            self._audit(con, row["patient_id"], row["conversation_id"], handoff_id, reviewer, "handoff.resolved",
+                        {"note": note, "awaiting_patient_confirmation": True}, now)
+            self._snapshot(con, handoff_id, row["conversation_id"])
+            return True
+
+    def close_handoff(self, handoff_id: str, reviewer: str, outcome: str, note: str = "") -> bool:
+        if outcome not in {"RESOLVED", "RETURNED_TO_AI"}:
+            raise ValueError("Invalid handoff outcome")
+        if outcome == "RESOLVED":
+            return self.resolve_handoff(handoff_id, reviewer, note)
+        return self.return_to_ai(handoff_id, reviewer, note)
+
+    def confirm_resolution(self, handoff_id: str, now: Optional[datetime] = None) -> bool:
+        """Patient/family confirmed the issue is resolved: the loop is closed and logged."""
+        now_s = _iso(now)
+        with self.connect() as con:
+            row = con.execute("SELECT * FROM handoffs WHERE id=?", (handoff_id,)).fetchone()
+            if not row or row["status"] != "RESOLVED" or row["confirmed_at"]:
+                return False
+            con.execute("UPDATE handoffs SET confirmed_at=?, updated_at=? WHERE id=?", (now_s, now_s, handoff_id))
+            self._clear_awaiting(con, row["conversation_id"], handoff_id)
+            self._audit(con, row["patient_id"], row["conversation_id"], handoff_id, "patient", "handoff.confirmed_by_patient", {}, now)
+            return True
+
+    def reopen_handoff(self, handoff_id: str, by: str = "patient", reason: str = "", now: Optional[datetime] = None) -> bool:
+        now_s = _iso(now)
+        with self.connect() as con:
+            row = con.execute("SELECT * FROM handoffs WHERE id=?", (handoff_id,)).fetchone()
+            if not row or row["status"] != "RESOLVED":
+                return False
+            sla = profile_for(row["handoff_type"])[2] or 60
+            due = _iso((now or datetime.now(timezone.utc)) + timedelta(minutes=sla))
+            con.execute("""UPDATE handoffs SET status='PENDING', accepted_by=NULL, resolved_at=NULL, resolved_by=NULL, confirmed_at=NULL,
+                priority='HIGH', due_at=?, due_kind='ACCEPT', reopened_count=COALESCE(reopened_count,0)+1, updated_at=? WHERE id=?""",
+                        (due, now_s, handoff_id))
+            self._clear_awaiting(con, row["conversation_id"], handoff_id)
+            lang = self._ctx_lang(con, row["conversation_id"])
+            self._append(con, row["conversation_id"], "system", say(lang, "reopened", ref=handoff_id, team=row["assigned_to"]))
+            self._audit(con, row["patient_id"], row["conversation_id"], handoff_id, by, "handoff.reopened", {"reason": reason}, now)
+            self._snapshot(con, handoff_id, row["conversation_id"])
+            return True
+
+    def _clear_awaiting(self, con, conversation_id, handoff_id):
+        r = con.execute("SELECT context_json FROM conversations WHERE id=?", (conversation_id,)).fetchone()
+        ctx = json.loads(r["context_json"] or "{}")
+        if ctx.get("awaiting_confirmation") == handoff_id:
+            ctx.pop("awaiting_confirmation")
+            con.execute("UPDATE conversations SET context_json=? WHERE id=?", (json.dumps(ctx, ensure_ascii=False), conversation_id))
+
+    def reassign_handoff(self, handoff_id: str, new_assignee: str, by: str, note: str = "", now: Optional[datetime] = None) -> bool:
+        new_assignee = (new_assignee or "").strip()
+        if not new_assignee:
+            self.last_error = "New assignee is required."
+            return False
+        now_s = _iso(now)
+        with self.connect() as con:
+            row = con.execute("SELECT * FROM handoffs WHERE id=?", (handoff_id,)).fetchone()
+            if not row or row["status"] not in OPEN_STATUSES:
+                self.last_error = "Only open handoffs can be reassigned."
+                return False
+            sla = profile_for(row["handoff_type"])[2]
+            due = _iso((now or datetime.now(timezone.utc)) + timedelta(minutes=sla)) if sla else None
+            con.execute("""UPDATE handoffs SET assigned_to=?, assigned_person=?, status='PENDING', accepted_by=NULL, due_at=?, due_kind='ACCEPT',
+                updated_at=? WHERE id=?""", (new_assignee, DEMO_STAFF.get(new_assignee), due, now_s, handoff_id))
+            self._restore_ai_if_free(con, row["conversation_id"], now_s)
+            lang = self._ctx_lang(con, row["conversation_id"])
+            self._append(con, row["conversation_id"], "system", say(lang, "reassigned", ref=handoff_id, team=new_assignee))
+            self._audit(con, row["patient_id"], row["conversation_id"], handoff_id, by, "handoff.reassigned",
+                        {"from": row["assigned_to"], "from_owner": row["accepted_by"], "to": new_assignee, "note": note}, now)
+            self._snapshot(con, handoff_id, row["conversation_id"])
+            return True
+
+    def escalate_overdue(self, now: Optional[datetime] = None):
+        """Escalate every open handoff whose due time has passed to the next person in the chain. Returns handoff ids."""
+        now_s = _iso(now)
+        ph = ",".join("?" for _ in OPEN_STATUSES)
+        done = []
+        with self.connect() as con:
+            rows = con.execute(f"SELECT * FROM handoffs WHERE status IN ({ph}) AND due_at IS NOT NULL AND due_at < ?",
+                               (*OPEN_STATUSES, now_s)).fetchall()
+            for row in rows:
+                level = row["escalation_level"] or 0
+                due = _iso((now or datetime.now(timezone.utc)) + timedelta(minutes=ESCALATED_SLA_MINUTES))
+                self._audit(con, row["patient_id"], row["conversation_id"], row["id"], "system", "handoff.sla_breached",
+                            {"due_at": row["due_at"], "due_kind": row["due_kind"], "status": row["status"],
+                             "owner": row["accepted_by"] or row["assigned_to"]}, now)
+                if level < len(ESCALATION_CHAIN):
+                    target = ESCALATION_CHAIN[level]
+                    con.execute("""UPDATE handoffs SET assigned_to=?, assigned_person=?, escalation_level=?, sla_breached=1, due_at=?,
+                        priority=CASE WHEN priority='NORMAL' THEN 'HIGH' ELSE priority END, updated_at=? WHERE id=?""",
+                                (target, DEMO_STAFF.get(target), level + 1, due, now_s, row["id"]))
+                    lang = self._ctx_lang(con, row["conversation_id"])
+                    self._append(con, row["conversation_id"], "system", say(lang, "escalated", ref=row["id"], team=target))
+                    self._audit(con, row["patient_id"], row["conversation_id"], row["id"], "system", "handoff.escalated",
+                                {"from": row["assigned_to"], "to": target, "level": level + 1}, now)
+                    self._snapshot(con, row["id"], row["conversation_id"])
+                else:
+                    con.execute("UPDATE handoffs SET sla_breached=1, due_at=?, updated_at=? WHERE id=?", (due, now_s, row["id"]))
+                done.append(row["id"])
+        return done
+
+    # ------------------------------------------------------------------ audit
+    def _audit(self, con, patient_id, conversation_id, handoff_id, actor, event_type, details, now=None):
+        con.execute("INSERT INTO audit_events(patient_id,conversation_id,handoff_id,actor,event_type,details,created_at) VALUES(?,?,?,?,?,?,?)",
+                    (patient_id, conversation_id, handoff_id, actor, event_type,
+                     json.dumps(details, ensure_ascii=False) if not isinstance(details, str) else details, _iso(now)))
+
+    def audit(self, patient_id, conversation_id, handoff_id, actor, event_type, details):
+        with self.connect() as con:
+            self._audit(con, patient_id, conversation_id, handoff_id, actor, event_type, details)
+
+    def list_audit(self, limit=100, handoff_id: Optional[str] = None, patient_id: Optional[str] = None):
+        q, args, where = "SELECT * FROM audit_events", [], []
+        if handoff_id:
+            where.append("handoff_id=?"); args.append(handoff_id)
+        if patient_id:
+            where.append("patient_id=?"); args.append(patient_id)
+        if where:
+            q += " WHERE " + " AND ".join(where)
+        q += " ORDER BY id DESC LIMIT ?"
+        with self.connect(False) as con:
+            return [dict(r) for r in con.execute(q, (*args, limit)).fetchall()]
+
+    # ------------------------------------------------------------------ clinical content (doctor-approved only)
+    def add_content(self, patient_id: str, kind: str, body: str, status: str = "DRAFT", source: str = "ai_draft",
+                    author: str = "AskNone draft") -> int:
+        if status not in {"DRAFT", "APPROVED"}:
+            raise ValueError("status must be DRAFT or APPROVED")
+        with self.connect() as con:
+            cur = con.execute("""INSERT INTO clinical_content(patient_id,kind,body,status,source,author,created_at)
+                VALUES(?,?,?,?,?,?,?)""", (patient_id, kind, body, status, source, author, utcnow()))
+            self._audit(con, patient_id, None, None, author, "content.created", {"kind": kind, "status": status, "id": cur.lastrowid})
+            return cur.lastrowid
+
+    def upsert_draft(self, patient_id: str, kind: str, body: str, author: str = "AskNone draft") -> int:
+        """Create the AI draft for (patient, kind), or refresh the existing DRAFT. Approved/rejected rows are never touched."""
+        with self.connect() as con:
+            row = con.execute("SELECT id FROM clinical_content WHERE patient_id=? AND kind=? AND status='DRAFT' AND source='ai_draft' ORDER BY id DESC LIMIT 1",
+                              (patient_id, kind)).fetchone()
+            if row:
+                con.execute("UPDATE clinical_content SET body=? WHERE id=?", (body, row["id"]))
+                return row["id"]
+            cur = con.execute("INSERT INTO clinical_content(patient_id,kind,body,status,source,author,created_at) VALUES(?,?,?,?,?,?,?)",
+                              (patient_id, kind, body, "DRAFT", "ai_draft", author, utcnow()))
+            self._audit(con, patient_id, None, None, author, "content.created", {"kind": kind, "status": "DRAFT", "id": cur.lastrowid})
+            return cur.lastrowid
+
+    def list_content(self, patient_id: Optional[str] = None, kind: Optional[str] = None, status: Optional[str] = None):
+        q, args, where = "SELECT * FROM clinical_content", [], []
+        for col, val in (("patient_id", patient_id), ("kind", kind), ("status", status)):
+            if val:
+                where.append(f"{col}=?"); args.append(val)
+        if where:
+            q += " WHERE " + " AND ".join(where)
+        with self.connect(False) as con:
+            return [dict(r) for r in con.execute(q + " ORDER BY id DESC", args).fetchall()]
+
+    def get_approved_content(self, patient_id: str, kind: str):
+        rows = self.list_content(patient_id, kind, "APPROVED")
+        return rows[0] if rows else None
+
+    def review_content(self, content_id: int, reviewer: str, action: str, edited_body: Optional[str] = None) -> bool:
+        """Doctor review of a draft. Approving content never changes who owns the conversation."""
+        if action not in {"approve", "edit", "reject"}:
+            raise ValueError("action must be approve, edit or reject")
+        if not (reviewer or "").strip():
+            self.last_error = "Reviewer required."
+            return False
+        if action == "edit" and not (edited_body or "").strip():
+            self.last_error = "Edited text required."
+            return False
+        status = "REJECTED" if action == "reject" else "APPROVED"
+        now = utcnow()
+        with self.connect() as con:
+            row = con.execute("SELECT * FROM clinical_content WHERE id=?", (content_id,)).fetchone()
+            if not row:
+                self.last_error = "Unknown content."
+                return False
+            cur = con.execute("""UPDATE clinical_content SET status=?, reviewed_by=?, reviewed_at=?, body=COALESCE(?,body)
+                WHERE id=? AND status='DRAFT'""", (status, reviewer, now, edited_body.strip() if action == "edit" else None, content_id))
+            if cur.rowcount != 1:
+                self.last_error = f"Content is already {row['status']}."
+                return False
+            self._audit(con, row["patient_id"], None, None, reviewer, {"approve": "content.approved", "edit": "content.edited", "reject": "content.rejected"}[action],
+                        {"kind": row["kind"], "id": content_id})
+            return True
+
+    # ------------------------------------------------------------------ follow-ups and prep
+    def list_followups(self, patient_id: str):
+        with self.connect(False) as con:
+            return [dict(r) for r in con.execute("SELECT * FROM followups WHERE patient_id=? ORDER BY day", (patient_id,)).fetchall()]
+
+    def schedule_followups(self, patient_id: str, discharge_date, days=FOLLOWUP_DAYS) -> int:
+        """Create the day 1/3/7/30 check-in schedule from a discharge date (idempotent)."""
+        n = 0
+        now = utcnow()
+        with self.connect() as con:
+            for d in days:
+                cur = con.execute("INSERT OR IGNORE INTO followups(patient_id,day,due_date,status,updated_at) VALUES(?,?,?,?,?)",
+                                  (patient_id, d, (discharge_date + timedelta(days=d)).isoformat(), "SCHEDULED", now))
+                n += cur.rowcount
+            if n:
+                self._audit(con, patient_id, None, None, "system", "followups.scheduled", {"days": list(days)})
+        return n
+
+    def set_followup(self, patient_id: str, day: int, status: str, text: Optional[str] = None) -> bool:
+        if status not in {"SCHEDULED", "PROMPTED", "COMPLETED", "MISSED", "ESCALATED"}:
+            raise ValueError("Invalid follow-up status")
+        with self.connect() as con:
+            cur = con.execute("UPDATE followups SET status=?, reported_text=COALESCE(?,reported_text), updated_at=? WHERE patient_id=? AND day=?",
+                              (status, text, utcnow(), patient_id, day))
+            if cur.rowcount:
+                self._audit(con, patient_id, None, None, "system", "followup.status", {"day": day, "status": status})
+            return bool(cur.rowcount)
+
+    def get_prep(self, patient_id: str):
+        with self.connect(False) as con:
+            rows = {r["item"]: dict(r) for r in con.execute("SELECT * FROM prep_items WHERE patient_id=?", (patient_id,)).fetchall()}
+        return [rows.get(i, {"patient_id": patient_id, "item": i, "status": "PENDING"}) for i in PREP_ITEMS]
+
+    def set_prep(self, patient_id: str, item: str, status: str, by: str = "patient") -> bool:
+        if status not in {"PENDING", "PATIENT_REPORTED", "VERIFIED"} or item not in PREP_ITEMS:
+            raise ValueError("Invalid prep item/status")
+        with self.connect() as con:
+            con.execute("""INSERT INTO prep_items(patient_id,item,status,updated_by,updated_at) VALUES(?,?,?,?,?)
+                ON CONFLICT(patient_id,item) DO UPDATE SET status=excluded.status, updated_by=excluded.updated_by, updated_at=excluded.updated_at""",
+                        (patient_id, item, status, by, utcnow()))
+            self._audit(con, patient_id, None, None, by, "prep.updated", {"item": item, "status": status})
+        return True
+
+    # ------------------------------------------------------------------ reset
+    def reset_demo_data(self):
+        with self.connect() as con:
+            for t in ("audit_events", "messages", "handoffs", "conversations", "clinical_content", "followups",
+                      "prep_items", "patient_facts", "patients"):
+                con.execute(f"DELETE FROM {t}")
+        self.seed_patients()

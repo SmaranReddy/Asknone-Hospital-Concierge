@@ -1,0 +1,83 @@
+# Test Report
+
+Date of run: 3 Dec 2026 · Windows 11 · Python 3.13.7 · Streamlit 1.68.0 · Chrome 158 (installed on the machine).
+
+## Results
+
+| Check | Command | Result |
+|---|---|---|
+| Compile | `python -m compileall -q asknone_hospital app.py tests` | OK, no errors |
+| Whole automated suite | `python -m unittest discover -s tests` (the README command) | **Ran 231 tests, OK** (256 after the memory work, see the addendum) (83–98 s over four runs) |
+| Baseline before any change | same command on the original code | 32 tests, OK — they passed while the bugs below existed |
+| Application start-up and health | `streamlit run app.py --server.headless true --server.port 8765` then `GET /_stcore/health` | HTTP 200, body `ok`; no traceback in the server log |
+| Real browser (Chrome via Playwright) | `tests/browser/browser_smoke.py` against the running app | **PASSED** (≈30 s) — see "What the browser run covered" |
+| Migration of the shipped demo database | `Migration.test_the_shipped_demo_database_opens_and_works` (on a copy) | OK. The shipped `data/asknone_demo.db` itself was never opened by the tests or by the launched app (all used temporary copies); it will be migrated on your first launch |
+
+### Tests by file
+
+| File | Tests | What it covers |
+|---|---|---|
+| `test_prototype.py` | 32 | Original suite (2 tests changed, see below) |
+| `test_pain_points.py` | 52 | PP1–PP10 (every pain point, several tests each) |
+| `test_journey_stages.py` | 44 | All 8 stages individually + stage accountability + bill-overrun warning |
+| `test_human_handoff.py` | 27 | Takeover, return, resolve, confirm/reopen, repeated accept, wrong owner, duplicates, 6-thread race, approval vs takeover, SLA chain, reassignment, context transfer, audit order |
+| `test_safety.py` | 25 | Danger signs EN/HI/romanised (incl. during human takeover), clinical/consent/decision phrases, prompt injection, financial boundaries, no fabricated approvals |
+| `test_language_context.py` | 26 | The four-turn spec conversation, corrections, topic change, roles, reset, persistence, patient isolation, privacy, 8 Hindi query types, every handler in Hindi **and** English, unsupported languages |
+| `test_reliability.py` | 16 | Persistence, reset, legacy-DB migration (incl. silenced conversations and legacy closures), hostile input, invalid values, rollback, clocks, concurrency |
+| `test_ui_apptest.py` | 9 | Streamlit **AppTest** (headless, in-process): start-up, EN/HI chat, danger sign, end-to-end takeover through the UI, return to AI, wrong-name family member, patient switching, every patient renders |
+| **Total** | **231** | |
+
+AppTest is headless and in-process; it is **not** a browser. The one real-browser run is described below.
+
+## What the browser run covered (and did not)
+
+Chrome 158 driven by Playwright (installed in a scratch virtualenv; **Playwright is not a project dependency**) against a freshly created database: page renders (title, demo notice), English chat, Hindi chat, danger-sign message, human request, staff console accept (scoped to the *human requested* item — an URGENT danger-sign item was also open and was left untouched), staff reply, patient seeing the staff reply with the "AI replies paused" banner, resolve, patient "yes", audit tab; 8 screenshots were inspected. It is one end-to-end flow, not exhaustive visual QA, and it was run on one machine at one viewport (1500×1100). It found two defects headless tests could not (below).
+
+## Bugs found, root cause, regression test
+
+Honesty note: reproductions of the first three were done with a scratch script against the original code. Regression tests were then written alongside the fixes (not strictly before each fix), and I did **not** re-run every one of them against the original code to watch it fail; I confirmed the original behaviour directly for bugs 1–3 (scratch script) and for the rest by reading the code and by the tests failing while the feature was being built.
+
+| # | Bug (original code) | Root cause | Fix | Regression test |
+|---|---|---|---|---|
+| 1 | **Every Hindi reply with no handoff crashed** (`TypeError: 'NoneType' object is not subscriptable`) — Hindi greeting, insurance status, waiting, billing info… | `hindi_replies` was a dict of **f-strings built eagerly**, several reading `handoff['id']` while `handoff` was `None` | Lazy templates (`replies.say`), one entry per language per key | `HindiAndEnglishQuality.test_every_handler_answers_in_hindi_without_crashing`, `test_every_template_exists_in_both_languages…` |
+| 2 | **Any routine handoff silenced the AI before any human accepted** (booking, billing, discharge…): the four-turn context scenario died at turn 2 | `create_handoff` set `owner_mode='HUMAN'` | Ownership changes only on accept; return/resolve restore AI only when no other handoff is human-active | `test_pending_handoff_does_not_pause_ai_until_staff_accepts`, `ContextualConversation.test_the_specified_four_turn_conversation`, `HF test_conversation_stays_human_until_every_active_handoff_is_closed` |
+| 3 | **Danger-sign text during a human takeover got no emergency instruction** | The "human owns it" short-circuit ran before urgency detection | Urgent/deterioration checked first; notice stored as a `system` message with an URGENT handoff | `DangerSigns.test_danger_sign_during_human_takeover_still_gets_safety_notice`, `…after_pending_handoff_is_not_swallowed` |
+| 4 | Two staff could both accept/close the same handoff | read-then-write without a guard | Conditional `UPDATE … WHERE status…` in `BEGIN IMMEDIATE`, `rowcount` checked; owner-only reply/return/resolve | `HF test_simultaneous_acceptance_exactly_one_winner` (6 threads), `test_only_owner_can_reply_resolve_or_return`, `test_repeated_accept_and_invalid_transitions` |
+| 5 | **"Return to AI" closed the issue** (it set `resolved_at`) and could return AI while another handoff was still human-owned | Return and resolve were one operation | `RETURNED_TO_AI` is an open, owned state; separate resolve; patient confirmation / reopen | `test_return_to_ai_keeps_issue_open_and_owned`, `test_resolution_requires_patient_confirmation_and_can_be_reopened` |
+| 6 | A conversation could be used for another patient; a stale patient dict from the caller was trusted | no `conversation.patient_id == patient.id` check | Guard + audit; patient reloaded from the DB | `PatientIsolation.test_writing_to_another_patients_conversation_is_blocked_and_audited`, `test_stale_patient_dict_from_caller_is_ignored` |
+| 7 | New schema would crash existing databases; edited seeds never reached old DBs; old conversations stayed silenced | `CREATE TABLE IF NOT EXISTS` adds no columns; legacy semantics (see 2, 5) | `PRAGMA table_info` + `ALTER TABLE`, idempotent `_normalise_legacy` (`CLOSED_LEGACY`, release un-owned HUMAN conversations) | `Migration.test_legacy_database_is_migrated…`, `…silenced_conversations_are_released…`, `…new_style_return_to_ai_is_not_mistaken…` |
+| 8 | Cost handler crashed on a patient with no estimate (`TypeError` formatting `None`) — latent; no seeded patient had that shape | unguarded `f"₹{value:,}"` | `_money`, `COST_NOT_AVAILABLE` (no number is ever guessed) | `NoInventedNumbers…`, `PP02`, `Stage1` (PT-1005) |
+| 9 | Safety gaps: no Hindi/romanised clinical terms; "stop taking", "skip my dose", "do I need ICU", "is my report normal", "was that test needed", implant/upsell, pressure-to-sign, deterioration language not recognised; fever got a normal-priority note with no safety line | short keyword lists | Broader vocabulary + patterns; symptom handler (HIGH, callback time, "do not wait") | `ClinicalBoundaries.*`, `DangerSigns.*`, `PP09.test_concerning_symptom…` |
+| 10 | No prompt-injection handling | not considered | Detected, logged, never alters behaviour; real content still routed | `PromptInjection.*` |
+| 11 | No accountability data: no named owner, due time, SLA escalation, reassignment, status query, patient-facing closure | missing features | `due_at`, `assigned_person`, `escalate_overdue`, `reassign_handoff`, `STATUS_CHECK`, closure message inside `resolve_handoff` | `AccountabilityAndLoopClosure.*`, `PP01`, `PP10` |
+| 12 | Stateless single-turn agent (no slot memory, no corrections, no roles); summary lacked reason / next step / due / reported facts | missing feature | context table, slot extraction, `make_summary` rebuilt on every turn | `ContextualConversation.*`, `HF test_full_context_reaches_the_human` |
+| 13 | `get_latest_conversation` ordered by second-resolution `created_at` (ties picked an arbitrary conversation) | no tie-break | `ORDER BY created_at DESC, rowid DESC` | exercised by `Stage8` / `Migration` tests that create several conversations in the same second |
+| 14 | UI: reply box not cleared (double-send), "Buyer / family context summary" copy-paste label, no error handling around the agent, `use_container_width` deprecated (removed from Streamlit after 2025-12-31), LIMITATIONS claimed Streamlit was unavailable | — | `st.form(clear_on_submit)`, label fixed, `safe_send`, `width="stretch"`, docs corrected | `UiAppTest.*`; the reply-form clear and deprecation fix were also seen in the browser |
+| 15 | **Found only by the real browser:** metric tiles unreadable in a light-theme browser (dark text on dark panels); multi-line handoff summary collapsed into one paragraph | CSS assumed a dark theme; markdown needs two trailing spaces for line breaks | `.streamlit/config.toml` pins the dark theme; metric text colour; summary line breaks | `browser_smoke.py` screenshots (no automated assertion for colour) |
+| 16 | Found by the independent review of the finished work: the privacy guard blocked a patient who typed the **name of their own accountable staff member** ("Meera Nair") because "Meera" is also a demo patient's first name; and any message starting with "ok" confirmed a resolved request while dropping the real question, "still waiting…" reopened it | first-name matching ignored the staff roster; `yes_no` accepted a free-text tail | Staff-roster tokens excluded; confirmation only for short non-question replies on non-topical intents | `PatientIsolation.test_naming_the_accountable_staff_member…`, `HF test_only_short_answers_confirm_or_reopen…` |
+| 17 | Own-code defects caught by the new tests while building: audit event named `content.editd`; "Can you speak Tamil?" not recognised as a language request; Hindi "डॉक्टर कब आएंगे" classified as availability instead of waiting; "wound care instructions" treated as a symptom; room-rent dispute treated as a bill question | typos / pattern gaps | fixed | `PP04`, `LANG`, `SAFE`, `PP09`, `Stage5` tests |
+
+## Original tests that were changed (and why)
+
+1. `test_seeds_four_synthetic_patients` → `test_seeds_eight_synthetic_patients_covering_all_stages`: four demo patients were added so each of the eight stages has one (the original four covered stages 3, 5, 6, 8).
+2. `test_pending_handoff_also_pauses_ai` → `test_pending_handoff_does_not_pause_ai_until_staff_accepts`: the original asserted behaviour that contradicts the specification (conversation becomes `HUMAN_ACTIVE` when staff **accept**; approval/routing is not takeover; an unaccepted request must not leave the family unanswered). Its replacement also asserts that the AI pauses after acceptance.
+
+The assertion of the financial-counsellor team name was kept by retaining the original team label ("Financial counsellor / treating billing team").
+
+## Not tested / residual risk
+
+- Hindi wording has not been reviewed by a native speaker or clinician; tests check structure (Devanagari present, safety lines preserved, original words preserved in summaries), not translation quality.
+- Safety routing is keyword/pattern based and cannot be proven complete (see `SAFETY_AND_SCOPE.md`).
+- Concurrency was tested with threads on one machine against SQLite, not with multiple server processes.
+- The browser run is a single flow in one browser; there is no cross-browser, mobile-width or accessibility testing.
+- No real integration exists, so there is nothing to test against (insurer, HIS, WhatsApp, paging…).
+- LLM timeouts / API keys / malformed model output: not applicable (no LLM).
+
+
+## Addendum: patient-memory investigation and fix
+
+**Why the panel said "Nothing recorded yet".** Traced with a scratch script against the real code and the shipped database: (1) messages *were* stored separately in `messages`; (2) the panel displayed a fixed whitelist of 7 keys from `conversations.context_json` merged with a 4-key flat `patient_facts['reported']` blob, so a fresh conversation (or any patient who had only asked questions) legitimately showed `{}` — with a misleading "Nothing recorded yet" and no hint of what is remembered; (3) extraction was narrow — insurer, employer, travel origin, accommodation, attendant, contact method were all dropped; (4) there was no provenance or status, and one wrong fact was recorded (*"I have my reports but not my ID yet"* stored the ID as available, ignoring the negation). Storage and retrieval themselves worked (`language` was persisted); the defect was the shallow model plus the placeholder display, not lost writes, wrong IDs or Streamlit reruns.
+
+**Fix:** `memory.py` (new), `Store.remember/get_memory/correct_memory/forget_memory`, migration of the old blob, agent wiring (`_remember_from_message`, `memory_note` acknowledgement, per-document `_documents`), summaries, a real panel with source/status/staff correction, and an honest empty state. Also corrected: "coming from <city>" no longer claims "another state".
+
+Tests: `tests/test_memory.py` (23) — insurance and travel recorded with provenance; documents with negation; language only from an explicit request; nothing invented from vague text; clinical words rejected; unverified senders cannot write; new conversation keeps memory but resets topic; conversation context is not memory; cross-patient isolation; corrections (patient and staff) and conflict blocking; restart persistence; handoff gets transcript + remembered facts; legacy-blob migration; Claude unavailable / garbage / fill-empty-only (fakes, no network); UI panel empty state, populated state, fresh-session refresh, other patient empty. Full suite: **256 tests, OK** (about 110 s). The optional Claude path was **not** run against the live API.

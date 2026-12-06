@@ -1,0 +1,7 @@
+# The app's CSS (hero, cards, metric tiles) is designed for a dark theme. Pinning the theme keeps text readable
+# regardless of the visitor's OS light/dark setting (found by real-browser testing: metric tiles were unreadable in light mode).
+[theme]
+base = "dark"
+
+[browser]
+gatherUsageStats = false

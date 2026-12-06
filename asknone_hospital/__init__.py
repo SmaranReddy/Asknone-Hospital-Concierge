@@ -1,0 +1,1 @@
+"""AskNone hospital coordination prototype."""
