@@ -1,12 +1,12 @@
 # Model and Technology Selection
 
-## Current prototype: no foundation model required
+## Current prototype: deterministic replies, no LLM required
 
 The current prototype uses deterministic Python intent rules and response templates rather than an LLM. This is deliberate because the source brief focuses on operational coordination, accountable handoffs and safety boundaries. Predictable routing is more useful for this prototype than introducing a model that could generate unapproved clinical or financial statements.
 
 Handoff summaries are generated deterministically from recorded patient fields, journey stage, accountable team and person, reason, recommended next step, due time, facts the patient reported in the conversation, and verbatim patient/family messages (original language preserved). The complete conversation transcript is also attached to the handoff. Replies are fixed English and Hindi templates (`replies.py`).
 
-**Consequences of having no model:** LLM timeouts, missing API keys, malformed model output and model hallucination do not exist in this prototype, so they are not tested. Prompt-injection text cannot change the assistant's behaviour; the realistic failure is *misrouting* a message, which is what `tests/test_safety.py` (`PromptInjection`) checks.
+**Consequences of keeping the model out of replies and decisions:** in the default configuration there are no LLM timeouts, API-key problems, malformed model output or hallucinated replies. The optional extractor below handles those failures by returning nothing; `tests/test_memory.py` tests this with fakes only. Prompt-injection text cannot change the assistant's behaviour; the realistic failure is *misrouting* a message, which is what `tests/test_safety.py` (`PromptInjection`) checks.
 
 ## Optional Claude use (patient memory only)
 
@@ -20,7 +20,7 @@ If `ASKNONE_USE_LLM=1` and `ANTHROPIC_API_KEY` are set (and the `anthropic` pack
 | Application logic | Python | Straightforward deterministic routing, safety boundaries and workflow code |
 | Local persistence | SQLite | Conversations, handoffs and audit events persist across refreshes/restarts without a database server |
 | UI/data rendering | Streamlit components and standard Python | Keep prototype dependency count low |
-| Tests | `unittest` + Streamlit `AppTest` | 256 tests: routing, safety, handoff state machine and concurrency, persistence/migration, English/Hindi, headless UI. A real-Chrome smoke script (`tests/browser/browser_smoke.py`) uses Playwright, which is **not** a project dependency |
+| Tests | `unittest` + Streamlit `AppTest` | 263 tests (last run 7 Dec 2026): routing, safety, handoff state machine and concurrency, persistence/migration, English/Hindi, headless UI. A real-Chrome smoke script (`tests/browser/browser_smoke.py`) uses Playwright, which is **not** a project dependency |
 
 ## Future LLM use (not implemented)
 

@@ -1,0 +1,48 @@
+# Database Design
+
+## 1. Current: prototype SQLite (implemented)
+
+- **File:** `data/asknone_demo.db` by default (git-ignored, synthetic data). Override it with `ASKNONE_DB_PATH`.
+- **Schema source:** `asknone_hospital/storage.py`, `Store.init_db`. The schema is created in code.
+- **Migrations:** ad-hoc and idempotent, run on every open:
+  - `_ensure_columns` adds missing columns;
+  - `_normalise_legacy` releases conversations that wrongly stayed in `HUMAN` mode and labels old "return to AI" closures `CLOSED_LEGACY`;
+  - `_migrate_reported` converts the old `reported` blob into provenance-tagged memory.
+- **Warning:** opening the default DB migrates it in place. Use `ASKNONE_DB_PATH` for experiments.
+
+| Table | Key columns (base schema + migrated columns) | Notes |
+|---|---|---|
+| `patients` | `id` TEXT PK (`PT-1001`…), name, age, language, hospital, specialty, `stage` 1–8, owner, family_contact, visit_date, appointment_status, insurance_status, insurance_detail, `estimate_inr`, `running_bill_inr`, bill_note, next_update, last_doctor_update, journey_note, updated_at | A synthetic **copy** of record data. In production this belongs in the HIS. |
+| `patient_facts` | (`patient_id`, `key`) PK, `value` JSON text | Key `memory` holds one map per patient: `{key: {value, source, status, updated_at, conversation_id}}`. Other keys hold synthetic extras. |
+| `conversations` | `id` (`CONV-…`), patient_id, `owner_mode` (`AI`/`HUMAN`), created_at, updated_at, + `context_json`, `role`, `speaker_name` | `context_json` holds per-conversation context only. |
+| `messages` | autoincrement id, conversation_id, `sender` (`patient`/`assistant`/`human`/`system`), body, created_at, + `sender_role` | Index on (conversation_id, id). |
+| `handoffs` | `id` (`HN-…`), patient_id, conversation_id, handoff_type, priority, `status`, assigned_to, requested_by, summary, `transcript_json`, latest_request, reviewer_note, accepted_by, created_at, updated_at, resolved_at, + stage, reason, next_step, due_at, due_kind, escalation_level, assigned_person, resolved_by, confirmed_at, reopened_count, context_json, records_json, original_assigned_to, accepted_at, first_response_at, sla_breached | Statuses: `PENDING`, `HUMAN_ACTIVE`, `RETURNED_TO_AI`, `RESOLVED`, `CLOSED_LEGACY`. Owners are stored as **strings**. |
+| `audit_events` | autoincrement id, patient_id, conversation_id, handoff_id, actor (text), event_type, details JSON, created_at | Writes only. No foreign keys. |
+| `clinical_content` | autoincrement id, seed_key, patient_id, kind, body, `status` (`DRAFT`/`APPROVED`/`REJECTED`), source, author, reviewed_by, reviewed_at, created_at | Only `APPROVED` content is ever patient-visible. |
+| `followups` | autoincrement id, patient_id, day, due_date, status, reported_text, updated_at; UNIQUE(patient_id, day) | Day 1/3/7/30. |
+| `prep_items` | (patient_id, item) PK, status, updated_by, updated_at | Pre-admission checklist. |
+
+Memory source ranks (`memory.py`): `patient_reported_llm < patient_reported < staff_entered < hospital_record`. A lower rank never overwrites a higher one.
+
+Limitations of this schema:
+- No tenant column.
+- Timestamps are ISO strings.
+- JSON is stored as TEXT.
+- Actors are free text.
+- Transcripts are copied into every handoff row.
+
+## 2. Production: planned, not implemented
+
+The proposal is in `BACKEND_ARCHITECTURE_AND_IMPLEMENTATION_PLAN.md` §E: PostgreSQL, the ER overview, entity-by-entity decisions, DDL sketches for memory facts, issues and SLAs, RLS, and audit. It must be evaluated, and the decision recorded in `ARCHITECTURE_DECISIONS.md`, before it is adopted.
+
+Conventions the proposal sets out (still to be confirmed):
+- UUID primary keys, plus human-readable refs.
+- `hospital_id` on every tenant table.
+- `timestamptz` (UTC).
+- A `version` column for optimistic concurrency.
+- `CHECK` constraints instead of enums.
+- Actors stored as (`actor_type`, `actor_id`).
+- Hospital data kept as minimal projections with `source_system`, `source_ref` and `fetched_at`.
+- Versioned, reversible Alembic migrations.
+
+When the production schema is built, replace this section with the real schema and the migration commands.

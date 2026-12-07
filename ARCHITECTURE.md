@@ -2,7 +2,7 @@
 
 ## Design principle
 
-AskNone is a **coordination layer**, not a clinical decision system. It reads *recorded* data, shares only *doctor-approved* clinical content, and routes every decision, exception or unknown to the accountable human with full context. It uses **no LLM** (see `MODEL_SELECTION.md`).
+AskNone is a **coordination layer**, not a clinical decision system. It reads *recorded* data, shares only *doctor-approved* clinical content, and routes every decision, exception or unknown to the accountable human with full context. Every routing decision and every patient-facing reply is deterministic: intent rules plus fixed templates. The only LLM code is an **optional, off-by-default** Claude extractor that proposes candidate memory facts. It is never used for replies or decisions, and has never been run against the live API (see "Memory" below and `MODEL_SELECTION.md`).
 
 ## Components
 

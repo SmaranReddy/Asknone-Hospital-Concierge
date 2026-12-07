@@ -1,7 +1,7 @@
 # Limitations and Feature Status
 
 **Legend:** ✅ implemented and tested · 🟡 implemented but not fully verified · 🔶 simulated (no real system behind it) · ❌ not implemented.
-"Tested" means covered by the automated suite (256 tests); see `TEST_REPORT.md`.
+"Tested" means covered by the automated suite (263 tests, last run 7 Dec 2026); see `TEST_REPORT.md`.
 
 ## Conversation and coordination
 
@@ -53,10 +53,10 @@
 
 ## Integrations (all absent)
 
-HIS/EHR, insurer / TPA, billing & payments, doctor / nurse schedules, bed management, lab/radiology feed (🔶 simulated from the console), pharmacy, transport, WhatsApp / telephony / SMS, identity provider — **not connected**. No LLM is used.
+HIS/EHR, insurer / TPA, billing & payments, doctor / nurse schedules, bed management, lab/radiology feed (🔶 simulated from the console), pharmacy, transport, WhatsApp / telephony / SMS, identity provider — **not connected**. No LLM writes replies or makes decisions. An optional Claude memory extractor exists, but it is off by default, `anthropic` is not installed, and it has never been run against the live API (see `MODEL_SELECTION.md`).
 
 ## Other
 
 - Local, single-machine SQLite demo; no encryption, backups, high availability or compliance controls.
-- Testing: 256 automated tests (including 9 Streamlit AppTest UI tests) plus one real-Chrome smoke run (`tests/browser/browser_smoke.py`, run manually, Playwright is not a project dependency). The browser run covers one end-to-end flow; it is not exhaustive visual QA.
+- Testing: 263 automated tests (including 20 Streamlit AppTest UI tests) plus one real-Chrome smoke run (`tests/browser/browser_smoke.py`, run manually, Playwright is not a project dependency). The browser run covers one end-to-end flow; it is not exhaustive visual QA.
 - This is a demonstration, not a deployable hospital product.

@@ -1,5 +1,26 @@
 # Test Report
 
+## Current baseline (7 Dec 2026)
+
+`.venv\Scripts\python -m unittest discover -s tests` → **Ran 263 tests in 112 s, OK** (Windows 11, Python 3.13.7). The SHA-256 of `data/asknone_demo.db` was the same before and after the run.
+
+| File | Tests (`def test_`) |
+|---|---|
+| `test_pain_points.py` | 52 |
+| `test_journey_stages.py` | 44 |
+| `test_prototype.py` | 32 |
+| `test_human_handoff.py` | 27 |
+| `test_language_context.py` | 26 |
+| `test_safety.py` | 25 |
+| `test_memory.py` | 21 |
+| `test_ui_apptest.py` | 20 |
+| `test_reliability.py` | 16 |
+| **Total** | **263** |
+
+The browser smoke test and the app health check were **not** re-run on 7 Dec. The sections below are the **historical** report from 3 Dec 2026 (231 tests, then 256 after the memory work) and are kept unchanged as a record.
+
+---
+
 Date of run: 3 Dec 2026 · Windows 11 · Python 3.13.7 · Streamlit 1.68.0 · Chrome 158 (installed on the machine).
 
 ## Results
@@ -71,7 +92,7 @@ The assertion of the financial-counsellor team name was kept by retaining the or
 - Concurrency was tested with threads on one machine against SQLite, not with multiple server processes.
 - The browser run is a single flow in one browser; there is no cross-browser, mobile-width or accessibility testing.
 - No real integration exists, so there is nothing to test against (insurer, HIS, WhatsApp, paging…).
-- LLM timeouts / API keys / malformed model output: not applicable (no LLM).
+- LLM timeouts / API keys / malformed model output: not applicable to replies (all replies are templates). The optional memory extractor's failure handling is tested with fakes only (see the addendum).
 
 
 ## Addendum: patient-memory investigation and fix
