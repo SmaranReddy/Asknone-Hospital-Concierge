@@ -6,6 +6,7 @@
 | **Prepared** | 7 December 2026, from the repository at commit `e5da889` and the two requirement PDFs. |
 | **Audience** | Backend owner (primary), frontend teammate (API contract, Section F), hospital IT/HIS, security and legal reviewers (Sections H, K, P). |
 | **Source requirements** | `Patient conversation pain points.pdf` (10 pain points) and `AskNone patient journey flow (1).pdf` (8 stages, the 5-step loop-closure model). |
+| **Verification evidence** | The existing prototype suite (**263 tests**) passed when run during the preparation of this plan (7 Dec 2026, see B.9). This document-only change did not require or cause a new test run. The **eight Mermaid diagrams** were syntax-checked but **not rendered**. Legal and provider facts in G.2, G.12, K.9 and K.10 were checked against the primary sources listed in Appendix 2 on 7 Dec 2026. |
 | **Legend** | **[FACT]** verified in this repository · **[ASSUMPTION]** stated and must be confirmed · **[UNKNOWN]** must be found out (usually from the hospital) · **[LEGAL]** requires hospital legal review |
 
 > ## AskNone should not replace the hospital's HIS or EMR. It should connect to them.
@@ -1129,12 +1130,12 @@ Claude is not yet integrated as the conversation layer. See B.5. The only Claude
 
 | Item | Choice | Reason |
 |---|---|---|
-| Model | `claude-sonnet-5-5`, the current Sonnet, pinned in configuration | It is the model named in the brief. Pinning keeps behaviour stable between evaluation runs. |
+| Model | `claude-sonnet-5-5`, listed as a current model on Anthropic's models overview (checked 7 Dec 2026). The identifier is **configurable** (for example `ASKNONE_LLM_MODEL`), never hard-coded, and is changed only after the G.11 evaluation passes on the new model. | It is the model named in the brief. Keeping a fixed configured value keeps behaviour stable between evaluation runs. |
 | Surface | Messages API (`POST /v1/messages`) through the official async `anthropic` Python SDK | The simplest surface. Message Threads and Managed Agents keep conversation state on Anthropic's side and are not eligible for zero data retention (ZDR), so neither is used. |
 | JSON output | **Structured outputs**: `output_config.format` with a JSON schema, or `client.messages.parse()` with Pydantic models | Replaces the prototype's substring JSON parsing. Forced `tool_choice` (`any` or `tool`) returns a 400 on Sonnet 5.5, so it is not used. |
 | Thinking and effort | Keep the default adaptive thinking. Set `output_config.effort` to `"low"` for extraction and yes/no, and `"medium"` for compose and summarise. Tune both with evals. | On Sonnet 5.5, `thinking: {type: "disabled"}` returns a 400. Lowering effort is the supported way to reduce latency and cost. |
 | Refusals | Check `stop_reason` before reading `content`. On `refusal`, fall back to the deterministic path and log it. | Sonnet 5.5 has safety classifiers that can decline a request. |
-| Data residency | `inference_geo` accepts only `"global"` (the default) or `"us"` on the first-party API. Anthropic documents **no India-only option**. | Residency is a deployment gate (G.12 and K.10). |
+| Data residency | Anthropic documents two independent settings. **Inference geography** (`inference_geo`, per request or as a workspace default) controls where model inference runs; the only documented values are `"global"` (the default, any available geography) and `"us"`. **Workspace geography** controls where data is stored at rest and where endpoint processing happens; on the first-party Claude API, `"us"` is currently the only workspace geography. **Neither setting provides India residency, and `global` must not be described as India residency.** | Residency is a deployment gate (G.12 and K.10). |
 | Prompt caching | A stable system prompt plus schema as the cached prefix, using `cache_control` | Lowers cost and latency on every turn. Confirm hits with `usage.cache_read_input_tokens`. |
 
 ### G.3 Where Sonnet is called in the conversation lifecycle
@@ -1292,22 +1293,23 @@ If any check fails, the turn uses the deterministic template for the same intent
 ### G.12 Deployment gate: no real patient data to Anthropic until all of the following are recorded
 
 1. The hospital, as Data Fiduciary, approves Anthropic as AskNone's sub-processor in the data processing agreement [LEGAL].
-2. Anthropic's commercial terms are in place and the retention configuration is confirmed in writing. The relevant points from Anthropic's "API and data retention" page:
-   - ZDR is an arrangement agreed per organisation with Anthropic's sales team.
+2. Anthropic's commercial terms, appropriate contractual and data-processing terms, and the organisation's retention arrangement are in place and confirmed in writing. **Retention of prompts and responses depends on the feature used and on the arrangement the organisation has with Anthropic; this plan makes no blanket zero-retention guarantee.** The relevant points from Anthropic's "API and data retention" page:
+   - Without a special arrangement, Anthropic's standard commercial retention policy applies.
+   - ZDR is an arrangement agreed per organisation with Anthropic's sales team; it is not automatic.
    - The plain Messages API is eligible for ZDR, as are prompt caching and `inference_geo`.
    - Structured outputs are "qualified" eligible: the JSON schema is cached for up to 24 hours, so **no patient data may ever appear in a schema**. The schema in G.4 contains none.
    - The Batch API (29-day retention), Message Threads, the Files API and Managed Agents are not eligible, and AskNone does not use them.
    - The 30-day "Covered Model" retention requirement applies to the Fable/Mythos models. It does not apply to `claude-sonnet-5-5`.
    - Even under ZDR, Anthropic may keep content flagged by its trust and safety systems for up to 2 years, or where the law requires it. **The hospital must accept this explicitly.**
 3. The hospital accepts the data-residency arrangement.
-   - The first-party API offers only `global` or `us` inference.
+   - The first-party API offers only `global` or `us` inference geography, and currently only `us` workspace geography (data at rest).
    - If processing must stay in India, check whether the pinned model is offered in an Indian region on a cloud platform the hospital already uses, such as Amazon Bedrock or Google Vertex AI. **[UNKNOWN], verify.**
    - If no option is acceptable, AskNone runs in deterministic mode for that hospital.
 4. A security assessment of the data flow is complete: redaction, egress allow-list, logging policy and key management.
 5. Patient notice and consent cover AI-assisted processing (`consent_records.purpose = 'ai_processing'`), if the hospital's legal team requires it.
 6. The evaluation and safety gate (G.11) has passed.
 
-Until every item is recorded, the AI service runs on synthetic data only, and real conversations use deterministic mode.
+Until every item is recorded (hospital approval, contractual and data-processing terms, and the privacy and security review), **no real patient information is sent to Anthropic**: the AI service runs on synthetic data only, and real conversations use deterministic mode.
 
 ---
 
@@ -1754,7 +1756,11 @@ Integration credentials are scoped per connection, and read-only by default.
 - **Retention.** A retention schedule per table, to be agreed with the hospital [LEGAL]:
   - Conversations and issues: the hospital decides, because they may count as part of the patient interaction record.
   - Integration payloads in `inbox_events`: short, for example 30 days after processing.
-  - Logs: at least 180 days, as the CERT-In directions require. Commentary on the DPDP Rules reports that Rule 6 (security safeguards) requires logs to be kept for **one year**. This research did not confirm that against the Gazette text **[VERIFY]**. Plan for **the longer of the two (1 year)**, and store the logs in an Indian region.
+  - Logs and security-related data. Two **separate** obligations apply, and neither cancels or replaces the other:
+    - **CERT-In Directions (2022), direction (iv):** covered entities must enable logs of all their ICT systems and maintain them securely for a **rolling period of 180 days within Indian jurisdiction**.
+    - **DPDP Rules, 2025, Rule 6(1)(e):** as a security safeguard, "for enabling the detection of unauthorised access, its investigation, remediation to prevent recurrence and continued processing in the event of such a compromise", the Data Fiduciary must "retain such logs and personal data for a period of one year, unless compliance with any law for the time being in force requires otherwise". Rule 6 is scheduled to come into force eighteen months after the Rules' Gazette publication, which is May 2027 for the 13 November 2025 publication.
+    - Rule 6(1)(e) is tied to those security purposes. It is **not** a blanket one-year retention rule for every patient record or all hospital data.
+    - Recommendation: a retention policy mapped to each data and log category (application logs, access/audit logs, security logs, integration payloads, conversations), each with its applicable obligation and period, stored in an Indian region where required. **Subject to review by hospital counsel [LEGAL].**
   - Audit: per hospital policy, usually years.
 - **Deletion.**
   - A data-principal erasure request is handled with the hospital as Data Fiduciary.
@@ -1766,8 +1772,8 @@ Integration credentials are scoped per connection, and read-only by default.
 
 | Instrument | What it requires (summary) | Classification | Design consequence |
 |---|---|---|---|
-| **Digital Personal Data Protection Act, 2023** and **DPDP Rules, 2025** (notified by MeitY on 13/14 November 2025) | Phased commencement. Rules 1, 2 and 17–21 took effect on notification. Rule 4 (Consent Manager registration) applies one year after publication, around 13 November 2026. Rules 3, 5–16, 22 and 23 apply 18 months after publication, around **13 May 2027**. These cover notice and consent, security safeguards, breach intimation, data principal rights, retention, children's data and cross-border transfer. A January 2026 MeitY proposal to shorten the 18-month window to 12 months was reported but, as far as this research found, **not notified**. | **Mandatory (law)** once in force. The hospital as Data Fiduciary carries the primary duties; AskNone's duties come through the contract. | Notice versions and consent records (`consent_records`). Purpose-limited processing. Security safeguards (encryption, access control, logging, backups). Breach-detection and notification runbook. Data principal rights workflows (access, correction, erasure, grievance). Verifiable parental consent for children where applicable. Check any cross-border transfer restrictions before routing data to an LLM outside India. |
-| **CERT-In Directions** under section 70B(6) of the IT Act, issued 28 April 2022, effective 27 June 2022 | Report specified cyber incidents to CERT-In **within 6 hours** of noticing them. Enable logs on ICT systems and keep them for a **rolling 180 days, within Indian jurisdiction**. Synchronise clocks to NTP (with the specified Indian NTP sources for in-country systems). Designate a point of contact. | **Mandatory (law)** for covered entities: the hospital, and likely AskNone as a service provider [LEGAL]. | Incident runbook with a 6-hour clock **separate from** the DPDP breach-notice process. Log storage in an Indian region (constrains the choice of log and SIEM vendor). NTP configuration. Named security contact. |
+| **Digital Personal Data Protection Act, 2023** (22 of 2023) and **Digital Personal Data Protection Rules, 2025**, G.S.R. 846(E), published in the Gazette of India on 13 November 2025 | **Rules, phased commencement (Rule 1):** Rules 1, 2 and 17–21 came into force on publication in the Official Gazette. Rule 4 (Consent Managers) comes into force one year after publication. Rules 3, 5–16, 22 and 23 come into force eighteen months after publication, which is **May 2027**. These later rules cover notice, security safeguards (Rule 6, including the one-year retention in Rule 6(1)(e)), breach intimation (Rule 7, including a report to the Board within seventy-two hours under Rule 7(2)(b)), retention, children's data, data principal rights and cross-border transfer. **Act commencement** is a separate notification, G.S.R. 843(E) of 13 November 2025: some sections on publication, section 6(9) and section 27(1)(d) after one year, and most substantive sections (including sections 3–17) after eighteen months. **Corrigendum** G.S.R. 892(E) of 10 December 2025 corrected wording in G.S.R. 846(E), for example "of this Gazette" to "in the Official Gazette"; it does **not** shorten the staged commencement periods. A January 2026 press report of a proposal to shorten the eighteen-month window was not found to have been notified **[LEGAL: hospital counsel to confirm the exact commencement dates and any later amendment]**. | **Mandatory (law)** once in force. The hospital as Data Fiduciary carries the primary duties; AskNone's duties come through the contract. | Notice versions and consent records (`consent_records`). Purpose-limited processing. Security safeguards (encryption, access control, logging, backups). Breach-detection and notification runbook. Data principal rights workflows (access, correction, erasure, grievance). Verifiable parental consent for children where applicable. Check any cross-border transfer restrictions before routing data to an LLM outside India. |
+| **CERT-In Directions** No. 20(3)/2022-CERT-In under section 70B(6) of the IT Act, 2000, dated 28 April 2022, effective 60 days after issue (27 June 2022) | Report the cyber incidents listed in its Annexure I to CERT-In **within 6 hours** of noticing them or being told of them. Enable logs of all ICT systems and maintain them securely for a **rolling 180 days, within Indian jurisdiction**. This is separate from DPDP Rule 6(1)(e); one does not replace the other. Synchronise clocks to NTP (with the specified Indian NTP sources for in-country systems). Designate a point of contact. | **Mandatory (law)** for covered entities: the hospital, and likely AskNone as a service provider [LEGAL]. | Incident runbook with a 6-hour clock **separate from** the DPDP breach-notice process. Log storage in an Indian region (constrains the choice of log and SIEM vendor). NTP configuration. Named security contact. |
 | **ABDM** (Ayushman Bharat Digital Mission): ABHA, HFR, HPR, consent-manager-based exchange, Health Data Management Policy, ABDM FHIR IG (NRCeS) | Applies **only if** AskNone or the hospital uses ABDM flows through AskNone, for example ABHA linking, or acting as an HIP/HIU. It requires sandbox integration, certification, consent artefacts, and conformance with NHA policies and the NRCeS FHIR profiles. | **Mandatory if used**, plus contractual conditions with NHA | Out of the first pilot scope. Model `abha_number` and `abha_address` as identity mappings now. Plan a separate ABDM integration phase only if the hospital requires it. |
 | **EHR Standards for India** (MoHFW, 2016) | Recommended standards for EHR systems: identifiers, terminology (SNOMED CT, LOINC), HL7/FHIR, security and audit practices. | **Recommended** (guidance for EHR systems, which AskNone is not) | Align audit, identifiers and any clinical-document pointers with these standards. AskNone stores no clinical records. |
 | **Clinical Establishments / medical-records rules, state regulations, NABH accreditation standards** | The hospital's record-keeping and patient-communication obligations | Hospital's obligation, **contractual** for AskNone | Retention schedule and communication templates set by the hospital |
@@ -1959,7 +1965,7 @@ Each environment has a separate cloud account or project, a separate database, s
 
 ### N.6 Observability
 
-- **Logs:** structured JSON with request ID, trace ID, hospital ID, actor type, and patient ref (hashed). **No message bodies, OTPs or tokens.** Logs are kept 180 days in an Indian region (CERT-In).
+- **Logs:** structured JSON with request ID, trace ID, hospital ID, actor type, and patient ref (hashed). **No message bodies, OTPs or tokens.** Log retention follows the category-mapped policy in K.9: at least the CERT-In rolling 180 days within Indian jurisdiction, and one year where DPDP Rule 6(1)(e) applies once in force, subject to legal review.
 - **Traces:** OpenTelemetry across the API, worker, database, adapters and Anthropic calls. The SDK supports OTel; record model, tokens and latency, not content.
 - **Metrics:**
   - HTTP latency and error rate
@@ -2124,7 +2130,7 @@ The phases are ordered by dependency. They contain **no dates or duration estima
 | | |
 |---|---|
 | **Objective** | Evidence that the system is safe enough for a limited live pilot. |
-| **Backend tasks** | <ul><li>Threat-model review.</li><li>External penetration test.</li><li>Logging and retention configuration (CERT-In 180 days, Indian region).</li><li>Incident runbooks and drills.</li><li>Backup and restore drill.</li><li>Load test.</li><li>DPDP workflows (notices, consent records, rights requests with the hospital).</li><li>Clinical-governance review of the safety vocabulary, emergency text, all templates and Hindi.</li><li>Pilot runbook and rollback plan.</li><li>Dashboards for the PDF measures.</li></ul> |
+| **Backend tasks** | <ul><li>Threat-model review.</li><li>External penetration test.</li><li>Logging and retention configuration per the category-mapped policy in K.9 (CERT-In 180 days within Indian jurisdiction; DPDP Rule 6(1)(e) one year where it applies), after legal review.</li><li>Incident runbooks and drills.</li><li>Backup and restore drill.</li><li>Load test.</li><li>DPDP workflows (notices, consent records, rights requests with the hospital).</li><li>Clinical-governance review of the safety vocabulary, emergency text, all templates and Hindi.</li><li>Pilot runbook and rollback plan.</li><li>Dashboards for the PDF measures.</li></ul> |
 | **Dependencies** | Phases 4–9. Hospital legal, security and clinical sign-offs (P). |
 | **Deliverables** | Security report, drill reports, signed pilot-readiness checklist (Q.7) |
 | **Acceptance criteria** | <ul><li>Every Q.7 item is checked and signed.</li><li>No open critical or high penetration-test findings.</li></ul> |
@@ -2255,7 +2261,7 @@ AskNone will not:
 5. Read-only integrations for the pilot scope are live, show freshness, and degrade safely.
 6. Clinical governance has signed off the emergency protocol text, safety vocabulary, all patient-facing templates, and the Hindi review.
 7. If the AI is enabled with real data, gate G.12 is complete. Otherwise the pilot runs in deterministic mode.
-8. CERT-In logging (180 days, Indian jurisdiction), NTP, the incident runbooks and a tabletop drill are done. The backup and restore drill meets the agreed RPO and RTO.
+8. Log retention configured per the K.9 policy approved by counsel (CERT-In 180 days within Indian jurisdiction; DPDP Rule 6(1)(e) where applicable), NTP, the incident runbooks and a tabletop drill are done. The backup and restore drill meets the agreed RPO and RTO.
 9. Penetration test: no open critical or high findings.
 10. Dashboards for the PDF's stage measures exist. Pilot success and exit criteria are agreed with the hospital.
 11. Rollback plan: the pilot can be switched off without disrupting hospital operations.
@@ -2313,6 +2319,10 @@ Accessed 7 December 2026. Legal summaries are research aids, not legal advice. V
 
 | Source | Used for |
 |---|---|
+| DPDP Rules, 2025, G.S.R. 846(E), Gazette of India, 13 November 2025 (MeitY): https://www.meity.gov.in/static/uploads/2025/11/53450e6e5dc0bfa85ebd78686cadad39.pdf | Rule 1 commencement, Rule 6(1)(e), Rule 7 (primary text) |
+| DPDP Act commencement notification, G.S.R. 843(E), 13 November 2025 (MeitY): https://www.meity.gov.in/static/uploads/2025/11/c56ceae6c383460ca69577428d36828b.pdf | Act section commencement (primary text) |
+| Corrigendum G.S.R. 892(E), 10 December 2025 (MeitY): https://www.meity.gov.in/static/uploads/2025/12/3c7ebbae0e5456f493f486e6845df86b.pdf | Wording corrections to G.S.R. 846(E) |
+| CERT-In Directions under section 70B(6), 28 April 2022: https://www.cert-in.org.in/PDF/CERT-In_Directions_70B_28.04.2022.pdf | 6-hour reporting, rolling 180-day logs within Indian jurisdiction, NTP (primary text) |
 | PIB/MeitY explanatory note on the DPDP Rules, 2025 (November 2025): https://static.pib.gov.in/WriteReadData/specificdocs/documents/2025/nov/doc20251117695301.pdf | DPDP notification and phased commencement |
 | SCC Online summary of the DPDP Rules notification: https://www.scconline.com/blog/post/2025/11/14/meity-notified-digital-personal-data-protection-rules-2025/ | Cross-check of commencement dates |
 | Business Standard report on the proposal to shorten the DPDP compliance window: https://www.business-standard.com/technology/tech-news/meity-may-cut-compliance-timeline-for-key-dpdp-rules-to-12-months-126012201293_1.html | The 12-month proposal (reported, not confirmed as notified) |
@@ -2338,10 +2348,10 @@ Accessed 7 December 2026. Legal summaries are research aids, not legal advice. V
 
 | Source | Used for |
 |---|---|
-| Models overview: https://platform.claude.com/docs/en/about-claude/models/overview | Model IDs |
+| Models overview: https://platform.claude.com/docs/en/models/overview | Current model IDs (`claude-sonnet-5-5` listed, checked 7 Dec 2026) |
 | Structured outputs: https://platform.claude.com/docs/en/build-with-claude/structured-outputs | JSON output via `output_config.format` |
-| Data residency: https://platform.claude.com/docs/en/manage-claude/data-residency | `inference_geo` values `global` and `us`, 1.1x pricing for US-only |
-| API and data retention: https://platform.claude.com/docs/en/manage-claude/api-and-data-retention | ZDR eligibility by feature |
+| Data residency: https://platform.claude.com/docs/en/manage-claude/data-residency | Inference geography (`global`, `us`; 1.1x pricing for US-only) versus workspace geography (`us` only on the first-party API) |
+| API and data retention: https://platform.claude.com/docs/en/manage-claude/api-and-data-retention | Retention by feature and arrangement; ZDR eligibility; Covered Models |
 | Errors: https://platform.claude.com/docs/en/api/errors | 429 and 529 behaviour and retries |
 | Rate limits: https://platform.claude.com/docs/en/api/rate-limits | Throughput planning |
 | Prompt caching: https://platform.claude.com/docs/en/build-with-claude/prompt-caching | Cached prompt prefix |
