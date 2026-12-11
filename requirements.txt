@@ -1,1 +1,3 @@
-streamlit>=1.40,<2.0
+# Pinned: ui/landing.py patches Streamlit's static file types and the CSS targets this version.
+streamlit==1.50.0
+anthropic==0.125.0

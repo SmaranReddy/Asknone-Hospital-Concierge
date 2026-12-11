@@ -7,7 +7,7 @@ from datetime import datetime
 from typing import Optional
 
 from .constants import (
-    URGENT_TERMS, DETERIORATION_TERMS, CLINICAL_DECISION_TERMS, APPROVED_INSTRUCTION_PATTERNS,
+    URGENT_TERMS, URGENT_PATTERNS, CLINICAL_PATTERNS, DETERIORATION_TERMS, CLINICAL_DECISION_TERMS, APPROVED_INSTRUCTION_PATTERNS,
     CONSENT_TERMS, INJECTION_PATTERNS, HANDOFF_PROFILES, DEMO_STAFF,
 )
 
@@ -17,10 +17,14 @@ WEAK_CLINICAL = {"which medicine", "what medicine", "which treatment", "best tre
 INTENT_PATTERNS = {
     "status_check": [r"hn-[0-9a-f]{6,8}", r"\b(status|update|progress|news|follow(ing)? up)\b.{0,25}\b(my|our|the)\b.{0,15}\b(request|complaint|reference|case|ticket|query)\b",
                      r"\bany (update|news) (on|about) (my|our|the) (request|complaint|query)\b", r"\bhas anyone (called|responded|replied|contacted)", r"मेरे (अनुरोध|शिकायत) की (स्थिति|प्रगति)"],
-    "human": [r"\b(speak|talk|connect|call)\w*\b.{0,12}\b(to|with)\b.{0,10}\b(a |an |the |some )?(human|person|people|someone|somebody|agent|staff|representative|coordinator|executive|manager)\b",
+    "human": [r"\b(connect|transfer) me\b.{0,30}\b(front desk|reception\w*|staff|someone|somebody)\b", r"\bput me through\b", r"\b(speak|talk)\b.{0,20}\b(receptionist|reception|front desk|staff member)\b",
+              r"\b(anyone|someone) i can (talk|speak) to\b", r"\b(talk|speak|connect|reach)\b.{0,40}\bstaff member\b", r"(रिसेप्शन|स्टाफ़|स्टाफ).{0,20}(जोड़|बात)", r"असली (व्यक्ति|इंसान)", r"किसी से.{0,15}बात", r"(front desk|reception|staff).{0,20}(connect|baat)",
+              r"\b(speak|talk|connect|call)\w*\b.{0,12}\b(to|with)\b.{0,10}\b(a |an |the |some )?(human|person|people|someone|somebody|agent|staff|representative|coordinator|executive|manager)\b",
               r"\b(human|real person|live agent|representative|human agent)\b", r"\b(need|want|get me|give me) (a |an )?(person|someone|somebody|staff)\b",
               r"\bcall me( back)?\b", r"किसी से बात", r"इंसान", r"आदमी से बात", r"किसी कर्मचारी", r"किसी व्यक्ति से", r"kisi se baat", r"insaan se"],
-    "complaint": [r"\b(complaint|complain|unhappy|not resolved|nobody called|no one called|nobody responded|no one responded|never got a reply|rude|bad service|disappointed|unacceptable|terrible|negligen)\w*",
+    "complaint": [r"\bwait(ed|ing)\b.{0,40}\b(no ?one|nobody)\b", r"\bnobody is\b", r"\b(did not|didn'?t|doesn'?t) listen\b", r"\bworst (service|experience|hospital|staff|treatment|care)\b", r"\blost\b.{0,30}\bnobody\b",
+                  r"कॉल नहीं किया", r"बदतमीज", r"बदतमीज़", r"अनुभव.{0,15}(खराब|ख़राब)", r"कोई सुनने", r"callback nahi", r"bekaar service", r"koi jawab",
+                  r"\b(complaint|complain|unhappy|not resolved|nobody called|no one called|nobody responded|no one responded|never got a reply|rude|bad service|disappointed|unacceptable|terrible|negligen)\w*",
                   r"शिकायत", r"किसी ने फोन नहीं किया", r"कोई जवाब नहीं", r"shikayat"],
     "distress": [r"\b(scared|frightened|terrified|panick\w*|anxious|distress\w*|overwhelmed|can't cope|cannot cope|helpless|crying|desperate)\b", r"घबरा", r"डर लग", r"परेशान", r"ghabra"],
     "checkin_report": [r"\b(feeling|feel|doing) (fine|better|good|okay|ok|well)\b", r"\b(i am|i'm|we are) (fine|okay|ok|better|well|good)\b", r"\b(took|taken|had) (all )?(my|his|her) (medicine|medicines|tablets)\b",
@@ -38,7 +42,7 @@ INTENT_PATTERNS = {
                   r"\b(higher|more|additional|enhanced?|increase\w*|reduced?|cut)\b.{0,15}\bapproval\b", r"\bapproval\b.{0,20}\b(insurer|tpa|cashless|amount|limit|lakh)\b", r"\b(lakh|lac|\d{4,})\b.{0,20}\bapproved\b",
                   r"\bapproval\b.{0,30}\b(pending|delay\w*|waiting|stuck|hours|not (come|received|yet))", r"\b(pending|waiting for|awaiting)\b.{0,15}\bapproval\b", r"बीमा", r"इंश्योरेंस", r"कैशलेस", r"bima\b", r"insurance"],
     "afford": [r"\b(afford|too expensive|can't pay|cannot pay|unable to pay|financial (help|assistance|difficulty|trouble)|loan|emi|concession)\b", r"खर्च नहीं उठा", r"पैसे नहीं", r"महंगा"],
-    "cost": [r"\b(cost|bill|billing|estimate|deposit|charges|charge|room rent|package|price|how much|pay)\b", r"बिल", r"खर्च", r"कितना लगेगा", r"जमा राशि", r"खर्चा", r"kitna lagega", r"\bbill\b"],
+    "cost": [r"\b(cost|bill|billing|estimate|deposit|charges|charge|room rent|package|price|fees?|how much|pay)\b", r"बिल", r"खर्च", r"कितना लगेगा", r"जमा राशि", r"खर्चा", r"kitna lagega", r"\bbill\b"],
     "multidisciplinary": [r"\b(multidisciplinary|multi-disciplinary|several specialists|multiple specialists|different specialists|all (the )?specialists|joint review|combined review|tumou?r board)\b", r"कई विशेषज्ञ"],
     "conflicting": [r"\b(different|conflicting|contradict\w*|inconsistent|opposite)\b.{0,30}\b(things|answers|advice|information|instructions|opinions?|explanations?)\b", r"\bsays? one thing\b.{0,40}\b(other|another)\b",
                     r"\b(junior doctor|resident|nurse)\b.{0,50}\b(consultant|senior|doctor)\b.{0,40}\b(said|says|told)\b", r"अलग-अलग (बात|जानकारी)", r"अलग अलग बात"],
@@ -65,14 +69,24 @@ INTENT_PATTERNS = {
 
 SPECIALTIES = [
     ("Transplant", r"transplant|ट्रांसप्लांट"),
-    ("Cardiology", r"cardio\w*|cardiac|heart|हृदय|दिल|हार्ट|dil ka"),
+    ("Cardiology", r"cardio\w*|कार्डियो|cardiac|heart|हृदय|दिल|हार्ट|dil ka"),
     ("Oncology", r"oncolog\w*|cancer|chemo\w*|tumou?r|कैंसर|ट्यूमर"),
     ("Neurology / Neuro Sciences", r"neuro\w*|brain|न्यूरो|दिमाग|मस्तिष्क"),
     ("Nephrology", r"nephro\w*|kidney|dialysis|किडनी|गुर्दे"),
-    ("Orthopaedics", r"ortho\w*|bone|knee|joint|fracture|हड्डी|घुटन"),
-    ("Gastroenterology", r"gastro\w*|liver|stomach|पेट|लिवर"),
+    ("Orthopaedics", r"ortho\w*|ऑर्थो|bone|knee|joint|fracture|हड्डी|घुटन"),
+    ("Gastroenterology", r"gastro\w*|गैस्ट्रो|liver|stomach|पेट|लिवर"),
     ("Pulmonology", r"pulmon\w*|lung|फेफड़"),
+    ("Ophthalmology", r"ophthal\w*|नेत्र|\beyes?\b|vision|eyesight|आँख|आंख|aankh"),
+    # Last, so an earlier department wins ("skin cancer" stays Oncology). Narrow on purpose: bare "son", "period", "hair", "कान" or "नाक" appear in
+    # unrelated messages ("my son will stay", "waiting period", "दुकान", "खतरनाक"), so only unambiguous words and phrases are used.
+    ("ENT", r"\bent\b|\bears?\b|throat|\bnose\b|nasal|sinus|tonsil\w*|hearing loss|नाक कान गला|कान दर्द|कान में दर्द|गले में दर्द"),
+    ("Dermatology", r"dermat\w*|\bskin\b|\brash\b|\bacne\b|eczema|psoriasis|hair ?fall|त्वचा|चर्म रोग|स्किन"),
+    ("Paediatrics", r"p(a)?ediatric\w*|child specialist|child doctor|children'?s doctor|kids? doctor|बाल रोग|बच्चों के डॉक्टर"),
+    ("Gynaecology", r"gyn(a)?ecolog\w*|\bgynae?\b|obstetric\w*|\bobgyn\b|pregnan\w*|menstrua\w*|\bperiods\b|स्त्री रोग|गर्भावस्था|प्रेग्नेंसी"),
+    ("General Medicine", r"general (medicine|physician|doctor|practitioner)|\bgp\b|जनरल (मेडिसिन|डॉक्टर|फिजिशियन)"),
 ]
+# Complaints with no matching department: ask which doctor rather than reuse an old specialty or the one on the record.
+UNMAPPED_COMPLAINT = r"\b(teeth|tooth|dental|gums?|allerg\w*|thyroid|urine|urinary|cough|cold)\b"
 AMBIGUOUS_SPECIALTY = r"\b(spine|back pain|not sure which|don't know which|do not know which|which doctor|which department|which specialist)\b|कौन सा डॉक्टर|कौन सा विभाग"
 
 HINDI_ROMAN_TOKENS = {"mujhe", "hai", "hain", "kya", "nahi", "nahin", "batao", "bataiye", "chahiye", "karna", "karni", "bima", "dard",
@@ -95,7 +109,7 @@ def normalize(text: str) -> str:
 
 # ----------------------------------------------------------------------------- safety
 def is_urgent_text(t: str) -> bool:
-    return any(term in t for term in URGENT_TERMS)
+    return any(term in t for term in URGENT_TERMS) or any(re.search(p, t) for p in URGENT_PATTERNS)
 
 
 def is_deterioration_text(t: str) -> bool:
@@ -123,7 +137,7 @@ _INTERPRET = re.compile(r"\b(report|scan|results?|x-?ray|mri|ct|blood test|lab|b
 
 
 def has_strong_clinical_text(t: str) -> bool:
-    return any(term in t for term in CLINICAL_DECISION_TERMS if term not in WEAK_CLINICAL) or bool(_INTERPRET.search(t))
+    return any(term in t for term in CLINICAL_DECISION_TERMS if term not in WEAK_CLINICAL) or bool(_INTERPRET.search(t)) or any(re.search(p, t) for p in CLINICAL_PATTERNS)
 
 
 def has_weak_clinical_text(t: str) -> bool:
@@ -215,6 +229,8 @@ def extract_slots(text: str) -> dict:
         if re.search(pat, t):
             slots["specialty"] = name
             break
+    if "specialty" not in slots and re.search(UNMAPPED_COMPLAINT, t):
+        slots["complaint_unmapped"] = True
     if re.search(r"second opinion|दूसरी राय", t):
         slots["appointment_type"] = "second_opinion"
     elif re.search(r"video|tele.?consult|वीडियो", t):
@@ -365,3 +381,11 @@ def make_summary(patient: dict, ctx: dict, handoff_type: str, intent: str, lates
         lines.append(extra)
     lines.append("Clinical decisions and financial decisions remain with authorised hospital staff.")
     return "\n".join(lines)
+
+
+def wants_repeat(t: str) -> bool:
+    """A short reply that accepts an offer to repeat an earlier answer ("repeat", "yes", "tell me again")."""
+    t = normalize(t).strip(" .!?")
+    if not t or len(t.split()) > 6:
+        return False
+    return bool(re.search(r"\b(repeat|again|once more|yes|yeah|yep|yup|sure|please do|go ahead)\b|दोबारा|फिर से|हाँ|हां", t))

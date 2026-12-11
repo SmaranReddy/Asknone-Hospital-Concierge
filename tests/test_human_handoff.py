@@ -172,7 +172,7 @@ class AccountabilityAndLoopClosure(Base):
         self.assertEqual(self.store.escalate_overdue(T0 + timedelta(minutes=31)), [hid])
         h = self.handoff(r)
         self.assertEqual((h["assigned_to"], h["escalation_level"], h["sla_breached"]), (ESCALATION_CHAIN[0], 1, 1))
-        self.assertIn("escalated", self.store.list_messages(self.conv)[-1]["body"].lower())
+        self.assertIn("taking longer than it should", self.store.list_messages(self.conv)[-1]["body"].lower())   # patient is told it was passed up
         self.store.escalate_overdue(T0 + timedelta(minutes=31 + 61))
         self.assertEqual(self.handoff(r)["assigned_to"], ESCALATION_CHAIN[1])
         self.store.escalate_overdue(T0 + timedelta(minutes=31 + 61 + 61))       # top of chain: still flagged, not lost
@@ -199,7 +199,7 @@ class AccountabilityAndLoopClosure(Base):
         h = self.handoff(r)
         self.assertEqual(h["handoff_type"], "patient_complaint")
         self.assertTrue(h["assigned_person"])                           # named accountable person
-        self.assertIn(h["id"], r["reply"])                              # acknowledged with a reference
+        self.assertIn("complaint is logged", r["reply"])                 # acknowledged (no reference ID unless the customer asks)
         self.assertEqual(self.store.escalate_overdue(T0 + timedelta(hours=5)), [h["id"]])
         self.assertEqual(self.handoff(r)["assigned_to"], ESCALATION_CHAIN[0])
 
@@ -250,14 +250,16 @@ class AccountabilityAndLoopClosure(Base):
         self.assertEqual(self.handoff(r)["status"], "RESOLVED")               # an unrelated message must not reopen it
         self.assertEqual(self.send("yes")["status"], "RESOLUTION_CONFIRMED")  # a plain 'yes' still closes the loop
 
-    def test_status_query_shows_owner_status_and_due_time(self):
+    def test_status_query_shows_what_where_and_when_in_plain_words(self):
         r = self.human_request(now=T0)
         self.store.accept_handoff(r["handoff_id"], "Asha", now=T0)
         self.store.return_to_ai(r["handoff_id"], "Asha")           # AI answers again; the issue is still open
         s = self.send("What is the status of my request?")
         self.assertEqual(s["status"], "STATUS_CHECK")
-        for needle in (r["handoff_id"], "RETURNED_TO_AI", "Asha", "human requested"):
+        for needle in ("Request to talk to a person", "I'm here if you need anything meanwhile", "expected by"):
             self.assertIn(needle, s["reply"])
+        for jargon in (r["handoff_id"], "RETURNED_TO_AI", "Asha", "UTC"):
+            self.assertNotIn(jargon, s["reply"])                      # no IDs, status codes, staff names or UTC times
 
     def test_status_query_with_no_open_requests_says_so(self):
         self.assertIn("no open requests", self.send("Any update on my request?")["reply"].lower())
@@ -307,7 +309,7 @@ class AccountabilityAndLoopClosure(Base):
         a = self.human_request()
         b = self.human_request()
         self.assertEqual(a["handoff_id"], b["handoff_id"])
-        self.assertIn("already open", b["reply"])
+        self.assertIn("already with the team", b["reply"])
         self.assertIn("handoff.duplicate_suppressed", self.events(a["handoff_id"]))
 
     def test_unanswered_system_event_handoff_is_not_lost(self):

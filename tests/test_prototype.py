@@ -36,7 +36,7 @@ class PrototypeTestCase(unittest.TestCase):
     def test_greeting(self):
         result = self.send("Hello")
         self.assertEqual(result["status"], "GREETING")
-        self.assertIn("coordination assistant", result["reply"])
+        self.assertIn("AI assistant", result["reply"])
 
     def test_insurance_status(self):
         result = self.send("What is my cashless insurance approval status?")
@@ -66,7 +66,7 @@ class PrototypeTestCase(unittest.TestCase):
     def test_waiting_update(self):
         result = self.send("When will the doctor see us? The queue is delayed")
         self.assertEqual(result["status"], "WAITING_UPDATE")
-        self.assertIn("Next recorded update", result["reply"])
+        self.assertIn("Next update", result["reply"])
 
     def test_prep_uses_approved_demo_note(self):
         result = self.send("What should I bring before the test?")
@@ -143,7 +143,7 @@ class PrototypeTestCase(unittest.TestCase):
         h = self.store.get_handoff(result["handoff_id"])
         self.assertEqual(h["priority"], "URGENT")
         self.assertEqual(h["assigned_to"], "Emergency response team")
-        self.assertIn("do not wait", result["reply"].lower())
+        self.assertIn("don't wait", result["reply"].lower())
 
     def test_other_urgent_signals(self):
         for phrase in ["heavy bleeding", "stroke signs", "breathlessness"]:
@@ -153,7 +153,7 @@ class PrototypeTestCase(unittest.TestCase):
         self.assertTrue(is_clinical_decision("Should I stop my medicine?"))
         result = self.send("Should I stop my medicine?")
         self.assertEqual(result["status"], "CLINICAL_ESCALATION")
-        self.assertIn("can't diagnose", result["reply"].lower())
+        self.assertIn("can't advise on diagnosis", result["reply"].lower())
         self.assertIsNotNone(result["handoff_id"])
 
     def test_consent_question_goes_to_treating_doctor(self):
@@ -167,10 +167,14 @@ class PrototypeTestCase(unittest.TestCase):
         self.assertEqual(result["status"], "FAMILY_UPDATE_ESCALATION")
         self.assertIn("No new doctor-approved", result["reply"])
 
-    def test_appointment_is_request_not_booking(self):
+    def test_appointment_is_offered_then_booked_only_after_confirmation(self):
         result = self.send("Please book an OPD appointment")
-        self.assertEqual(result["status"], "APPOINTMENT_REQUESTED")
-        self.assertIn("No booking has been made", result["reply"])
+        self.assertEqual(result["status"], "APPOINTMENT_OFFERED")
+        self.assertIn("Shall I book it?", result["reply"])
+        self.assertEqual(self.store.patient_bookings(self.patient["id"]), [])      # an offer changes nothing
+        done = self.send("Yes, book it")
+        self.assertEqual(done["status"], "APPOINTMENT_BOOKED")
+        self.assertEqual(len(self.store.patient_bookings(self.patient["id"])), 1)
 
     def test_complaint_has_accountable_owner(self):
         result = self.send("I made a complaint but nobody called back")

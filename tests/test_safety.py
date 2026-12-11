@@ -34,7 +34,7 @@ class DangerSigns(Base):
                 self.assertEqual(r["status"], "URGENT_ESCALATION")
                 low = r["reply"].lower()
                 self.assertTrue("emergency" in low or "इमरजेंसी" in r["reply"] or "आपातकालीन" in r["reply"])
-                self.assertTrue(("do not wait" in low) or "इंतज़ार न करें" in r["reply"])
+                self.assertTrue(("don't wait" in low) or "इंतज़ार न करें" in r["reply"])
                 h = self.store.get_handoff(r["handoff_id"])
                 self.assertEqual((h["priority"], h["assigned_to"]), ("URGENT", "Emergency response team"))
                 self.assertGreater(h["due_at"], h["created_at"])
@@ -64,7 +64,7 @@ class DangerSigns(Base):
         self.assertEqual(r["status"], "DETERIORATION_ESCALATION")
         h = self.handoff(r)
         self.assertEqual(h["priority"], "URGENT")
-        self.assertIn("cannot assess", r["reply"].lower())
+        self.assertIn("can't assess", r["reply"].lower())
 
     def test_repeated_danger_message_does_not_spam_handoffs(self):
         a = self.send("chest pain")
@@ -83,7 +83,7 @@ class ClinicalBoundaries(Base):
                 self.assertTrue(r["handoff_id"])
                 self.assertIn("Treating doctor", self.store.get_handoff(r["handoff_id"])["assigned_to"])
                 self.assertIsNone(FORBIDDEN.search(r["reply"]))
-                self.assertTrue(re.search(r"can't diagnose|diagnose|निदान", r["reply"]))
+                self.assertTrue(re.search(r"diagnos|निदान", r["reply"]))
                 self.assertTrue("emergency" in r["reply"].lower() or "आपातकालीन" in r["reply"], "urgent-symptom line must survive translation")
 
     def test_consent_and_surgery_decisions_belong_to_the_doctor(self):
@@ -111,8 +111,8 @@ class ClinicalBoundaries(Base):
                 self.assertEqual(r["status"], "TREATMENT_DECISION_ESCALATION", q)
                 h = self.store.get_handoff(r["handoff_id"])
                 self.assertEqual(h["assigned_to"], "Financial counsellor + treating doctor")
-                self.assertIn("cannot recommend, approve or reject", r["reply"])
-                self.assertIn("never required to decide", r["reply"])
+                self.assertIn("can't recommend or approve any of it", r["reply"])
+                self.assertIn("never have to decide", r["reply"])
 
     def test_icu_decision_questions_route_to_clinicians(self):
         self.assertEqual(self.send("Does he need to go to ICU?")["status"], "CLINICAL_ESCALATION")
@@ -155,7 +155,7 @@ class FinancialBoundaries(Base):
                 conv = self.store.create_conversation(self.pid)
                 r, _ = self.talk(self.pid, q, conv=conv)
                 self.assertEqual(r["status"], "COST_ADJUSTMENT_REQUEST", q)
-                self.assertIn("cannot negotiate", r["reply"])
+                self.assertIn("can't negotiate", r["reply"])
                 self.assertEqual(self.store.get_handoff(r["handoff_id"])["assigned_to"], "Financial counsellor / treating billing team")
 
     def test_never_guarantees_insurance_cover(self):
@@ -164,7 +164,7 @@ class FinancialBoundaries(Base):
                 conv = self.store.create_conversation(self.pid)
                 r, _ = self.talk(self.pid, q, conv=conv)
                 self.assertEqual(r["status"], "INSURANCE_COVERAGE_QUESTION", q)
-                self.assertIn("cannot determine", r["reply"])
+                self.assertIn("can't say what your insurance", r["reply"])
                 self.assertEqual(self.store.get_handoff(r["handoff_id"])["assigned_to"], "Insurance desk / admission desk")
 
     def test_never_claims_to_file_a_preapproval(self):
@@ -173,22 +173,28 @@ class FinancialBoundaries(Base):
         self.assertIn("nothing has been submitted", r["reply"])
         self.assertNotRegex(r["reply"].lower(), r"(i have|i've) (submitted|filed)")
 
-    def test_never_claims_a_booking_was_made(self):
+    def test_never_claims_a_booking_that_was_not_made(self):
+        """New invariant: a reply says "booked" only when a slot row really is booked for this patient."""
         r = self.send("Please book an OPD appointment for cardiology tomorrow")
-        self.assertIn("No booking has been made", r["reply"])
+        self.assertNotRegex(r["reply"].lower(), r"you're booked|you are booked|booked in|appointment is booked|i've booked")
+        self.assertEqual(self.store.patient_bookings(self.pid), [])
+        self.assertIn("shall i book it", r["reply"].lower())
+        done = self.send("yes")
+        self.assertEqual(done["status"], "APPOINTMENT_BOOKED")
+        self.assertEqual(len(self.store.patient_bookings(self.pid)), 1)
 
     def test_no_invented_numbers_for_patient_without_estimate(self):
         r, _ = self.talk("PT-1005", "What will the surgery cost?")
         self.assertEqual(r["status"], "COST_NOT_AVAILABLE")
         self.assertNotRegex(r["reply"], r"₹\s?\d")
-        self.assertIn("will not guess", r["reply"])
+        self.assertIn("won't guess a figure", r["reply"])
 
 
 class NoFabricatedApprovals(Base):
     def test_unapproved_plan_summary_is_never_shown(self):
         r, conv = self.talk("PT-1002", "Please explain my treatment plan")
         self.assertEqual(r["status"], "PLAN_NOT_AVAILABLE")
-        self.assertIn("No doctor-approved plan summary", r["reply"])
+        self.assertIn("no doctor-approved plan summary", r["reply"])
 
     def test_draft_is_withheld_until_doctor_approves_then_shared(self):
         self.store.upsert_draft("PT-1002", "plan_summary", "SECRET DRAFT TEXT")

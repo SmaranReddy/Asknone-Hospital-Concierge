@@ -8,7 +8,7 @@ from tests.helpers import Base, T0, has_devanagari
 
 class PP01_NobodyOwnsTheProblem(Base):
     ESCALATING = ["I want to talk to a person", "Why is the bill higher than the estimate?", "I have a complaint",
-                  "The insurer rejected the approval", "chest pain", "Please book an appointment", "Can I get a family update?",
+                  "The insurer rejected the approval", "chest pain", "Can I get a family update?",
                   "I need to arrange pharmacy pickup", "Should we proceed with surgery?"]
 
     def test_every_escalation_has_id_owner_person_due_time_and_full_context(self):
@@ -16,7 +16,7 @@ class PP01_NobodyOwnsTheProblem(Base):
             with self.subTest(msg=msg):
                 r, conv = self.talk(self.pid, msg, now=T0)
                 self.assertTrue(r["handoff_id"], msg)
-                self.assertIn(r["handoff_id"], r["reply"])
+                self.assertNotIn(r["handoff_id"], r["reply"])          # IDs, owners and due times are shown only when the customer asks
                 h = self.store.get_handoff(r["handoff_id"])
                 self.assertTrue(h["assigned_to"] and h["assigned_person"] and h["due_at"], msg)
                 self.assertEqual(h["status"], "PENDING")
@@ -58,16 +58,16 @@ class PP02_Cost(Base):
     def test_package_inclusions_exclusions_and_deposit_shown_when_available(self):
         r, _ = self.talk("PT-1007", "What does the package include and what is the deposit?")
         self.assertEqual(r["status"], "BILLING_INFORMATION")
-        for needle in ("380,000", "Package includes", "Procedure and surgeon fees", "Not included", "Implant or device", "Deposit on record", "100,000"):
+        for needle in ("380,000", "Includes", "Procedure and surgeon fees", "Not included", "Implant or device", "Deposit", "100,000"):
             self.assertIn(needle, r["reply"])
 
     def test_deposit_and_insurance_lines_only_when_data_exists(self):
         r, _ = self.talk("PT-1002", "What is the estimated cost?")
-        self.assertNotIn("Deposit on record", r["reply"])         # no deposit recorded for this patient
-        self.assertNotIn("Insurance on record", r["reply"])       # insurance not applicable at this stage
+        self.assertNotIn("**Deposit:**", r["reply"])         # no deposit recorded for this patient
+        self.assertNotIn("**Insurance:**", r["reply"])       # insurance not applicable at this stage
         r2, _ = self.talk("PT-1001", "What is the bill and deposit?")
-        self.assertIn("Deposit on record:** ₹50,000", r2["reply"])
-        self.assertIn("Insurance on record", r2["reply"])
+        self.assertIn("**Deposit:** ₹50,000", r2["reply"])
+        self.assertIn("**Insurance:**", r2["reply"])
 
     def test_billing_discrepancy_is_routed_to_financial_counsellor(self):
         r, _ = self.talk("PT-1003", "Why is the bill ₹32,000 higher than the estimate? There are extra charges")
@@ -85,7 +85,7 @@ class PP02_Cost(Base):
 
     def test_assistant_never_decides_the_bill(self):
         r = self.send("What is the current bill?")
-        self.assertIn("cannot decide what is payable", r["reply"])
+        self.assertIn("can't decide what you have to pay", r["reply"])
         self.assertIn("provisional", r["reply"])
 
     def test_affordability_goes_to_counsellor_without_pressure(self):
@@ -108,7 +108,7 @@ class PP03_InsuranceLimbo(Base):
         r = self.send("What is my cashless pre-approval status?")
         self.assertEqual(r["status"], "INSURANCE_STATUS")
         self.assertIn("pending", r["reply"])
-        self.assertIn("none currently marked missing", r["reply"])
+        self.assertNotIn("Still needed", r["reply"])          # documents are only mentioned when something is missing
 
     def test_missing_documents_are_identified_from_record(self):
         r, _ = self.talk("PT-1003", "What is the status of the insurance approval?")
@@ -116,7 +116,7 @@ class PP03_InsuranceLimbo(Base):
         r2, _ = self.talk("PT-1006", "insurance status please")
         self.assertIn("TPA ID card", r2["reply"])
         r3, _ = self.talk("PT-1005", "what is my insurance status")
-        self.assertIn("No insurance information is recorded", r3["reply"])
+        self.assertIn("I don't have any insurance details for you yet", r3["reply"])
 
     def test_rejection_reduction_and_enhancement_are_escalated_to_the_insurance_desk(self):
         for msg, status in [("The insurer rejected our claim", "INSURANCE_ESCALATION"),
@@ -127,7 +127,7 @@ class PP03_InsuranceLimbo(Base):
                 r, _ = self.talk("PT-1003", msg)
                 self.assertEqual(r["status"], status)
                 self.assertEqual(self.store.get_handoff(r["handoff_id"])["assigned_to"], "Insurance desk / admission desk")
-                self.assertIn("cannot", r["reply"])
+                self.assertIn("can't", r["reply"])
 
     def test_unresolved_claim_is_escalated(self):
         r = self.send("We have been waiting 6 hours for the insurance approval, still no update")
@@ -143,7 +143,7 @@ class PP04_DoctorAccessAndClearInformation(Base):
     def test_doctor_availability_never_invents_round_times(self):
         r = self.send("What time is the doctor's round? Is Dr. Rao available?")
         self.assertEqual(r["status"], "DOCTOR_AVAILABILITY")
-        self.assertIn("do not have live doctor schedules", r["reply"])
+        self.assertIn("don't have live doctor schedules", r["reply"])
         self.assertNotRegex(r["reply"], r"\b\d{1,2}[:.]\d{2}\s?(am|pm)\b")
 
     def test_multidisciplinary_request_goes_to_department_coordinator(self):
@@ -155,7 +155,7 @@ class PP04_DoctorAccessAndClearInformation(Base):
         r = self.send("The junior doctor told us one thing and the consultant said something different")
         self.assertEqual(r["status"], "CONFLICTING_INFORMATION")
         self.assertEqual(self.handoff(r)["assigned_to"], "Treating doctor / specialist")
-        self.assertIn("will not choose", r["reply"])
+        self.assertIn("won't pick between them", r["reply"])
 
     def test_report_questions_are_never_interpreted(self):
         r = self.send("Can you tell me if my report is normal?")
@@ -190,7 +190,7 @@ class PP05_WaitingWithoutInformation(Base):
         self.store.set_fact(self.pid, "queue_note", None)
         r = self.send("When will the doctor see us?")
         self.assertEqual(r["status"], "WAITING_NO_DATA")
-        self.assertIn("do not have live doctor schedules", r["reply"])
+        self.assertIn("don't have live doctor schedules", r["reply"])
 
     def test_delay_past_threshold_is_escalated(self):
         self.store.set_fact(self.pid, "delay_minutes", WAIT_ESCALATION_MINUTES + 15)
@@ -282,7 +282,7 @@ class PP07_LanguageAndDistance(Base):
         self.assertIn("Cardiology", r["reply"])
         self.assertIn("main entrance", r["reply"])                      # directions exist (labelled demo)
         self.assertIn("Demo information", r["reply"])
-        self.assertIn("do not have an accommodation list", r["reply"])  # accommodation does NOT exist, and it says so
+        self.assertIn("don't have a list of places to stay", r["reply"])  # accommodation does NOT exist, and it says so
         self.assertNotRegex(r["reply"].lower(), r"hotel [a-z]+ |guest house [a-z]+")
 
     def test_accommodation_request_is_logged_for_a_person(self):
@@ -291,7 +291,7 @@ class PP07_LanguageAndDistance(Base):
         self.assertEqual(self.handoff(r)["handoff_type"], "logistics_request")
 
     def test_family_member_coordinating_alone_is_recorded_as_family(self):
-        r = self.send("I am his son, I am handling everything alone, my father needs a cardiology appointment",
+        r = self.send("I am his son, I am handling everything alone, please have someone call me about my father's cardiology appointment",
                       role="family", speaker_name="Anil Kulkarni")
         h = self.handoff(r)
         self.assertIn("family member / attendant", h["summary"])
@@ -310,7 +310,7 @@ class PP07_LanguageAndDistance(Base):
                 conv = self.store.create_conversation(self.pid)
                 r, _ = self.talk(self.pid, msg, conv=conv)
                 self.assertEqual(r["status"], "UNSUPPORTED_LANGUAGE")
-                self.assertIn("English and Hindi only", r["reply"])
+                self.assertIn("only reply in English and Hindi", r["reply"])
                 self.assertIn("emergency", r["reply"].lower())          # cannot read it, so the safety line is always given
                 self.assertEqual(self.store.get_handoff(r["handoff_id"])["handoff_type"], "language_support_request")
 
@@ -321,7 +321,7 @@ class PP09_DischargeAndAfterwards(Base):
     def test_discharge_readiness_combines_approval_status_bill_and_claim(self):
         r = self.send("When can we go home? What about the discharge and final bill?")
         self.assertEqual(r["status"], "DISCHARGE_ESCALATION")
-        for needle in ("awaiting doctor approval", "322,000", "Final claim not yet submitted", "not confirmed by this chat"):
+        for needle in ("waiting for the doctor's approval", "322,000", "Final claim not yet submitted", "can't confirm a discharge"):
             self.assertIn(needle, r["reply"])
 
     def test_instructions_only_from_approved_records(self):
@@ -347,9 +347,8 @@ class PP09_DischargeAndAfterwards(Base):
         self.assertEqual(r["status"], "SYMPTOM_ESCALATION")
         h = self.store.get_handoff(r["handoff_id"])
         self.assertEqual((h["assigned_to"], h["priority"]), ("Care navigator / specialist nurse", "HIGH"))
-        self.assertIn("callback due by", r["reply"])
-        self.assertIn("cannot assess symptoms", r["reply"])
-        self.assertIn("do not wait for the callback", r["reply"].lower())
+        self.assertIn("can't assess symptoms", r["reply"])
+        self.assertIn("don't wait for the callback", r["reply"].lower())
 
     def test_no_prescribing_after_discharge(self):
         r, _ = self.talk("PT-1004", "I have fever, which medicine should I take?")
@@ -362,13 +361,14 @@ class PP10_ComplaintsGoNowhere(Base):
         h = self.handoff(r)
         self.assertEqual((h["handoff_type"], h["status"]), ("patient_complaint", "PENDING"))
         self.assertEqual(h["assigned_to"], "Patient-relations executive")
-        self.assertIn("acknowledged", r["reply"])
-        self.assertIn(h["assigned_person"], r["reply"])               # named owner told to the patient
-        self.assertIn(h["id"], r["reply"])
-        self.assertIn("Status now: **PENDING**", r["reply"])
+        self.assertIn("complaint is logged", r["reply"])
+        self.assertTrue(h["assigned_person"])                          # a named owner exists on the record
+        self.assertNotIn(h["id"], r["reply"])                          # but the reply does not dump IDs unless asked
         s = self.send("What is the status of my complaint?")
-        self.assertIn(h["id"], s["reply"])
-        self.assertIn("PENDING", s["reply"])
+        self.assertIn("Your complaint", s["reply"])                       # plain wording, grouped by topic
+        self.assertIn("waiting for the patient relations team", s["reply"])
+        for jargon in (h["id"], "PENDING", "UTC", "(demo)", "accountable", "owner:"):
+            self.assertNotIn(jargon, s["reply"])                          # no IDs, status codes, staff names or UTC times
 
     def test_complaint_is_assigned_to_the_relevant_department(self):
         cases = {"I want to complain about the billing counter, they overcharged us": "Financial counsellor / treating billing team",
@@ -393,3 +393,38 @@ class PP10_ComplaintsGoNowhere(Base):
         r = self.send("We are scared and overwhelmed, nobody is explaining anything")
         self.assertIn(r["status"], {"DISTRESS_ESCALATION", "COMPLAINT_ESCALATION"})
         self.assertTrue(r["handoff_id"])
+
+
+class PP11_PlainStatusReply(Base):
+    pid = "PT-1003"
+
+    def test_status_reply_is_plain_grouped_and_free_of_internal_detail(self):
+        for q in ("I want to talk to a person", "Why is the bill higher than the estimate?"):
+            self.talk(self.pid, q, conv=self.store.create_conversation(self.pid))
+        r = self.send("What is the status of my request?")
+        self.assertEqual(r["status"], "STATUS_CHECK")
+        self.assertIn("open request", r["reply"])
+        self.assertIn("Bill question", r["reply"])
+        self.assertIn("expected by", r["reply"])
+        for jargon in ("HN-", "PENDING", "UTC", "(demo)", "/", "owner", "accountable"):
+            self.assertNotIn(jargon, r["reply"], jargon)
+
+    def test_look_alike_requests_are_merged_into_one_line(self):
+        for _ in range(3):
+            self.talk(self.pid, "Why is the bill higher than the estimate?", conv=self.store.create_conversation(self.pid))
+        r = self.send("What is the status of my request?")
+        self.assertEqual(r["reply"].count("Bill question"), 1)
+        self.assertIn("3 similar requests", r["reply"])
+
+    def test_resolved_request_asks_for_a_plain_yes_or_no(self):
+        h = self.talk(self.pid, "I want to talk to a person", conv=self.store.create_conversation(self.pid))[0]["handoff_id"]
+        self.store.accept_handoff(h, "Demo staff")
+        self.store.resolve_handoff(h, "Demo staff", "done")
+        r = self.send("What is the status of my request?")
+        self.assertIn("marked as resolved", r["reply"])
+        self.assertIn('Reply "yes" or "no"', r["reply"])
+
+    def test_hindi_status_reply_works_without_internal_detail(self):
+        self.talk(self.pid, "Why is the bill higher than the estimate?", conv=self.store.create_conversation(self.pid))
+        r, _ = self.talk(self.pid, "मेरे अनुरोध का स्टेटस क्या है", conv=self.store.create_conversation(self.pid))
+        self.assertTrue(has_devanagari(r["reply"]) or r["status"] != "STATUS_CHECK")

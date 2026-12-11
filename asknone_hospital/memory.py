@@ -163,16 +163,21 @@ def extract_facts(text: str, slots: Optional[dict] = None, requested_language: O
 
 # ----------------------------------------------------------------------------- optional Claude extraction
 def llm_enabled() -> bool:
-    return os.environ.get("ASKNONE_USE_LLM", "").lower() in ("1", "true", "yes") and bool(os.environ.get("ANTHROPIC_API_KEY"))
+    return os.environ.get("ASKNONE_USE_LLM", "").lower() in ("1", "true", "yes")   # credentials come from the SDK (key or `ant auth login`); failures fall back
 
 
-def llm_extract(text: str) -> dict:
-    """Candidate facts from Claude Sonnet, or {} when not configured / unavailable / invalid.
+# Label/JSON-only calls: the cheapest model, thinking off so no output tokens go to reasoning. Override with ASKNONE_LLM_FAST_MODEL (Haiku-class).
+FAST_MODEL = lambda: os.environ.get("ASKNONE_LLM_FAST_MODEL", "claude-haiku-5-5")
+
+
+def llm_extract(text: str, known: Optional[dict] = None) -> dict:
+    """Candidate facts from Claude Haiku, or {} when not configured / unavailable / invalid.
 
     Only the patient's message text is sent (no name, id or record data), and only when ASKNONE_USE_LLM=1 and ANTHROPIC_API_KEY are set.
     The result is untrusted: the caller validates it and may use it only to fill empty slots.
     """
-    if not llm_enabled():
+    # Rules already found facts, or the text is too short to state any: the paid call would add almost nothing.
+    if not llm_enabled() or known or len(text.strip()) < 12:
         return {}
     try:
         import anthropic  # optional dependency, not in requirements.txt
@@ -181,7 +186,7 @@ def llm_extract(text: str) -> dict:
                   "Allowed keys: " + ", ".join(sorted(LABELS)) + ". Booleans only if clearly stated. documents is an object mapping a document name "
                   "(" + ", ".join(sorted(DOC_NAMES)) + ") to 'provided' or 'pending'. Never include medical conditions, symptoms, medicines or "
                   "diagnoses, and never guess. If nothing is stated return {}.\n\nMessage:\n" + text[:2000])
-        msg = client.messages.create(model=os.environ.get("ASKNONE_LLM_MODEL", "claude-sonnet-5-5"), max_tokens=400,
+        msg = client.messages.create(model=FAST_MODEL(), max_tokens=400, thinking={"type": "disabled"},
                                      messages=[{"role": "user", "content": prompt}])
         raw = "".join(getattr(b, "text", "") for b in msg.content)
         data = json.loads(raw[raw.index("{"): raw.rindex("}") + 1])

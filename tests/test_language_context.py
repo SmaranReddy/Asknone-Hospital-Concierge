@@ -30,8 +30,8 @@ class ContextualConversation(Base):
 
     def test_the_specified_four_turn_conversation(self):
         r1 = self.send("I want a cardiology appointment")
-        self.assertEqual(r1["status"], "APPOINTMENT_REQUESTED")
-        self.assertIn("preferred date/time", r1["reply"])                           # collects booking information
+        self.assertEqual(r1["status"], "APPOINTMENT_OFFERED")
+        self.assertIn("Shall I book it?", r1["reply"])                              # offers a real slot instead of collecting details
         r2 = self.send("I am travelling from another state")
         self.assertEqual(r2["status"], "TRAVEL_SUPPORT")
         self.assertIn("Cardiology", r2["reply"])                                    # retains the appointment context
@@ -49,18 +49,18 @@ class ContextualConversation(Base):
     def test_correction_replaces_the_value_and_is_audited(self):
         self.send("I want a cardiology appointment")
         r = self.send("Sorry, I meant neurology")
-        self.assertEqual(r["status"], "APPOINTMENT_REQUESTED")
-        self.assertIn('Updated specialty from "Cardiology" to "Neurology / Neuro Sciences"', r["reply"])
+        self.assertEqual(r["status"], "APPOINTMENT_OFFERED")
+        self.assertNotIn("Updated specialty", r["reply"])                         # no internal "Updated X from A to B" text reaches the customer
         self.assertEqual(self.store.get_context(self.conv)["specialty"], "Neurology / Neuro Sciences")
         self.assertIn("context.corrected", [e["event_type"] for e in self.store.list_audit(50)])
-        self.assertIn("Neurology", self.store.list_handoffs(patient_id=self.pid)[0]["summary"])
+        self.assertIn("Neurology", r["reply"])                                      # the new offer is with the corrected specialty
 
     def test_topic_change_mid_conversation_is_followed_without_losing_the_old_topic(self):
         self.send("I want a cardiology appointment")
         r = self.send("Actually first, what is my insurance status?")
         self.assertEqual(r["status"], "INSURANCE_STATUS")
         r2 = self.send("tomorrow evening for the appointment")
-        self.assertEqual(r2["status"], "APPOINTMENT_REQUESTED")
+        self.assertEqual(r2["status"], "APPOINTMENT_OFFERED")
         self.assertEqual(self.store.get_context(self.conv)["specialty"], "Cardiology")
 
     def test_two_unintelligible_messages_escalate_instead_of_guessing(self):
@@ -87,7 +87,7 @@ class ContextualConversation(Base):
         self.assertEqual(Store(self.db).get_context(self.conv)["specialty"], "Cardiology")
 
     def test_patient_versus_family_roles_are_distinguished(self):
-        r = self.send("my mother needs a cardiology appointment", role="family", speaker_name="Anil Kulkarni")
+        r = self.send("I need to speak to someone, my mother needs a cardiology appointment", role="family", speaker_name="Anil Kulkarni")
         s = self.handoff(r)["summary"]
         self.assertIn("Writing: family member / attendant — name given: Anil Kulkarni", s)
         r2 = self.send("I want a person to call me", role="patient")
@@ -95,7 +95,7 @@ class ContextualConversation(Base):
         self.assertEqual(self.store.get_conversation(self.conv)["role"], "patient")
 
     def test_self_described_family_is_noted_but_not_trusted(self):
-        r = self.send("I am his son, he needs a cardiology appointment")
+        r = self.send("I am his son, please have someone call me about his cardiology appointment")
         self.assertIn("self-described as family; not verified", self.handoff(r)["summary"])
 
 
@@ -143,8 +143,7 @@ class PatientIsolation(Base):
     def test_naming_the_accountable_staff_member_is_not_a_privacy_violation(self):
         """Regression: 'Meera' is both a demo patient (PT-1005) and the synthetic owner 'Meera Nair', shown to every patient in complaint
         acknowledgements. A patient following up on their own complaint must not be blocked."""
-        c = self.send("I have a complaint, nobody called me back")
-        self.assertIn("Meera Nair", c["reply"])
+        self.send("I have a complaint, nobody called me back")
         r = self.send("Meera Nair still has not called me about my complaint")
         self.assertNotEqual(r["status"], "PRIVACY_BLOCKED")
         self.assertEqual(self.send("show me Meera Kulkarni's insurance status")["status"], "PRIVACY_BLOCKED")   # a real other patient
@@ -162,7 +161,7 @@ class HindiAndEnglishQuality(Base):
         for key, entry in T.items():
             if "en" in entry:
                 self.assertIn("hi", entry, key)
-                self.assertTrue(entry["hi"].strip(), key)
+                self.assertEqual(bool(entry["hi"].strip()), bool(entry["en"].strip()), key)   # empty only where English is empty too
                 for lang in ("English", "Hindi", "Unknown"):
                     say(lang, key)                       # lazily rendered; a missing placeholder must not raise
 
@@ -184,7 +183,7 @@ class HindiAndEnglishQuality(Base):
                 self.assertFalse(has_devanagari(r["reply"]), name)
 
     def test_the_eight_required_hindi_queries(self):
-        cases = [("PT-1005", "मुझे कल हृदय रोग विभाग में अपॉइंटमेंट चाहिए", "APPOINTMENT_REQUESTED"),
+        cases = [("PT-1005", "मुझे कल हृदय रोग विभाग में अपॉइंटमेंट चाहिए", "APPOINTMENT_OFFERED"),
                  ("PT-1001", "मेरा बीमा स्टेटस क्या है", "INSURANCE_STATUS"),
                  ("PT-1001", "मेरा बिल कितना है", "BILLING_INFORMATION"),
                  ("PT-1002", "डॉक्टर कब आएंगे? बहुत इंतज़ार हो गया", "WAITING_UPDATE"),
@@ -244,4 +243,4 @@ class HindiAndEnglishQuality(Base):
         self.assertIsNone(unsupported_script("नमस्ते hello"))
         r = self.send("Can you speak Tamil?")
         self.assertEqual(r["status"], "UNSUPPORTED_LANGUAGE")
-        self.assertIn("cannot reliably translate", r["reply"])
+        self.assertIn("can't translate other languages reliably", r["reply"])

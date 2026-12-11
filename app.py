@@ -8,10 +8,10 @@ from asknone_hospital.constants import JOURNEY_STAGES, STAGE_OWNERS, STAGE_METRI
 from asknone_hospital.seed import STAGE_TASKS
 from asknone_hospital.storage import Store
 from asknone_hospital.workflow import run_all, raise_system_event
-from ui import components, concierge
+from ui import components, concierge, landing, visitor_widget
 from ui.theme import inject_css
 
-st.set_page_config(page_title="AskNone | Hospital Concierge", page_icon="🏥", layout="wide")
+st.set_page_config(page_title="Full screen Model website", page_icon="🏥", layout="wide")
 
 st.markdown("""
 <style>
@@ -67,17 +67,80 @@ except Exception as exc:
     st.warning(f"SLA check failed: {exc}")
 
 # ---------- Header (slim brand bar; the demo notice stays visible on every tab) ----------
-st.markdown(components.brand_bar(DEMO_NOTICE), unsafe_allow_html=True)
-
 patients = store.list_patients()
 patient_map = {f"{p['name']} · {p['id']} · {p['specialty']}": p["id"] for p in patients}
 
+
+def ensure_conversation(patient_id, role, speaker):
+    """Conversation to show for this patient in this browser session (a conversation never crosses patients).
+
+    Shared by the landing-page widget and the full-screen view, so expanding the widget keeps the same thread."""
+    conv_id = st.session_state.get("conversation_id")
+    conv = store.get_conversation(conv_id) if conv_id else None
+    if not conv or conv["patient_id"] != patient_id or st.session_state.get("conversation_patient_id") != patient_id:
+        conv_id = store.conversation_to_open(patient_id, role, speaker)   # fresh chat: earlier messages are not shown on reopen
+        st.session_state["conversation_id"] = conv_id
+        st.session_state["conversation_patient_id"] = patient_id
+        conv = store.get_conversation(conv_id)
+    return conv_id, conv
+
+
+def set_view(view):
+    st.session_state["view"] = view
+    st.query_params["view"] = view
+
+
+# Three views of one app: the customer picker (first screen of every new load), the AskNone landing page, and the full-screen model
+# website. Switching is done in-session (not by a link) so the selected patient and the conversation carry over.
+if "view" not in st.session_state:
+    st.session_state["view"] = "select"      # a reload is a new session: always start at the picker
+    st.query_params.clear()
+
+
+def pick_patient(pid):
+    st.session_state["sel_patient_id"] = pid
+    st.session_state["widget_open"] = False
+    set_view("landing")
+    st.rerun()
+
+
+def switch_customer():
+    st.session_state["sel_patient_id"] = None
+    st.session_state["widget_open"] = False
+    set_view("select")
+    st.rerun()
+
+
+if st.session_state["view"] == "select":
+    landing.render_select(patient_map, pick_patient, lambda: pick_patient(None))
+    st.stop()
+if st.session_state["view"] == "landing":
+    landing.render(store, patients, patient_map, ensure_conversation, safe_send, lambda: (set_view("app"), st.rerun()), switch_customer)
+    st.stop()
+
+st.markdown(components.brand_bar(DEMO_NOTICE), unsafe_allow_html=True)
+
+NAV = ["💬 Patient & family", "🧑‍⚕️ Staff console", "🧭 Patient journey", "📋 Audit & boundaries"]
+
+# Re-seed the patient selector from the plain session key: widget keys that were not rendered (e.g. while on the landing page) are dropped.
+if st.session_state.get("sel_patient_id") and "patient_selector" not in st.session_state:
+    _label = next((k for k, v in patient_map.items() if v == st.session_state["sel_patient_id"]), None)
+    if _label:
+        st.session_state["patient_selector"] = _label
+
 with st.sidebar:
+    st.markdown("<div class='an-side-title'>Full screen Model website</div>", unsafe_allow_html=True)
+    if st.button("← Hospital website", key="back_to_landing", width="stretch"):
+        set_view("landing")
+        st.rerun()
+    nav = st.radio("Navigate", NAV, key="nav", label_visibility="collapsed")   # the four former tabs, in the collapsible sidebar
+    st.markdown("---")
     st.markdown("<div class='an-side-title'>Concierge</div><div class='an-side-label'>Synthetic patient</div>", unsafe_allow_html=True)
     labels = list(patient_map.keys())
     chosen = st.selectbox("Select a synthetic patient", labels, index=None, placeholder="Choose a patient…", key="patient_selector",
                           label_visibility="collapsed")
     patient_id = patient_map.get(chosen)
+    st.session_state["sel_patient_id"] = patient_id
     patient = store.get_patient(patient_id) if patient_id else None
     if patient is None:
         st.caption("No patient selected. Choose a synthetic patient to start a conversation.")
@@ -98,9 +161,10 @@ with st.sidebar:
             speaker = st.text_input("Your name (checked against the family contact on record)", key="speaker_name",
                                     placeholder=f"e.g. {patient['family_contact']}").strip() or None
             st.caption("Demo-only identity check. A name that does not match the contact on record gets no record details.")
+        st.toggle("Detailed view (journey, memory, requests)", key="detailed_view")
         st.markdown("---")
         if st.button("＋ New conversation", width="stretch"):
-            new_id = store.create_conversation(patient_id, role, speaker)
+            new_id = store.new_conversation_with_context(patient_id, role, speaker)   # fresh view, same thread of context
             st.session_state["conversation_id"] = new_id
             st.session_state["conversation_patient_id"] = patient_id
             st.rerun()
@@ -112,36 +176,29 @@ with st.sidebar:
 # Get/create conversation for selected patient (a conversation never crosses patients).
 conv_id = None
 if patient is not None:
-    conv_id = st.session_state.get("conversation_id")
-    conv = store.get_conversation(conv_id) if conv_id else None
-    if not conv or conv["patient_id"] != patient_id or st.session_state.get("conversation_patient_id") != patient_id:
-        latest = store.get_latest_conversation(patient_id)
-        conv_id = latest["id"] if latest else store.create_conversation(patient_id, role, speaker)
-        st.session_state["conversation_id"] = conv_id
-        st.session_state["conversation_patient_id"] = patient_id
-        conv = store.get_conversation(conv_id)
+    conv_id, conv = ensure_conversation(patient_id, role, speaker)
 
 all_handoffs = store.list_handoffs()
 open_handoffs = [h for h in all_handoffs if h["status"] in OPEN_STATUSES]
 urgent_count = sum(1 for h in open_handoffs if h["priority"] == "URGENT")
 breached = sum(1 for h in open_handoffs if h.get("sla_breached"))
 
-chat_tab, staff_tab, journey_tab, audit_tab = st.tabs([
-    "💬 Patient & family", "🧑‍⚕️ Staff console", "🧭 Patient journey", "📋 Audit & boundaries"
-])
+# The four sections are chosen in the sidebar (nav); only the selected one is rendered.
 
 # ---------- Patient chat (patient/family concierge; presentation lives in ui/) ----------
-with chat_tab:
+if nav == NAV[0]:
     if patient is None:
+        visitor_widget.render()   # front door: contacting the hospital is the first thing a visitor sees
         st.markdown('<div class="an-empty an-welcome"><div class="h">Welcome to AskNone Hospital Concierge</div>'
                     '<div class="p">Choose a synthetic patient in the sidebar to open their personal concierge conversation. '
-                    'The Staff console tab works without a patient.</div></div>', unsafe_allow_html=True)
+                    'The Staff console works without a patient.</div></div>', unsafe_allow_html=True)
     else:
         with st.container(key="concierge"):
-            concierge.render(store, patient, conv_id, role, speaker, safe_send)
+            concierge.render(store, patient, conv_id, role, speaker, safe_send,
+                             simple=not st.session_state.get("detailed_view", False))
 
 # ---------- Staff console ----------
-with staff_tab:
+if nav == NAV[1]:
     # Operational metrics (moved unchanged from above the tabs: hospital-wide counts are not shown to patients).
     m1, m2, m3, m4, m5 = st.columns(5)
     m1.metric("Synthetic patients", len(patients))
@@ -269,8 +326,17 @@ with staff_tab:
                        "Resolved by": h["resolved_by"], "Resolved": fmt_ts(h["resolved_at"]),
                        "Patient confirmed": fmt_ts(h["confirmed_at"]) or "awaiting"} for h in closed], hide_index=True, width="stretch")
 
+    with st.expander("Doctor schedule, next 7 days (mock timetable)"):
+        rows = store.list_schedule()
+        free = sum(1 for r in rows if r["status"] == "free")
+        st.caption(f"{len(rows)} slots, {free} free. Times are hospital local time (IST). Demo doctors only.")
+        spec = st.selectbox("Department", sorted({r["specialty"] for r in rows}), key="sched_dept")
+        st.dataframe([{"Time": r["start_at"].replace("T", " ")[:16], "Doctor": r["doctor"], "Status": r["status"],
+                       "Patient": r["patient"] or ("(other patient)" if r["status"] == "booked" else "")}
+                      for r in rows if r["specialty"] == spec], hide_index=True, width="stretch")
+
 # ---------- Journey map ----------
-with journey_tab:
+if nav == NAV[2]:
     st.subheader("Eight-stage patient journey")
     st.caption("The assistant coordinates routine work. Each stage has explicit human triggers and a named accountable role.")
     stage_cols = st.columns(4)
@@ -324,7 +390,7 @@ with journey_tab:
     st.caption("Once a loop is closed, the patient continues through the journey and AskNone watches for the next coordination trigger.")
 
 # ---------- Audit ----------
-with audit_tab:
+if nav == NAV[3]:
     st.subheader("Audit trail and demo boundaries")
     st.caption("Local SQLite audit events. This is a demo record, not a hospital production audit system.")
     events = store.list_audit(100)
