@@ -122,10 +122,16 @@ Every doctor in `scheduling.DOCTORS` gets a bookable 30-minute timetable for the
 
 `asknone_hospital/tariff.py` holds OPD consultation fees for every department with doctors (14 departments incl. General Medicine, ENT, Dermatology, Paediatrics and Gynaecology), 29 common tests and 4 health-check packages, so general price questions ("cost of an OPD checkup", "MRI brain price") are answered with `PRICE_INFORMATION` instead of the patient's own admission figures. The rates are indicative December 2026 figures for a metro private hospital in India, chosen inside published ranges (specialist visit about ₹800 to ₹2,500, plain MRI brain ₹5,000 to ₹12,500, hospital master health checks ₹3,500 to ₹7,500). They are demo data, not a real hospital's tariff and not a quote. Departments without doctors in the demo (for example dental or psychiatry) are not priced.
 
+## MIMIC-IV Demo test data (optional, internal)
+
+This adds an internal staff section showing de-identified historical admissions, transfers and services from the open MIMIC-IV Clinical Database Demo v2.2 (PhysioNet, ODbL v1.0).
+- It is off by default and never sent to Claude.
+- To set it up, follow `MIMIC_IMPORT_GUIDE.md`. For the licence and rules, read `DATASETS.md`. The tables are described in `DATA_DICTIONARY.md`.
+
 ## Run the tests
 
 ```bash
-python -m unittest discover -s tests -v        # 462 tests, ~120 s, no network
+python -m unittest discover -s tests -v        # 494 tests, ~250 s, no network
 python -m compileall -q asknone_hospital app.py tests
 ```
 
@@ -154,7 +160,7 @@ asknone_hospital/
   workflow.py               Scheduler tick, SLA/follow-up/bill-overrun checks, simulated system events
   constants.py              Stages, owners, safety vocabulary, handoff profiles/SLAs, synthetic staff roster
   seed.py                   Synthetic patients, facts, approved/draft content, follow-ups, checklist
-tests/                      462 unittest tests (+ tests/browser/browser_smoke.py)
+tests/                      494 unittest tests (+ tests/browser/browser_smoke.py)
 references/                 The two source PDFs
 data/                       SQLite database (generated)
 ```

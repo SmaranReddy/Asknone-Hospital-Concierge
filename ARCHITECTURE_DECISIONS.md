@@ -61,6 +61,24 @@ Record every significant technical decision here: what was decided, why, and wha
   - **Idempotency.** The 24-hour response cache and permanent message uniqueness are separate mechanisms. Messages carry the key under a permanent unique constraint on (conversation, sender, key) with a text hash, so a retry after the cache expires returns the existing message and never duplicates it.
   - **Phase 3 DDL additions:** `conversations.last_event_seq`, `conversation_event_seq` on outbox and stream-event rows, a stream-event table keyed by position, `message_key` plus `text_hash` with a unique constraint on messages, `messages.disclosure_scopes`, `conversations.started_by_*`, an `internal_notes` table, the `view_conversations` scope, patient `authorisation_flags`, and server-side staff sessions with OIDC sign-in transactions.
 
+## ADR-005: MIMIC-IV Demo as separate, read-only internal test data
+
+- **Status:** Accepted (2026-12-12).
+- **Requirement:** Make the prototype more realistic with real (de-identified) admission, transfer and service histories, without turning AskNone into an EMR, mixing them with AskNone data, or sending them to an LLM.
+- **Options considered:**
+  - (a) Load MIMIC rows into the AskNone `patients` table, so the concierge answers from them. Rejected: it presents historical data as current status, the writer would send it to Claude, and it mixes datasets.
+  - (b) Use a separate read-only SQLite file and an internal staff view, linked to the workflow only through opaque test IDs. Chosen.
+  - (c) A separate service or database server. Rejected: no requirement justifies the extra infrastructure.
+- **Decisions:**
+  - All source columns are kept as TEXT, verbatim, with row-level provenance.
+  - The service layer uses opaque test IDs only.
+  - Lab values, flags, diagnoses and medications are never displayed; only references and counts are shown.
+  - A "coordination test case" is a normal AskNone patient row with every record field empty and a stage chosen by staff, so the concierge states that data is missing.
+  - The integration is off unless `ASKNONE_MIMIC_DB_PATH` is set.
+- **Consequences:**
+  - The default app is unchanged.
+  - The MIMIC section has no access control beyond "can open the staff UI". That is acceptable for local internal testing, and it blocks any shared deployment until real auth exists (ADR-002).
+
 ## ADR-004: Integration of the two branches; Streamlit stays the frontend for the demo
 
 - **Status:** Accepted for the working demo (2026-12-11). Revisit at the start of the pilot backend (ADR-002/003).

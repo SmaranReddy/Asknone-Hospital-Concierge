@@ -1,6 +1,22 @@
 # Test Report
 
-## Current baseline (11 Dec 2026, branch `integration/asknone-prototype`)
+## Current baseline (12 Dec 2026, branch `feat/mimic-dataset-integration`)
+
+| Check | Command | Result |
+|---|---|---|
+| Whole suite | `.venv\Scripts\python -m unittest discover -s tests` | **Ran 494 tests, OK** (462 earlier + 32 new) |
+| Compile | `python -m compileall -q asknone_hospital app.py ui tests scripts` | OK |
+| MIMIC import, real files | `python -I scripts/import_mimic.py --source data/external/src/mimic-iv-clinical-database-demo-2.2` | status **ok**: 32/32 tables imported, all checksums ok, 1,398,600 rows, 100 test patients, 275 test encounters, 0 failed checks, 23.7 s. Re-run: 32 unchanged, 0 imported, 0.5 s |
+| MIMIC staff view, real browser | `tests/browser/mimic_view_smoke.py http://127.0.0.1:8767` (real import, scratch app DB, localhost bind) | **PASSED** (5 steps: banner, patient/encounter/journey and 7 tabs, test case created, chat on the test case routed to staff, staff console link note). Server log: no errors, no record identifiers |
+
+New tests:
+- `test_mimic.py` (23): import, gz and plain CSV, quoted newline, row-count reconciliation, re-run without duplicates, stable IDs, changed file, checksum mismatch, malformed row, missing values, orphan reporting, counts-only report; mapping, isolation, ordering, lab values hidden, read-only; link creates an empty test case; workflow on the test case; no MIMIC import in model-reaching modules; no fixture value in any model request, plus a control test proving the check detects a leak.
+- `test_synthetic_scenarios.py` (6).
+- `test_mimic_ui.py` (3 AppTests; the section is hidden by default).
+
+All use a fabricated MIMIC-shaped fixture (`tests/mimic_fixture.py`); no real MIMIC data is in git or in tests.
+
+## Previous baseline (11 Dec 2026, branch `integration/asknone-prototype`)
 
 | Check | Command | Result |
 |---|---|---|

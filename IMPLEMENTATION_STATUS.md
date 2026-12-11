@@ -11,6 +11,11 @@ The single source of truth for what exists. **Update it in the same change that 
 
 Last verified: **11 Dec 2026** on branch `integration/asknone-prototype` (merge of `feat/phase-1-api-contract` and `aahil/ui-ai-booking`), by reading the code and running the suite: `python -m unittest discover -s tests` → **Ran 462 tests, OK**. Also run on 11 Dec: app start + `/_stcore/health` = `ok`; real-Chrome `tests/browser/browser_smoke.py` **PASSED** and `tests/browser/live_update_smoke.py` **PASSED** (two browser sessions, reload) against scratch DBs; restart persistence checked; one launch configured only through `.env`. **Not** run: a live Anthropic API call (no credentials on the dev machine), a Docker build (daemon not running), `openapi/check_contract.py` (PyYAML not installed; contract unchanged).
 
+**12 Dec 2026, branch `feat/mimic-dataset-integration` (cut from `integration/asknone-prototype`):**
+- **Tests:** full suite **Ran 494 tests, OK**.
+- **Real data:** the MIMIC-IV Demo v2.2 import was run on the official files. All 34 checksums match; 32 tables and 1,398,600 rows were imported; 0 failed checks. A rerun skipped all 32 tables as unchanged.
+- **Browser:** real-Chrome `tests/browser/mimic_view_smoke.py` **PASSED** against the real import (assertions only, no screenshots).
+
 ## Prototype (Streamlit, single process)
 
 | Capability | Status | Where / notes |
@@ -40,7 +45,9 @@ Last verified: **11 Dec 2026** on branch `integration/asknone-prototype` (merge 
 | SQLite persistence + in-place migration | Implemented | `Store.init_db`, `_ensure_columns`, `_normalise_legacy`, `_migrate_reported` |
 | Live updates across sessions | Implemented (polling) | `app.py` fragment polls a SQLite fingerprint every 3 s and reruns only on change (new message, ownership change, request update). Full-screen view only; the landing-page widget does not poll. Production design is SSE. |
 | Reload / reconnection | Implemented | `Store.conversation_to_open` reopens a thread with a pending, staff-owned, returned or awaiting-confirmation request; idle threads open fresh (ADR-004). |
-| Tests | Implemented | 462 `unittest` tests (incl. wire-level LLM tests and scenarios A-G with the model on), plus a manual Playwright smoke script |
+| MIMIC-IV Demo v2.2 test data (internal) | Implemented, off by default | `asknone_hospital/mimic/`, `ui/mimic_view.py`, `scripts/import_mimic.py`. Separate read-only SQLite (`ASKNONE_MIMIC_DB_PATH`); checksum-verified, re-runnable import with provenance and a counts-only report; opaque test IDs; staff view of the admission/transfer/service/ICU journey with lab references (no values) and counts; a "coordination test case" with empty record fields links an encounter to the normal workflow. Never sent to Claude (tests). See `DATASETS.md`, `MIMIC_IMPORT_GUIDE.md`. **Not**: role-based access to the section (no real auth: anyone who can open the staff UI can open it), clinical interpretation of any kind, the full credentialed MIMIC-IV |
+| Synthetic coordination scenarios | Implemented | `synthetic_scenarios.py`: fabricated messages for the 9 coordination categories MIMIC lacks, routing enforced by tests. 2 phrasings documented as not understood (`KNOWN_GAPS`) |
+| Tests | Implemented | 494 `unittest` tests (incl. wire-level LLM tests and scenarios A-G with the model on), plus a manual Playwright smoke script |
 | Deployment | Partial | `Dockerfile` (not yet built), `.env.example`, `asknone_hospital/config.py` (`.env` / Streamlit secrets → env). Streamlit binds all interfaces by default: a local run is reachable on the LAN. |
 
 ## Production backend (see `BACKEND_ARCHITECTURE_AND_IMPLEMENTATION_PLAN.md`)

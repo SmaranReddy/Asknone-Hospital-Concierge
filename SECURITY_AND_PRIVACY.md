@@ -22,6 +22,9 @@
   - staff identity is free text, and owner checks are string comparisons.
 - No tenant (hospital) isolation, RBAC, encryption at rest, secret management, read auditing, retention or deletion policy, consent records, rate limiting or TLS.
 - The safety vocabulary and the Hindi templates have not been clinically or natively reviewed.
+- **MIMIC-IV Demo test data** (`DATASETS.md`):
+  - It is de-identified, open-access and historical. It is kept in a separate read-only SQLite file, excluded from git and Docker, and never sent to an LLM (enforced by tests).
+  - Gap: the internal section has **no access control** beyond reaching the staff UI, and reads of it are not audited. Bind locally (`--server.address 127.0.0.1`) and do not deploy it to a shared host until real staff authentication exists.
 
 ## 3. Production requirements (planned; detail in `BACKEND_ARCHITECTURE_AND_IMPLEMENTATION_PLAN.md` §K)
 
