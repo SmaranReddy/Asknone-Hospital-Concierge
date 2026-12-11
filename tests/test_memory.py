@@ -9,6 +9,8 @@ from unittest import mock
 
 from streamlit.testing.v1 import AppTest
 
+import tests.apptest_compat  # noqa: F401  (Streamlit 1.50 AppTest segmented_control bug)
+
 from asknone_hospital import memory
 from asknone_hospital.agent import handle_message
 from asknone_hospital.storage import Store
