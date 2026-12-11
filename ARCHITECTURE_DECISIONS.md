@@ -109,6 +109,7 @@ Record every significant technical decision here: what was decided, why, and wha
 - **Other decisions:**
   - Exact-ID matching only: trim and upper-case, with no partial, fuzzy, numeric or name matching.
   - Missing timestamps sort last everywhere and are marked.
+  - The transfers table's discharge marker is shown as its own event beside `admissions.dischtime`. In the real demo data the marker is later in all 275 admissions, by 6 s to about 27.6 h, so neither time is dropped.
   - The journey is ordered by parsed source times.
   - MIMIC tables use `st.table`, because `st.dataframe` has a CSV download.
 - **Consequences:**

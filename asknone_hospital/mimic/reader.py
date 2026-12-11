@@ -286,9 +286,9 @@ class MimicReader:
             " · ".join(x for x in (enc["admission_type"], enc["admission_location"]) if x) or None,
             "hosp_admissions", enc["source_row"], "admittime")
         for t in self.transfers(test_patient_id, test_encounter_id):
-            if t["eventtype"] == "discharge":
-                continue   # the discharge marker row has no care unit; the admission's dischtime is the discharge event
-            label = {"ED": "Emergency department", "admit": "Admitted to care unit", "transfer": "Transferred to care unit"}.get(
+            # The transfers table's own discharge marker is kept as a separate, sourced event: in MIMIC-IV Demo its time is
+            # often later than admissions.dischtime, and both source times are shown rather than one silently dropped.
+            label = {"discharge": "Discharge recorded in transfers table", "ED": "Emergency department", "admit": "Admitted to care unit", "transfer": "Transferred to care unit"}.get(
                 t["eventtype"], t["eventtype"] or "Transfer event")
             add(t["intime"], label, t["careunit"], "hosp_transfers", t["source_row"], t["source_transfer_id"])
         for s in self.services(test_patient_id, test_encounter_id):
@@ -303,6 +303,6 @@ class MimicReader:
         # Same-timestamp tie-break follows the administrative sequence; the source times themselves decide everything else.
         order = {"Emergency department registration": 0, "Emergency department": 1, "Emergency department departure": 2,
                  "Hospital admission": 3, "Service (department) assigned": 4, "Admitted to care unit": 5,
-                 "Hospital discharge": 9}
+                 "Discharge recorded in transfers table": 8, "Hospital discharge": 9}
         ev.sort(key=lambda e: (time_sort_key(e["time"]), order.get(e["event"], 6)))
         return ev

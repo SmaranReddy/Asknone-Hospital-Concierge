@@ -29,6 +29,7 @@ POLICY = {"version": 1, "identity": "unauthenticated-local-test", "staff": {
     "staff-b": {"display_name": "Test staff B (demo)", "patients": ["MIMIC-P-002"]},
     "staff-c": {"display_name": "Test staff C (demo)", "encounters": ["MIMIC-E-0005"]},
     "staff-empty": {"display_name": "No grants (demo)"},
+    "staff-ghost": {"display_name": "Grant names a missing patient (demo)", "patients": ["MIMIC-P-001", "MIMIC-P-999"]},
 }}
 
 
@@ -128,6 +129,13 @@ class PatientLookup(Base):
         self.assertEqual([(e["action"], e["outcome"]) for e in log], [("lookup", "denied"), ("lookup", "not_found")])
         self.assertEqual(a.find("MIMIC-E-0003")["status"], "no_match")              # another patient's admission
 
+    def test_a_grant_naming_a_missing_patient_is_harmless(self):
+        g = self.scoped("staff-ghost")
+        self.assertEqual(g.find("MIMIC-P-999")["status"], "no_match")
+        self.assertEqual([p["test_patient_id"] for p in g.list_patients()], ["MIMIC-P-001"])
+        with self.assertRaises(KeyError):
+            g.patient("MIMIC-P-999")                                              # in scope but absent: not found, no data
+
 
 # -------------------------------------------------------------------------------------------- 2. admission / encounter mapping
 class AdmissionMapping(Base):
@@ -194,7 +202,9 @@ class History(Base):
         events = [e["event"] for e in recorded]
         self.assertEqual(events[:4], ["Emergency department registration", "Emergency department",
                                       "Emergency department departure", "Hospital admission"])
-        self.assertEqual(events[-1], "Hospital discharge")
+        self.assertEqual(events[-2:], ["Discharge recorded in transfers table", "Hospital discharge"])   # same time here
+        self.assertEqual(sum(e["source_table"] == "hosp_transfers" for e in j),
+                         len(s.transfers("MIMIC-P-004", "MIMIC-E-0004")))     # no transfer row is dropped
 
     def test_every_history_entry_traces_back_to_its_source_row(self):
         s = self.scoped("steward")
@@ -562,6 +572,14 @@ class UiAccess(unittest.TestCase):
         blob = json.dumps([e["details"] for e in audit if e["event_type"].startswith("mimic.")])
         for marker in fx.LEAK_MARKERS + fx.EXT_MARKERS:
             self.assertNotIn(marker, blob)
+
+    def test_lookup_of_a_granted_but_missing_patient_does_not_crash(self):
+        at = self.app("staff-ghost")
+        at.text_input(key="mimic_lookup").input("MIMIC-P-999").run()
+        at.button(key="mimic_find").click().run()
+        self.ok(at)
+        self.assertIn(access.NO_MATCH, self.text(at))
+        self.assertEqual(self.records_shown(at), 0)
 
     def test_two_sessions_never_share_identity_selection_or_records(self):
         a = self.app("staff-a")

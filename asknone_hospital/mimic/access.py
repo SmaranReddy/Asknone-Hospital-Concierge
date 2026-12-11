@@ -182,7 +182,9 @@ class ScopedMimicReader:
             return out
         if PATIENT_ID.match(q):
             if q in self._visible_patients():
-                self._r.patient(q)                      # exists (raises KeyError if the grant names a missing patient)
+                if not self._exists_patient(q):         # a grant may name an ID the dataset does not contain
+                    self._log("lookup", "not_found", q)
+                    return {**out, "status": "no_match"}
                 self._log("lookup", "allowed", q)
                 return {**out, "status": "found", "test_patient_id": q}
             exists = self._exists_patient(q)

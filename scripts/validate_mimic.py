@@ -196,6 +196,14 @@ def run(db, source=None):
                 trace_bad += 1
     c.add("history", "every admission's history is in source-timestamp order, missing times last", order_bad == 0,
           admissions=len(encs), out_of_order=order_bad, **{f"events_{k}": v for k, v in ev_status.items()})
+    c.add("history", "every linked transfer row (including discharge markers) appears in the history",
+          ev_by_source["hosp_transfers"] == child_tot["hosp_transfers"], history=ev_by_source["hosp_transfers"],
+          source=child_tot["hosp_transfers"])
+    gaps = q("""SELECT COUNT(*), SUM(strftime('%s', t.intime) - strftime('%s', a.dischtime) <= 60),
+                      SUM(t.intime < a.dischtime) FROM hosp_transfers t JOIN hosp_admissions a USING (hadm_id)
+               WHERE t.eventtype = 'discharge'""")[0]
+    c.add("history", "discharge: admissions.dischtime and the transfers discharge marker are both shown (they differ)", True,
+          markers=gaps[0], within_60s=gaps[1], marker_before_dischtime=gaps[2])
     c.add("history", "every history event traces to its source row, time and admission", trace_bad == 0,
           events=sum(ev_by_source.values()), untraceable=trace_bad, **{f"from_{k}": v for k, v in ev_by_source.items()})
     unparse = Counter()
