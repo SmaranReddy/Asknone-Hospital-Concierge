@@ -58,7 +58,7 @@ def main():
         expect(page.get_by_text("Hi, Aditi! How can I help you today?").first).to_be_visible()
 
         chat(page, "What is my insurance status?")
-        expect(page.get_by_text("Recorded insurance status").first).to_be_visible()
+        expect(page.get_by_text("can't confirm coverage").first).to_be_visible()
         chat(page, "मेरा बीमा स्टेटस क्या है")
         expect(page.get_by_text("दर्ज बीमा स्थिति").first).to_be_visible()
         shot(page, "02_english_and_hindi")
@@ -70,7 +70,7 @@ def main():
         chat(page, "I'd like to talk to a human")
         expect(page.get_by_text("A staff member must accept the request").first).to_be_visible()
 
-        page.get_by_role("tab", name="🧑‍⚕️ Staff console").click()
+        page.get_by_text("🧑‍⚕️ Staff console").first.click()
         settle(page)
         # Two requests are open: the URGENT danger-sign one (stays PENDING) and the human request. Act only on the human request.
         def human_request_expander():
@@ -87,25 +87,25 @@ def main():
         settle(page)
         shot(page, "05_staff_replied")
 
-        page.get_by_role("tab", name="💬 Patient & family").click()
+        page.get_by_text("💬 Patient & family").first.click()
         settle(page)
         expect(page.get_by_text("Hello, this is the demo coordinator.").first).to_be_visible()
         expect(page.get_by_text("AI replies paused").first).to_be_visible()   # redesigned concierge status line ("<staff> is with you · AI replies paused")
         shot(page, "06_patient_sees_human_reply")
 
-        page.get_by_role("tab", name="🧑‍⚕️ Staff console").click()
+        page.get_by_text("🧑‍⚕️ Staff console").first.click()
         settle(page)
         ensure_open(page, human_request_expander())
         human_request_expander().get_by_role("button", name="Resolve (patient is asked to confirm)").click()
         settle(page)
-        page.get_by_role("tab", name="💬 Patient & family").click()
+        page.get_by_text("💬 Patient & family").first.click()
         settle(page)
         expect(page.get_by_text("marked resolved").first).to_be_visible()
         chat(page, "yes")
         expect(page.get_by_text("now closed and logged").first).to_be_visible()
         shot(page, "07_loop_closed")
 
-        page.get_by_role("tab", name="📋 Audit & boundaries").click()
+        page.get_by_text("📋 Audit & boundaries").first.click()
         settle(page)
         shot(page, "08_audit")
         assert not errors, errors

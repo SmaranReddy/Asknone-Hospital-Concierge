@@ -188,11 +188,19 @@ class OptionalClaudeExtraction(Base):
             self.send("my insurance is from my employer, I am coming from Pune")
         self.assertEqual(self.store.get_memory(self.pid)["travel_origin"]["value"], "Pune")
 
+    def test_no_paid_call_when_rules_found_facts_or_text_is_tiny(self):
+        env = {"ASKNONE_USE_LLM": "1", "ANTHROPIC_API_KEY": "sk-test-not-real"}
+        mod = mock.Mock()
+        with mock.patch.dict(os.environ, env), mock.patch.dict("sys.modules", {"anthropic": mod}):
+            self.assertEqual(memory.llm_extract("I am coming from Pune", {"travel_origin": "Pune"}), {})
+            self.assertEqual(memory.llm_extract("ok thanks"), {})
+        mod.Anthropic.assert_not_called()
+
     def test_an_llm_failure_or_garbage_changes_nothing(self):
         env = {"ASKNONE_USE_LLM": "1", "ANTHROPIC_API_KEY": "sk-test-not-real"}
         with mock.patch.dict(os.environ, env), mock.patch.dict("sys.modules", {"anthropic": None}):   # package missing -> import error
             self.assertEqual(memory.llm_extract("anything"), {})
-        with mock.patch.object(memory, "llm_extract", side_effect=lambda t: {"employer_name": "Diabetes Centre", "diagnosis": "x",
+        with mock.patch.object(memory, "llm_extract", side_effect=lambda t, known=None: {"employer_name": "Diabetes Centre", "diagnosis": "x",
                                                                            "travel_origin": "Atlantis", "insurance_type": 5}):
             self.send("hello there")
         self.assertEqual(self.store.get_memory(self.pid), {})              # every candidate failed validation
@@ -227,6 +235,8 @@ class MemoryPanelUi(unittest.TestCase):
         """Redesigned UI: the memory panel is the "About you" view of the concierge side panel (ui/concierge.py)."""
         at = AppTest.from_file(os.path.join(os.path.dirname(__file__), "..", "app.py"), default_timeout=60)
         at.session_state["rail_view"] = "memory"
+        at.session_state["view"] = "app"
+        at.session_state["detailed_view"] = True   # the memory panel lives in the detailed view
         return at.run()
 
     @staticmethod

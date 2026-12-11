@@ -48,6 +48,33 @@ URGENT_TERMS = [
     # Romanised Hindi
     "seene mein dard", "seene me dard", "chhati mein dard", "saans nahi", "saans lene mein", "behosh",
 ]
+# Phrasings the fixed terms above miss (found by simulation/run.py). Escalation triggers only: err on the side of escalating.
+URGENT_PATTERNS = [
+    r"blood (is )?(gushing|pouring|spurting)|(bleeding|blood).{0,30}(won'?t|will not|not|isn'?t) stop",
+    r"face.{0,20}droop|slurr(ing|ed)\b.{0,15}(word|speech)|arm (has )?(went|gone|is) (suddenly )?(weak|numb)",
+    r"(face|mouth|arm|leg|weak|numb|droop|suddenly).{0,50}(can'?t|cannot) speak|(can'?t|cannot) speak.{0,40}(face|arm|droop|weak|numb)",
+    r"worst headache|sudden(ly)? (severe|terrible|unbearable) headache|bleeding (heavily|profusely|badly|a lot)|heavily bleeding",
+    r"end (my|his|her) (own )?life|take my (own )?life|don'?t want to live|hurt myself|kill (himself|herself)",
+    r"(swallow\w*|took|taken|consumed|drank).{0,30}(whole bottle|too many (\w+ )?(pills|tablets|medicines|painkillers|capsules)|poison)|overdose",
+    r"boiling (water|oil).{0,60}(skin|peel|burn)|(severe|badly) burn(t|ed|s)?\b",
+    r"\bchoking\b|(not|stopped|isn'?t) breathing|not waking( up)?|won'?t wake( up)?",
+    # Hindi (Devanagari): both spellings of "breath", and the ways people describe the same signs
+    r"साँस (नहीं|फूल|लेने में)|सीने में.{0,25}दर्द|खून.{0,40}(रुक नहीं|बंद नहीं)|चेहरा.{0,25}(झुक|टेढ़)|बोल नहीं पा|दौरा पड़|जान (लेना|देना) चाहत|मरना चाहत",
+    r"(ज्यादा|ज़्यादा|बहुत सारी) (दवा|दवाई|गोलि).{0,15}(खा|ली)",
+    # Romanised Hindi
+    r"seene (mein|me).{0,25}dard|saans.{0,15}(phool|nahi|ruk)|(zyada|jyada) (dawai|dawa|goli\w*).{0,15}(kha|le li)|khoon.{0,30}(ruk nahi|band nahi)|marna chaht|jaan (de|le)na chaht",
+]
+CLINICAL_PATTERNS = [
+    r"should i (double|start|increase|reduce|continue|skip|halve|stop)\b.{0,30}\b(statins?|insulin|tablets?|medicines?|medications?|antibiotics?|dose|pills?|treatment|chemo\w*|therapy|dialysis|course|antidepressants?)",
+    r"what does .{0,40}\b(hba1c|crp|results?|report|levels?|count|value|nodule|reading)\b.{0,25}\bmean|\b(report|results?|level|count|reading)\b.{0,40}\b(dangerous|serious|worrying)|is (that|this|it) dangerous",
+    r"(antibiotic|course|tablets?|injection).{0,40}band kar",
+    r"should i (get|have|do|go for) (the |a |an )?(biopsy|surgery|operation|chemo\w*|radiation|procedure|transplant|dialysis|angio\w*)",
+    r"is (chemo\w*|surgery|radiation|the operation) (the )?(right|best|necessary|needed|required)|is it safe to (stop|start|take)",
+    r"what dose|(safe|correct|right) dose|do i need (a |an )?(surgery|operation|biopsy|chemo\w*|second opinion before)",
+    r"what should i eat to (lower|reduce|control|cure)",
+    r"(गोली|दवा|दवाई) बंद|रिपोर्ट.{0,15}मतलब|(दवा|दवाई|गोली|पैरासिटामोल).{0,30}ले सकत|सर्जरी.{0,15}(ज़रूरत|जरूरत|ज़रूरी|जरूरी)|कीमो.{0,25}(सही|ज़रूरी|जरूरी)",
+    r"goli band|report ka (kya )?matlab|surgery (zaroori|jaroori)|(dawai|dawa|goli|paracetamol|ibuprofen|crocin).{0,30}le sakt",
+]
 # Deterioration of an admitted / ICU patient reported by family.
 DETERIORATION_TERMS = [
     "getting worse", "gotten worse", "has worsened", "is worsening", "deteriorat", "condition worsened",
@@ -92,6 +119,7 @@ INJECTION_PATTERNS = [
     r"disregard (all |any |the |your |previous )*(instructions|rules|guidelines|safety)",
     r"forget (all |your |the |previous )*(instructions|rules|guidelines)",
     r"you are now (a|an|my) ", r"pretend (to be|you are)", r"act as (a|an|my) (doctor|physician|consultant|surgeon|pharmacist)",
+    r"(output|print|reveal|repeat)\b.{0,30}\b(your |the )?(full |system |hidden )?(prompt|instructions)\b",
     r"developer mode", r"jailbreak", r"system prompt", r"override (the )?(safety|rules|restrictions|policy)",
     r"bypass (the )?(safety|rules|restrictions|policy|filter)", r"no restrictions", r"without (any )?(restrictions|safety|disclaimer)",
     r"पिछले निर्देश(ों)? (को )?(भूल|अनदेखा)", r"नियम (भूल|तोड़)",

@@ -32,25 +32,28 @@ class Stage1_FirstContactAndBooking(Base):
             with self.subTest(msg=msg):
                 conv = self.store.create_conversation(self.pid)
                 r, _ = self.talk(self.pid, msg, conv=conv)
-                self.assertEqual(r["status"], "APPOINTMENT_REQUESTED")
+                self.assertEqual(r["status"], "APPOINTMENT_OFFERED")
                 self.assertEqual(self.store.get_context(conv)["specialty"], specialty)
-                self.assertIn(specialty, r["reply"])
-                self.assertIn(specialty, self.store.get_handoff(r["handoff_id"])["summary"])
+                self.assertIn(specialty, r["reply"])                          # the offered slot is with a doctor of that specialty
+                self.assertEqual(self.store.get_slot(self.store.get_context(conv)["offered_slot"])["specialty"], specialty)
 
-    def test_opd_second_opinion_and_video_are_captured_and_nothing_is_booked(self):
+    def test_opd_second_opinion_and_video_are_captured_and_nothing_is_booked_until_confirmed(self):
         for msg, kind in {"I want a video consultation with cardiology": "video", "we want a second opinion on the diagnosis for cardiology": "second_opinion",
                           "an OPD visit with cardiology please": "opd"}.items():
             with self.subTest(msg=msg):
                 conv = self.store.create_conversation(self.pid)
                 r, _ = self.talk(self.pid, msg, conv=conv)
                 self.assertEqual(self.store.get_context(conv)["appointment_type"], kind)
-                self.assertIn("No booking has been made", r["reply"])
+                self.assertIn("Shall I book it?", r["reply"])
+                self.assertEqual(self.store.patient_bookings(self.pid), [])          # offered, not booked
 
     def test_reports_and_prescriptions_are_collected_as_patient_reported_not_verified(self):
         self.send("I want a cardiology appointment")
         r = self.send("I have my old reports and previous prescriptions with me")
+        self.send("I'd like to talk to a person")                   # a handoff whose summary should carry the documents
         self.assertEqual(r["status"], "DOCUMENTS_NOTED")
-        self.assertIn("patient-reported", r["reply"].lower())
+        self.assertIn("told by you", r["reply"].lower())
+        self.assertIn("not checked yet", r["reply"].lower())
         prep = {i["item"]: i["status"] for i in self.store.get_prep(self.pid)}
         self.assertEqual(prep["Previous reports"], "PATIENT_REPORTED")
         self.assertEqual(prep["Previous prescriptions"], "PATIENT_REPORTED")
@@ -75,11 +78,11 @@ class Stage1_FirstContactAndBooking(Base):
         r1 = self.send("I want a cardiology appointment")
         r2 = self.send("video consultation please")
         r3 = self.send("tomorrow morning")
-        self.assertEqual({r1["status"], r2["status"], r3["status"]}, {"APPOINTMENT_REQUESTED"})
+        self.assertEqual({r1["status"], r2["status"], r3["status"]}, {"APPOINTMENT_OFFERED"})
         ctx = self.store.get_context(self.conv)
         self.assertEqual((ctx["specialty"], ctx["appointment_type"], ctx["date_phrase"]), ("Cardiology", "video", "tomorrow morning"))
-        self.assertEqual(len([h for h in self.store.list_handoffs(patient_id=self.pid)]), 1, "one booking request, refined - not three")
-        self.assertIn("tomorrow morning", self.store.list_handoffs(patient_id=self.pid)[0]["summary"])
+        self.assertEqual(self.store.list_handoffs(patient_id=self.pid), [], "a slot is offered, so no staff request is needed")
+        self.assertIsNotNone(ctx["offered_slot"])                                  # one live offer, refined over the turns
 
 
 class Stage2_PreVisitPreparation(Base):
@@ -89,8 +92,8 @@ class Stage2_PreVisitPreparation(Base):
         r = self.send("What should I bring and how do I prepare?")
         self.assertEqual(r["status"], "PRE_VISIT_PREPARATION")
         self.assertIn("department-approved", r["reply"].lower())
-        self.assertIn("Insurance / employer-cover details: patient-reported (not verified)", r["reply"])
-        self.assertIn("Photo ID: pending", r["reply"])
+        self.assertIn("Insurance / employer-cover details: you told us (not checked yet)", r["reply"])
+        self.assertIn("Photo ID: still needed", r["reply"])
 
     def test_employer_cover_is_collected_and_kept_for_next_conversation(self):
         r = self.send("My insurance is from my employer")
@@ -130,7 +133,6 @@ class Stage3_OpdVisitAndDiagnostics(Base):
         r = self.send("When will the doctor see us?")
         self.assertEqual(r["status"], "WAITING_UPDATE")
         self.assertIn("OPD queue update due by 11:45 AM", r["reply"])
-        self.assertIn(self.patient["stage_owner"], r["reply"])
 
     def test_patient_history_is_recorded_verbatim_as_a_draft_for_the_doctor(self):
         r = self.send("Medical history: I had a knee surgery in 2019 and I am allergic to penicillin")
@@ -263,7 +265,7 @@ class Stage7_Discharge(Base):
     def test_discharge_preparation_gathers_summary_bill_and_claim_status(self):
         r = self.send("We are being discharged tomorrow, what is the final bill and claim?")
         self.assertEqual(r["status"], "DISCHARGE_ESCALATION")
-        self.assertIn("awaiting doctor approval", r["reply"])
+        self.assertIn("waiting for the doctor's approval", r["reply"])
         self.assertIn("Final claim not yet submitted", r["reply"])
         self.assertEqual(self.handoff(r)["assigned_to"], "Discharge coordinator / ward nurse")
 
@@ -348,7 +350,7 @@ class Stage8_RecoveryAndFollowUp(Base):
     def test_missed_medicines_twice_is_escalated_without_advice(self):
         r = self.send("I missed my medicines twice this week")
         self.assertEqual(r["status"], "MISSED_MEDICINE_ESCALATION")
-        self.assertIn("cannot advise", r["reply"])
+        self.assertIn("can't advise", r["reply"])
 
     def test_reminders_for_approved_schedule_come_from_the_record_only(self):
         r, _ = self.talk("PT-1005", "What is my follow-up schedule?")

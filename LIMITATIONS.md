@@ -8,13 +8,14 @@
 | Capability | Status |
 |---|---|
 | Eight-stage journey explorer and a synthetic patient for every stage | ✅ |
-| Deterministic intent routing (about 40 intents), slot memory, corrections, topic follow-ups | ✅ rule-based: phrasings outside the rules fall to "I did not understand", and a second miss escalates to a person |
+| Demo mode (`ASKNONE_DEMO=1`) | All hospital facts and patient details it gives are **invented** (`demo_data.py`). Phrase matching is by rules; unusual wording can be missed, especially in Hindi/Hinglish with the model off. Patient-specific mock answers are written in English (the model translates them when on). It must be off for any real use |
+| Deterministic intent routing (about 40 intents), slot memory, corrections, topic follow-ups | ✅ rule-based: phrasings outside the rules fall to "I did not understand" (with `ASKNONE_USE_LLM=1` the model can place or answer them from the conversation), and a second miss escalates to a person |
 | Contextual multi-turn conversation, context persistence, new-conversation reset | ✅ |
 | Persistent patient memory: structured administrative facts with source/status, staff correction, restart persistence, patient isolation, handoff transfer | ✅ deterministic extraction covers explicit English statements (and Hindi/Devanagari for language request, insurance type, documents); travel origin only for ~60 known places, insurers only from a known list — anything else is not stored rather than guessed |
 | Optional Claude Sonnet fact extraction | 🟡 implemented with validation and fill-empty-only rule and tested with fakes; **never exercised against the live API** in this build, and not a project dependency |
 | Remembering clinical information | ❌ deliberately — memory is administrative only |
 | Patient vs family speaker role; self-described family noted but not trusted | ✅ |
-| Appointment / second-opinion / video **requests** captured and routed | ✅ — **no booking is ever made** (🔶 no scheduling system) |
+| Appointment booking against a **mock 7-day timetable** (fictional doctors, `asknone_hospital/scheduling.py`) | ✅ — the assistant offers a free slot with a doctor of the right specialty and books it only after the patient confirms; a reply says "booked" only when a slot row really is booked. 🔶 The timetable is synthetic and **no real hospital scheduling system is connected**; only a verified requester can book |
 | Recorded insurance status, missing documents, rejection / reduction / enhancement / unresolved-claim escalation | ✅ on seeded data (🔶 no insurer/TPA; the assistant states that nothing is submitted) |
 | Estimate, running bill, package inclusions/exclusions, deposit | ✅ on seeded data (🔶 no billing system); never negotiates, waives or decides |
 | Queue, report, surgery-schedule updates and delay escalation (45 min) | ✅ from recorded notes only (🔶 no live queue / OT schedule); patient-reported waits flagged as patient-reported |

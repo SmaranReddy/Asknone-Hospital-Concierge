@@ -5,3 +5,7 @@ base = "dark"
 
 [browser]
 gatherUsageStats = false
+
+[server]
+# Serves ./static (the AskNone landing page hero video) at /app/static/<file>
+enableStaticServing = true

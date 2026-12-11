@@ -76,7 +76,8 @@ LIGHT = {
 
 # The patient tab is open when its panel (the one holding the concierge or its empty state) is not inert. Streamlit keeps
 # a visited tab mounted but marks it inert while another tab is shown.
-LIGHT_SCOPE = 'body:has([data-testid="stTabPanel"]:not([inert]) :is(.st-key-concierge, .an-welcome))'
+LIGHT_SCOPE = ('body:has(:is([data-testid="stTabPanel"]:not([inert]) :is(.st-key-concierge, .an-welcome), '
+               ':is(.an-glass, .an-landing)))')   # 2nd form: the simple glass view is on screen (sections are no longer tabs)
 
 
 def _vars(tokens: dict) -> str:
@@ -287,6 +288,77 @@ section[data-testid="stSidebar"] [data-testid="stRadioOption"][data-selected="tr
 
 /* ---------- light patient experience: page chrome and native widgets (only while the patient tab is open) ---------- */
 %(L)s .stApp, %(L)s [data-testid="stHeader"] { background:var(--an-bg); color:var(--an-text); }
+
+/* ---------- simple chat board: glassmorphism + new-chat layout (only when the minimal patient view is shown) ---------- */
+%(L)s .stApp:has(.an-glass):not(:has(.an-landing)) { background:
+  radial-gradient(circle at 12%% 8%%, rgba(126,200,178,.55), transparent 40%%),
+  radial-gradient(circle at 92%% 14%%, rgba(150,170,240,.50), transparent 38%%),
+  radial-gradient(circle at 78%% 92%%, rgba(246,196,160,.50), transparent 42%%),
+  linear-gradient(135deg, #f4f1ea, #ebeff6); background-attachment:fixed; }
+%(L)s .stApp:has(.an-glass) [data-testid="stHeader"] { background:transparent; }
+.st-key-an-newchat { min-height:58vh; justify-content:center; max-width:760px; margin:0 auto; gap:.9rem; }
+.st-key-an-chat { max-width:820px; margin:0 auto; }
+.an-glass-greeting { font-family:var(--an-font-display); color:var(--an-strong); }
+.an-glass-greeting.fresh { text-align:center; font-size:2.35rem; line-height:1.2; margin:0 0 .6rem 0; letter-spacing:-.01em; }
+.an-glass-greeting .sub { font-family:var(--an-font-body); font-size:1.05rem; color:var(--an-text-2); margin-top:.35rem; letter-spacing:0; }
+/* "Previous conversation": a small icon button inside the composer, bottom-left, the same size as the send arrow */
+.st-key-an-composer { position:relative; }
+.st-key-an-composer [class*="st-key-continue_previous"] { position:absolute; left:.75rem; bottom:10px; z-index:5; width:auto !important; }
+.st-key-an-composer [class*="st-key-continue_previous"] button { width:40px; height:40px; min-height:40px; padding:0; border-radius:50%%; display:flex; align-items:center; justify-content:center; gap:0;
+  background:rgba(255,255,255,.55); border:1px solid rgba(255,255,255,.9); color:var(--an-muted); box-shadow:inset 0 1px 0 rgba(255,255,255,.9), 0 2px 8px rgba(60,70,120,.12); }
+.st-key-an-composer [class*="st-key-continue_previous"] button:hover { background:#fff; color:var(--an-accent); }
+.st-key-an-composer [class*="st-key-continue_previous"] button [data-testid="stMarkdownContainer"] { display:none; }   /* no label: it only leaves an empty grid cell that pushes the icon off-centre */
+.st-key-an-composer [class*="st-key-continue_previous"] button > span { margin:0 !important; }
+.st-key-an-composer [class*="st-key-continue_previous"] button [data-testid="stIconMaterial"] { font-size:1.3rem; margin:0; }
+.st-key-an-composer .st-key-continue_previous_open button::after { content:""; position:absolute; top:.2rem; right:.2rem; width:.5rem; height:.5rem; border-radius:50%%;
+  background:var(--an-human); box-shadow:0 0 0 2px #fff; }
+.st-key-an-chat .an-glass-greeting { font-size:1.25rem; margin:.2rem 0 .9rem 0; padding:.8rem 1.1rem; border-radius:20px;
+  background:rgba(255,255,255,.42); border:1px solid rgba(255,255,255,.8); box-shadow:inset 0 1px 0 rgba(255,255,255,.85), 0 8px 30px rgba(60,70,120,.10);
+  backdrop-filter:blur(18px) saturate(170%%); -webkit-backdrop-filter:blur(18px) saturate(170%%); }
+/* message bubbles: lighter glass than the composer, so the composer reads as the primary surface */
+.st-key-concierge:has(.an-glass) [data-testid="stChatMessage"] [data-testid="stChatMessageContent"] { background:rgba(255,255,255,.46);
+  border:1px solid rgba(255,255,255,.8); border-radius:20px; box-shadow:inset 0 1px 0 rgba(255,255,255,.85), 0 8px 28px rgba(60,70,120,.10);
+  backdrop-filter:blur(16px) saturate(160%%); -webkit-backdrop-filter:blur(16px) saturate(160%%); }
+.st-key-concierge:has(.an-glass) [data-testid="stChatMessage"]:has(.an-m-patient) [data-testid="stChatMessageContent"] { background:rgba(45,117,88,.17);
+  border-color:rgba(255,255,255,.7); }
+/* composer: squircle glass, tall like Claude web's new-chat box */
+.st-key-concierge:has(.an-glass) [data-testid="stChatInput"] { border-radius:28px; }
+.st-key-concierge:has(.an-glass) [data-testid="stChatInput"] > div { background:rgba(255,255,255,.66) !important; border:1px solid rgba(255,255,255,.9) !important;
+  border-radius:28px; padding:.35rem .6rem; height:auto !important; min-height:60px; align-items:flex-end;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.95), 0 20px 56px rgba(60,70,120,.17), 0 2px 8px rgba(60,70,120,.07) !important;
+  backdrop-filter:blur(26px) saturate(180%%); -webkit-backdrop-filter:blur(26px) saturate(180%%); }
+.st-key-concierge .st-key-an-newchat [data-testid="stChatInput"] > div { min-height:116px !important; }
+.st-key-concierge:has(.an-glass) [data-testid="stChatInput"] textarea::placeholder { color:var(--an-faint); opacity:1; }
+.st-key-concierge:has(.an-glass) [data-testid="stChatInput"] > div:focus-within { border-color:rgba(45,117,88,.55) !important;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.95), 0 0 0 4px rgba(45,117,88,.14), 0 20px 56px rgba(60,70,120,.17) !important; }
+.st-key-concierge:has(.an-glass) [data-testid="stChatInput"] [data-baseweb="textarea"], .st-key-concierge:has(.an-glass) [data-testid="stChatInput"] [data-baseweb="base-input"] { height:auto !important; }
+.st-key-an-newchat [data-testid="stChatInput"] [data-baseweb="textarea"], .st-key-an-newchat [data-testid="stChatInput"] [data-baseweb="base-input"] { min-height:84px; }
+.st-key-concierge:has(.an-glass) [data-testid="stChatInputSubmitButton"] { align-self:flex-end; margin-bottom:.25rem; }
+.st-key-concierge:has(.an-glass) [data-testid="stChatInput"] [data-baseweb], .st-key-concierge:has(.an-glass) [data-testid="stChatInput"] textarea {
+  background:transparent !important; border:0 !important; box-shadow:none !important; }
+.st-key-an-newchat [data-testid="stChatInput"] textarea { min-height:84px; padding-top:.6rem; font-size:1.02rem; }
+/* suggestion chips: glass pills that wrap */
+.st-key-concierge:has(.an-glass) .st-key-suggestions [data-testid="stHorizontalBlock"] { flex-wrap:wrap; gap:.5rem; }
+.st-key-concierge:has(.an-glass) .st-key-suggestions [data-testid="stColumn"] { flex:0 1 auto !important; width:auto !important; min-width:0 !important; }
+.st-key-concierge:has(.an-glass) .st-key-suggestions button { background:rgba(255,255,255,.5); border:1px solid rgba(255,255,255,.85); border-radius:16px;
+  color:var(--an-text); box-shadow:inset 0 1px 0 rgba(255,255,255,.9), 0 4px 16px rgba(60,70,120,.08);
+  backdrop-filter:blur(14px); -webkit-backdrop-filter:blur(14px); transition:transform .15s ease, background .15s ease; }
+.st-key-concierge:has(.an-glass) .st-key-suggestions button:hover { background:rgba(255,255,255,.78); transform:translateY(-1px); }
+.st-key-an-newchat .an-suggest-label { text-align:center; }
+/* sidebar "Detailed view" switch: its off-state track was white on the light sidebar */
+%(L)s [data-testid="stSidebar"] label[data-baseweb="checkbox"]:has(input:not(:checked)) > div:first-child { background-color:rgba(60,70,100,.28) !important; }
+@supports (corner-shape: squircle) {
+  .st-key-concierge:has(.an-glass) [data-testid="stChatInput"] > div { corner-shape:squircle; border-radius:44px; }
+  .st-key-concierge:has(.an-glass) .st-key-suggestions button { corner-shape:squircle; border-radius:26px; }
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .an-glass-greeting, .st-key-concierge:has(.an-glass) [data-testid="stChatMessageContent"], .st-key-concierge:has(.an-glass) [data-testid="stChatInput"] > div,
+  .st-key-concierge:has(.an-glass) .st-key-suggestions button { background:rgba(255,255,255,.92) !important; }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .st-key-an-chat .an-glass-greeting, .st-key-concierge:has(.an-glass) [data-testid="stChatMessageContent"], .st-key-concierge:has(.an-glass) [data-testid="stChatInput"] > div,
+  .st-key-concierge:has(.an-glass) .st-key-suggestions button { background:#fff !important; backdrop-filter:none !important; -webkit-backdrop-filter:none !important; }
+}
 %(L)s [data-testid="stToolbar"] *, %(L)s [data-testid="stSidebarCollapseButton"] *, %(L)s [data-testid="stExpandSidebarButton"] * { color:var(--an-text-2); }
 %(L)s section[data-testid="stSidebar"] { background:var(--an-surface-2); border-right:1px solid var(--an-line); }
 %(L)s .stApp [data-testid="stMarkdownContainer"], %(L)s .stApp [data-testid="stWidgetLabel"] p, %(L)s .stApp label { color:var(--an-text); }

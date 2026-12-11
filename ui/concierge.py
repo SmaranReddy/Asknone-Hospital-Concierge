@@ -5,6 +5,7 @@ Store methods. Nothing here changes the handoff state machine, memory rules, saf
 """
 import json
 from collections import defaultdict
+from contextlib import nullcontext
 
 import streamlit as st
 
@@ -15,6 +16,7 @@ from asknone_hospital.seed import STAGE_TASKS
 
 from . import components as c
 from .i18n import STAGES_HI, UI_LANGS, status_label, t
+from .suggestions import BOOKISH, MY_APPOINTMENT_CHIP, OFFER_CHIPS, resume_suggestions
 
 AVATAR = {"assistant": ":material/auto_awesome:", "human": ":material/support_agent:", "system": ":material/info:", "patient": ":material/person:"}
 
@@ -88,7 +90,8 @@ def _human_authors(store, patient_id, conv_id):
 
 
 # ------------------------------------------------------------------------------------------------ main entry point
-def render(store, patient, conv_id, role, speaker, send):
+def render(store, patient, conv_id, role, speaker, send, simple=False, plain=False):
+    """plain=True (landing widget): plain chat, no suggestion chips, composer always pinned under the messages."""
     lang = ui_lang()
     pid = patient["id"]
     conv = store.get_conversation(conv_id)
@@ -103,6 +106,21 @@ def render(store, patient, conv_id, role, speaker, send):
         h = store.get_handoff(ctx["awaiting_confirmation"])
         if h and h["status"] == "RESOLVED" and not h.get("confirmed_at") and h["conversation_id"] == conv_id:
             awaiting = h
+
+    if simple:   # minimal chat board: greeting + conversation + composer only (glass styling in ui/theme.py)
+        first = patient["name"].split()[0]
+        fresh = not plain and not store.list_messages(conv_id)     # empty conversation -> centred "new chat" layout, like Claude web
+        with st.container(key="an-newchat" if fresh else "an-chat"):
+            st.markdown("<div class='an-glass'></div>", unsafe_allow_html=True)
+            # plain (landing widget): greeting + transcript live in one scrolling area ("an-msgs") and the composer in a sibling
+            # container under it ("an-composer"), so the widget can pin the composer to the bottom of the chat column.
+            msgs = st.container(key="an-msgs") if plain else None
+            sub = "<div class='sub'>How can I help you today?</div>" if fresh or (plain and not store.list_messages(conv_id)) else ""
+            with (msgs if msgs is not None else nullcontext()):
+                st.markdown(f'<div class="an-glass-greeting{" fresh" if fresh else ""}">Hey! {c.esc(first)}{sub}</div>', unsafe_allow_html=True)
+            _conversation(store, patient, conv_id, conv, role, speaker, send, lang, owner_mode, active_human, pending, open_here,
+                          awaiting, ctx, simple=True, fresh=fresh, plain=plain, msgs=msgs)
+        return
 
     # ---- header: eyebrow + language switch, greeting, identity strip
     head_l, head_r = st.columns([3, 1.1], vertical_alignment="bottom")
@@ -140,9 +158,12 @@ def render(store, patient, conv_id, role, speaker, send):
 
 
 # ------------------------------------------------------------------------------------------------ conversation column
-def _conversation(store, patient, conv_id, conv, role, speaker, send, lang, owner_mode, active_human, pending, open_here, awaiting, ctx):
+def _conversation(store, patient, conv_id, conv, role, speaker, send, lang, owner_mode, active_human, pending, open_here, awaiting, ctx,
+                  simple=False, fresh=False, plain=False, msgs=None):
     pid = patient["id"]
-    if owner_mode == "HUMAN":
+    if simple:
+        pass
+    elif owner_mode == "HUMAN":
         who = active_human["accepted_by"] if active_human and active_human.get("accepted_by") else None
         st.markdown(c.status_line("human", t("st_human", lang, who=who) if who else t("st_human_generic", lang), t("conv_ref", lang, id=conv_id)),
                     unsafe_allow_html=True)
@@ -151,68 +172,112 @@ def _conversation(store, patient, conv_id, conv, role, speaker, send, lang, owne
     else:
         st.markdown(c.status_line("ai", t("st_ai", lang), t("conv_ref", lang, id=conv_id)), unsafe_allow_html=True)
 
-    # handoff status cards (only for requests raised in THIS conversation)
-    for h in open_here:
-        st.markdown(c.handoff_card(h, lang), unsafe_allow_html=True)
-    queued = None
-    if awaiting:
-        st.markdown(c.handoff_card(awaiting, lang, awaiting=True), unsafe_allow_html=True)
-        yes_txt, no_txt = t("confirm_yes", lang), t("confirm_no", lang)
-        b1, b2, _ = st.columns([1, 1.4, 1.2])
-        if b1.button(yes_txt, key="confirm_yes", icon=":material/check:"):
-            queued = yes_txt
-        if b2.button(no_txt, key="confirm_no", icon=":material/undo:"):
-            queued = no_txt
+    with (msgs if msgs is not None else nullcontext()):     # plain widget: everything above the composer scrolls together
+        # handoff status cards (only for requests raised in THIS conversation)
+        for h in ([] if simple else open_here):
+            st.markdown(c.handoff_card(h, lang), unsafe_allow_html=True)
+        queued = None
+        if awaiting:
+            if not simple:
+                st.markdown(c.handoff_card(awaiting, lang, awaiting=True), unsafe_allow_html=True)
+            yes_txt, no_txt = t("confirm_yes", lang), t("confirm_no", lang)
+            b1, b2, _ = st.columns([1, 1.4, 1.2])
+            if b1.button(yes_txt, key="confirm_yes", icon=":material/check:"):
+                queued = yes_txt
+            if b2.button(no_txt, key="confirm_no", icon=":material/undo:"):
+                queued = no_txt
 
-    # transcript
-    messages = store.list_messages(conv_id)
-    if not messages:
-        st.markdown(c.empty_state(lang), unsafe_allow_html=True)
-    authors = _human_authors(store, pid, conv_id)
-    teams = {h["accepted_by"]: h["assigned_to"] for h in store.list_handoffs(patient_id=pid)
-             if h["conversation_id"] == conv_id and h.get("accepted_by")}
-    family_label = conv.get("speaker_name") or t("family", lang)
-    last_day = None
-    for msg in messages:
-        day = (msg["created_at"] or "")[:10]
-        if day != last_day:
-            st.markdown(c.day_separator(msg["created_at"], lang), unsafe_allow_html=True)
-            last_day = day
-        sender = msg["sender"]
-        if sender == "patient":
-            label = family_label if msg.get("sender_role") == "family" else t("you", lang)
-            name, kind, extra = "user", "patient", ""
-        elif sender == "human":
-            queue = authors.get(msg["body"])
-            author = queue.pop(0) if queue else None
-            label, name, kind, extra = author or t("staff", lang), "assistant", "human", (teams.get(author) if author else "") or t("staff", lang)
-            if not author:
-                extra = ""
-        elif sender == "system":
-            label, name, kind, extra = t("update", lang), "assistant", "system", ""
-        else:
-            label, name, kind, extra = t("asknone", lang), "assistant", "ai", ""
-        with st.chat_message(name, avatar=AVATAR["patient" if kind == "patient" else ("assistant" if kind == "ai" else sender)]):
-            st.markdown(c.msg_meta(kind, label, msg["created_at"], extra), unsafe_allow_html=True)
-            st.markdown(msg["body"])     # patient-typed text: plain markdown, never unsafe HTML
+        # transcript
+        messages = store.list_messages(conv_id)
+        if not messages and not simple:
+            st.markdown(c.empty_state(lang), unsafe_allow_html=True)
+        authors = _human_authors(store, pid, conv_id)
+        teams = {h["accepted_by"]: h["assigned_to"] for h in store.list_handoffs(patient_id=pid)
+                 if h["conversation_id"] == conv_id and h.get("accepted_by")}
+        family_label = conv.get("speaker_name") or t("family", lang)
+        last_day = None
+        for msg in messages:
+            day = (msg["created_at"] or "")[:10]
+            if day != last_day and not simple:
+                st.markdown(c.day_separator(msg["created_at"], lang), unsafe_allow_html=True)
+                last_day = day
+            sender = msg["sender"]
+            if sender == "patient":
+                label = family_label if msg.get("sender_role") == "family" else t("you", lang)
+                name, kind, extra = "user", "patient", ""
+            elif sender == "human":
+                queue = authors.get(msg["body"])
+                author = queue.pop(0) if queue else None
+                label, name, kind, extra = author or t("staff", lang), "assistant", "human", (teams.get(author) if author else "") or t("staff", lang)
+                if not author:
+                    extra = ""
+            elif sender == "system":
+                label, name, kind, extra = t("update", lang), "assistant", "system", ""
+            else:
+                label, name, kind, extra = t("asknone", lang), "assistant", "ai", ""
+            with st.chat_message(name, avatar=AVATAR["patient" if kind == "patient" else ("assistant" if kind == "ai" else sender)]):
+                anchor = f'<span class="an-anchor" data-mid="{int(msg["id"])}"></span>' if plain and kind == "patient" else ""
+                st.markdown(anchor + c.msg_meta(kind, label, msg["created_at"], extra), unsafe_allow_html=True)
+                st.markdown(msg["body"])     # patient-typed text: plain markdown, never unsafe HTML
 
-    live = st.container()   # the optimistic bubble + typing indicator for a message being sent appear here
-
-    # suggestions (contextual): none while a person owns the conversation or while we await a yes/no
-    if owner_mode != "HUMAN" and not awaiting:
-        chips = _suggestions(patient, lang, ctx, has_open=bool(open_here))
-        if chips:
-            st.markdown(f"<div class='an-suggest-label'>{c.esc(t('follow_up' if messages else 'suggested', lang))}</div>", unsafe_allow_html=True)
-            with st.container(key="suggestions"):
-                cols = st.columns(len(chips))
-                for i, (col, text) in enumerate(zip(cols, chips)):
-                    if col.button(text, key=f"chip_{i}"):
-                        queued = text
+        live = st.container()   # the optimistic bubble + typing indicator for a message being sent appear here
 
     human_mode = owner_mode == "HUMAN"
-    prompt = st.chat_input(t("composer_human" if human_mode else "composer", lang))
-    st.markdown(f"<div class='an-composer-note{' human' if human_mode else ''}'>"
-                f"{c.esc(t('composer_note_human' if human_mode else 'composer_note', lang))}</div>", unsafe_allow_html=True)
+
+    def chips_block():
+        """Contextual suggestion chips. Returns the clicked text, if any."""
+        if owner_mode == "HUMAN" or awaiting or plain:
+            return None
+        if simple:
+            stage = _suggestions(patient, lang, ctx, has_open=bool(open_here))
+            if messages:
+                chips, label = stage, t("follow_up", lang)
+            else:
+                chips, resumed = resume_suggestions(store, patient, conv_id, lang, _is_verified_ui(store, patient, conv),
+                                                    stage, limit=4)
+                label = "Pick up where you left off" if resumed else t("suggested", lang)
+        else:
+            chips = _suggestions(patient, lang, ctx, has_open=bool(open_here))
+            label = t("follow_up" if messages else "suggested", lang)
+        if not chips:
+            return None
+        st.markdown(f"<div class='an-suggest-label'>{c.esc(label)}</div>", unsafe_allow_html=True)
+        clicked = None
+        with st.container(key="suggestions"):
+            cols = st.columns(len(chips))
+            for i, (col, text) in enumerate(zip(cols, chips)):
+                if col.button(text, key=f"chip_{i}"):
+                    clicked = text
+        return clicked
+
+    if simple and fresh:      # new-chat layout: composer first, suggestions underneath
+        with st.container(key="an-composer"):
+            prompt = st.chat_input(t("composer_human" if human_mode else "composer", lang))
+            prev = store.previous_conversation(pid, conv_id)
+            if prev:    # earlier messages stay hidden unless the patient opens them with this small button inside the composer
+                open_prev = bool(store.open_handoffs_for_conversation(prev["id"]))
+                tip = "Previous conversation" + (" (you have an open request)" if open_prev else "")
+                if st.button(" ", key="continue_previous_open" if open_prev else "continue_previous", icon=":material/history:", help=tip):
+                    st.session_state["conversation_id"] = prev["id"]
+                    st.session_state["conversation_patient_id"] = pid
+                    st.rerun()
+        queued = chips_block() or queued
+    else:
+        queued = chips_block() or queued
+        with (st.container(key="an-composer") if plain else nullcontext()):   # plain: the composer is pinned under the scrolling messages
+            prompt = st.chat_input(t("composer_human" if human_mode else "composer", lang))
+            if plain and not messages:      # earlier chat stays one small icon away, inside the composer (bottom-left)
+                prev = store.previous_conversation(pid, conv_id)
+                if prev:
+                    open_prev = bool(store.open_handoffs_for_conversation(prev["id"]))
+                    if st.button(" ", key="continue_previous_open" if open_prev else "continue_previous", icon=":material/history:",
+                                 help="Previous conversation" + (" (you have an open request)" if open_prev else "")):
+                        st.session_state["conversation_id"] = prev["id"]
+                        st.session_state["conversation_patient_id"] = pid
+                        st.rerun()
+    if not simple:
+        st.markdown(f"<div class='an-composer-note{' human' if human_mode else ''}'>"
+                    f"{c.esc(t('composer_note_human' if human_mode else 'composer_note', lang))}</div>", unsafe_allow_html=True)
 
     text = prompt or queued
     if text:
@@ -236,8 +301,14 @@ def _conversation(store, patient, conv_id, conv, role, speaker, send, lang, owne
         slot.empty()     # failure: send() already showed the error; do not leave a bubble that looks delivered
 
 
+def _is_verified_ui(store, patient, conv):
+    return _is_verified(patient, conv.get("role") or "patient", conv.get("speaker_name"))
+
+
 def _suggestions(patient, lang, ctx, has_open):
     idx = 1 if lang == "hi" else 0
+    if ctx.get("offered_slot"):           # an appointment slot is on offer: the answer chips come first and alone
+        return [pair[idx] for pair in OFFER_CHIPS if pair[idx]]
     out = []
     facts = patient.get("facts") or {}
     for en, hi, needs in STAGE_SUGGESTIONS.get(patient["stage"], []):
@@ -246,6 +317,10 @@ def _suggestions(patient, lang, ctx, has_open):
         out.append((en, hi)[idx])
     for pair in reversed(TOPIC_FOLLOWUPS.get(ctx.get("topic") or "", [])):
         out.insert(0, pair[idx])
+    if patient.get("booked_appointments"):             # already booked: swap booking invitations for a way to check the booking
+        out = [o for o in out if not BOOKISH.search(o)]
+        if MY_APPOINTMENT_CHIP[idx]:
+            out.insert(0, MY_APPOINTMENT_CHIP[idx])
     if not has_open:
         out.append(TALK_TO_PERSON[idx])
     seen, uniq = set(), []

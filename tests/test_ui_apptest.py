@@ -14,7 +14,10 @@ class UiAppTest(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self._old = os.environ.get("ASKNONE_DB_PATH")
         os.environ["ASKNONE_DB_PATH"] = os.path.join(self.tmp.name, "ui.db")   # never touch the shipped demo database
-        self.at = AppTest.from_file(str(ROOT / "app.py"), default_timeout=60).run()
+        self.at = AppTest.from_file(str(ROOT / "app.py"), default_timeout=60)
+        self.at.session_state["view"] = "app"
+        self.at.session_state["detailed_view"] = True   # most tests exercise the detailed view; the simple board has its own test
+        self.at.run()
         self.empty_state_markdown = " ".join(m.value for m in self.at.markdown)   # captured before any patient is chosen
         self.pick(0)                                                              # most tests start with the first patient selected
 
@@ -50,14 +53,21 @@ class UiAppTest(unittest.TestCase):
 
     def test_app_starts_without_errors_and_shows_demo_labelling(self):
         self.assertFalse(self.at.exception)
-        self.assertEqual(len(self.at.tabs), 4)
+        self.assertEqual(len(self.at.tabs), 0)                                # sections moved to the sidebar
+        self.assertEqual(len(self.at.sidebar.radio(key="nav").options), 4)
         self.assertEqual(len(self.at.sidebar.selectbox[0].options), 8)
         self.assertTrue(any("DEMO ONLY" in m.value for m in self.at.markdown))
-        self.assertEqual(len(self.at.metric), 5)
+        # Staff console section (fresh run: the detailed-view widgets of setUp trip a known AppTest/Streamlit 1.50 bug on re-run)
+        staff = AppTest.from_file(str(ROOT / "app.py"), default_timeout=60)
+        staff.session_state["view"] = "app"
+        staff.session_state["nav"] = "🧑‍⚕️ Staff console"
+        staff.run()
+        self.assertFalse(staff.exception)
+        self.assertEqual(len(staff.metric), 5)
 
     def test_patient_chat_round_trip_english_and_hindi(self):
         self.chat("What is my insurance status?")
-        self.assertIn("Recorded insurance status", self.bodies())
+        self.assertIn("can't confirm coverage", self.bodies())
         self.chat("मेरा बीमा स्टेटस क्या है")
         self.assertIn("दर्ज बीमा स्थिति", self.bodies())
 
@@ -72,7 +82,7 @@ class UiAppTest(unittest.TestCase):
         self.assertFalse(self.at.exception)
         self.assertIn("AI replies paused", self.markdown())                                 # redesigned: concierge status line (markdown)
         self.chat("Any update?")
-        self.assertNotIn("Recorded insurance status", self.bodies())
+        self.assertNotIn("can't confirm coverage", self.bodies())
         sub = [b for b in self.at.button if b.label == "Send human reply"][0]
         [t for t in self.at.text_area if t.label.startswith("Reply to patient")][0].set_value("This is Demo coordinator.")
         sub.click().run()
@@ -113,11 +123,15 @@ class UiAppTest(unittest.TestCase):
         self.at.run()
         self.assertTrue(any("Doctor review queue" in m.value for m in self.at.markdown))
 
-    def test_all_tabs_render_for_every_patient(self):
+    def test_all_sections_render_for_every_patient(self):
         sel = self.at.sidebar.selectbox[0]
         for opt in list(sel.options):
             self.at.sidebar.selectbox[0].select(opt).run()
             self.assertFalse(self.at.exception, opt)
+            for label in self.at.sidebar.radio(key="nav").options:
+                self.at.sidebar.radio(key="nav").set_value(label).run()
+                self.assertFalse(self.at.exception, (opt, label))
+            self.at.sidebar.radio(key="nav").set_value(self.at.sidebar.radio(key="nav").options[0]).run()
 
     # ---- personalised greeting and patient switching
     def test_greeting_uses_the_selected_patients_first_name_from_the_records(self):
@@ -137,9 +151,12 @@ class UiAppTest(unittest.TestCase):
     def test_no_selection_shows_the_default_welcome_state(self):
         self.assertIn("Welcome to AskNone Hospital Concierge", self.empty_state_markdown)
         self.assertNotIn("Hi, ", self.empty_state_markdown)
-        fresh = AppTest.from_file(str(ROOT / "app.py"), default_timeout=60).run()
+        fresh = AppTest.from_file(str(ROOT / "app.py"), default_timeout=60)
+        fresh.session_state["view"] = "app"
+        fresh.run()
         self.assertFalse(fresh.exception)
-        self.assertEqual(len(fresh.chat_input), 0)                         # no chat without a patient
+        # no PATIENT chat without a patient; only the anonymous front-door contact widget (no record access)
+        self.assertEqual([c.key for c in fresh.chat_input], ["visitor_input"])
         self.assertTrue(any("No patient selected" in c.value for c in fresh.sidebar.caption))
 
     def test_switching_patients_does_not_leak_the_previous_conversation_or_identity(self):
@@ -206,7 +223,7 @@ class UiAppTest(unittest.TestCase):
         chip = [b for b in self.at.button if (b.key or "").startswith("chip_") and "insurance" in b.label.lower()][0]
         chip.click().run()
         self.assertFalse(self.at.exception)
-        self.assertIn("Recorded insurance status", self.bodies())
+        self.assertIn("can't confirm coverage", self.bodies())
 
     def test_hindi_interface_toggle_keeps_the_greeting_and_adds_hindi(self):
         self.at.session_state["ui_lang"] = "हिन्दी"
@@ -243,3 +260,24 @@ class UiAppTest(unittest.TestCase):
         self.assertFalse(self.at.exception)
         self.assertTrue(any("could not be processed" in e.value for e in self.at.error))
         self.assertNotIn("What is my insurance status?", self.bodies())
+
+    def test_simple_view_is_just_a_greeting_and_the_composer(self):
+        at = AppTest.from_file(str(ROOT / "app.py"), default_timeout=60)      # fresh run: simple view is the default
+        at.session_state["view"] = "app"
+        at.run()
+        sel = at.sidebar.selectbox[0]
+        sel.select(sel.options[0]).run()
+        self.at = at
+        md = " ".join(m.value for m in self.at.markdown if "<style>" not in m.value)
+        self.assertIn("an-glass-greeting", md)
+        self.assertIn("Hey! Aditi", md)
+        self.assertIn("How can I help you today?", md)
+        for detail in ("an-ident", "an-composer-note", "an-status"):
+            self.assertNotIn(detail, md)
+        self.assertEqual(len(self.at.chat_input), 1)
+        self.assertIn("an-suggest-label", md)                       # suggested messages sit under the composer
+        self.assertTrue([b for b in self.at.button if (b.key or "").startswith("chip_")])
+        self.at.chat_input[0].set_value("I need to see a doctor").run()
+        self.assertFalse(self.at.exception)
+        self.assertTrue(any("doctor" in m.markdown[1].value.lower() for m in self.at.chat_message if len(m.markdown) > 1))
+

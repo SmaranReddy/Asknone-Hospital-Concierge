@@ -1,16 +1,28 @@
 # Model and Technology Selection
 
-## Current prototype: deterministic replies, no LLM required
+## Default: rules decide, no foundation model required
 
 The current prototype uses deterministic Python intent rules and response templates rather than an LLM. This is deliberate because the source brief focuses on operational coordination, accountable handoffs and safety boundaries. Predictable routing is more useful for this prototype than introducing a model that could generate unapproved clinical or financial statements.
 
 Handoff summaries are generated deterministically from recorded patient fields, journey stage, accountable team and person, reason, recommended next step, due time, facts the patient reported in the conversation, and verbatim patient/family messages (original language preserved). The complete conversation transcript is also attached to the handoff. Replies are fixed English and Hindi templates (`replies.py`).
 
-**Consequences of keeping the model out of replies and decisions:** in the default configuration there are no LLM timeouts, API-key problems, malformed model output or hallucinated replies. The optional extractor below handles those failures by returning nothing; `tests/test_memory.py` tests this with fakes only. Prompt-injection text cannot change the assistant's behaviour; the realistic failure is *misrouting* a message, which is what `tests/test_safety.py` (`PromptInjection`) checks.
+**Consequences of having no model (the default, `ASKNONE_USE_LLM` unset):** there are no LLM timeouts, API-key problems, malformed model output or hallucinated replies. With the model switched on, every call fails closed: an error, timeout, refusal or invalid output returns nothing and the deterministic template is used (tested with fakes in `tests/test_memory.py`, `tests/test_llm_router.py`, `tests/test_writer.py`, `tests/test_visitor.py`). Prompt-injection text cannot change the assistant's behaviour; the realistic failure is *misrouting* a message, which is what `tests/test_safety.py` (`PromptInjection`) checks.
 
-## Optional Claude use (patient memory only)
+## Optional Claude use (`ASKNONE_USE_LLM=1`): routing, memory and wording
 
-If `ASKNONE_USE_LLM=1` and `ANTHROPIC_API_KEY` are set (and the `anthropic` package is installed — it is *not* in `requirements.txt`), `memory.llm_extract` asks Claude Sonnet (`claude-sonnet-5-5`, override with `ASKNONE_LLM_MODEL`) to propose administrative facts as JSON from the patient's message text only (no name, id or record data; 10 s timeout, no retries). The reply is untrusted: only whitelisted keys with valid values survive, results are labelled `unconfirmed` / `patient_reported_llm`, they can only fill an empty slot, and any error returns nothing. Without the key everything behaves identically. Replies to the patient are still fixed templates; the model never writes to the patient.
+If `ASKNONE_USE_LLM=1` is set (credentials come from the SDK: `ANTHROPIC_API_KEY` or an `ant auth login` profile; the `anthropic` package is pinned in `requirements.txt`), `memory.llm_extract` asks Claude Haiku (`claude-haiku-5-5`, thinking off, override with `ASKNONE_LLM_FAST_MODEL`; skipped when the rules already found facts or the message is under 12 characters) to propose administrative facts as JSON from the patient's message text only (no name, id or record data; 10 s timeout, no retries). The reply is untrusted: only whitelisted keys with valid values survive, results are labelled `unconfirmed` / `patient_reported_llm`, they can only fill an empty slot, and any error returns nothing. Without the key everything behaves identically. For informational replies (`agent.HUMANIZE`: bills, insurance status, waiting/appointment status, follow-ups, greetings, unrecognised follow-ups) `llm_writer.rewrite` lets Claude Sonnet reword the rule-decided draft so it answers the actual question; it may use only the draft, the patient's message and earlier replies, and its text is rejected (template sent instead) if it stops early, looks like JSON, fails the safety screen, or contains a number not in those sources. Danger signs, clinical/consent/treatment, escalations that open a handoff (billing escalations keep their commitment line verbatim), identity/privacy, doctor-approved text and repeats always keep the fixed template. Each rewrite is audited as `reply.llm_rewrite`.
+
+## Token-cost settings
+
+| Call | Model | Cost levers |
+|---|---|---|
+| `memory.llm_extract` | Haiku 5.5 (`ASKNONE_LLM_FAST_MODEL`) | thinking off; skipped when rules found facts or text < 12 chars |
+| `llm_router.classify_fallback` | Haiku 5.5 (`ASKNONE_LLM_FAST_MODEL`) | thinking off, `max_tokens=60` |
+| `llm_writer.rewrite` (patient chat wording) | Sonnet 5.5 (`ASKNONE_LLM_MODEL`) | `effort: low`, whole conversation (up to 40 messages) with the system prompt and history cached, `max_tokens=600` |
+| `llm_router.pick_option` (which pending slot a reply accepts) | Haiku 5.5 (`ASKNONE_LLM_FAST_MODEL`) | thinking off, `max_tokens=40`; may only choose among the slots just shown, and the booking itself still needs the identity check and `book_slot` |
+| `llm_router.pick_topic` (demo mode only: which mock-data topic an unrecognised message is about) | Haiku 5.5 (`ASKNONE_LLM_FAST_MODEL`) | thinking off, `max_tokens=40`; picks from a fixed list. In demo mode it replaces `classify_fallback` |
+| `llm_router.standalone` (rewrites a follow-up as a self-contained message before routing) | Haiku 5.5 (`ASKNONE_LLM_FAST_MODEL`) | thinking off, `max_tokens=150`, last 8 messages; never for safety messages, a first message, or a "yes" to an offered slot; the patient's own words are what is stored |
+| `visitor._ask_claude` (writes visitor-facing text) | Sonnet 5.5 (`ASKNONE_LLM_MODEL`) | `effort: low`, whole conversation (up to 40 messages) with the system prompt and history cached |
 
 ## Technology choices
 

@@ -10,6 +10,7 @@ Every state change is a single conditional UPDATE inside a BEGIN IMMEDIATE trans
 acting at once cannot both succeed.
 """
 import json
+import re
 import os
 import sqlite3
 import uuid
@@ -22,8 +23,9 @@ from .constants import (
     JOURNEY_STAGES, STAGE_OWNERS, DEMO_STAFF, ESCALATION_CHAIN, ESCALATED_SLA_MINUTES,
     HANDOFF_PROFILES, FALLBACK_PROFILE, OPEN_STATUSES, FOLLOWUP_DAYS,
 )
-from .replies import say
+from .replies import say, team_name
 from . import memory as mem
+from . import scheduling
 from .seed import DEMO_PATIENTS, PATIENT_FACTS, SEED_CONTENT, SEED_FOLLOWUPS, PREP_ITEMS, SEED_PREP
 
 PROFILE_KEYS = ("insurance_type", "out_of_state", "documents", "documents_pending", "language_pref", "insurance_provider", "employer_name",
@@ -60,6 +62,7 @@ class Store:
         self.last_error = ""
         self.init_db()
         self.seed_patients()
+        self.ensure_schedule()
 
     # ------------------------------------------------------------------ connection
     @contextmanager
@@ -131,6 +134,15 @@ class Store:
                 patient_id TEXT NOT NULL REFERENCES patients(id), item TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'PENDING',
                 updated_by TEXT, updated_at TEXT, PRIMARY KEY (patient_id, item)
             );
+            CREATE TABLE IF NOT EXISTS doctors (
+                id TEXT PRIMARY KEY, name TEXT NOT NULL, specialty TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS slots (
+                id INTEGER PRIMARY KEY AUTOINCREMENT, doctor_id TEXT NOT NULL REFERENCES doctors(id), start_at TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT 'free', patient_id TEXT REFERENCES patients(id), appointment_type TEXT,
+                booked_at TEXT, UNIQUE(doctor_id, start_at)
+            );
+            CREATE INDEX IF NOT EXISTS idx_slots_lookup ON slots(status, start_at);
             CREATE INDEX IF NOT EXISTS idx_messages_conversation ON messages(conversation_id, id);
             CREATE INDEX IF NOT EXISTS idx_handoffs_status ON handoffs(status, priority, created_at);
             CREATE INDEX IF NOT EXISTS idx_audit_patient ON audit_events(patient_id, id);
@@ -243,6 +255,17 @@ class Store:
                 facts[r["key"]] = r["value"]
         d["reported"] = facts.pop("reported", {}) or {}
         d["facts"] = facts
+        # Upcoming mock-timetable bookings are reflected in what every reader of the patient record sees (waiting replies, staff handoff
+        # summaries, the identity strip) without rewriting the stored stage fields, so an admitted patient's status is never clobbered.
+        booked = con.execute("""SELECT s.start_at, dr.name, dr.specialty FROM slots s JOIN doctors dr ON dr.id=s.doctor_id
+                                WHERE s.patient_id=? AND s.status='booked' AND s.start_at>=? ORDER BY s.start_at""",
+                             (d["id"], scheduling.to_local(None).isoformat(timespec="minutes"))).fetchall()
+        d["booked_appointments"] = [f"{r['name'].replace(' (demo)', '')} ({r['specialty']}), {scheduling.fmt_when({'start_at': r['start_at']})}" for r in booked]
+        if booked:
+            base = d.get("appointment_status") or ""
+            if re.search(r"no appointment", base, re.I):
+                base = ""
+            d["appointment_status"] = (base + "; " if base else "") + "Booked: " + "; ".join(d["booked_appointments"])
         return d
 
     def update_patient(self, patient_id: str, **fields):
@@ -285,6 +308,54 @@ class Store:
             row = con.execute("SELECT id FROM conversations WHERE patient_id=? ORDER BY created_at DESC, rowid DESC LIMIT 1",
                               (patient_id,)).fetchone()
         return self.get_conversation(row["id"]) if row else None
+
+    # Conversation-level context that should survive into a new conversation so the assistant keeps the thread of what the
+    # patient was doing. Transient flags (awaiting_confirmation, repeat_offer, answer_fp, unknown_streak ...) are deliberately NOT carried.
+    CARRY_CONTEXT_KEYS = ("topic", "specialty", "appointment_type", "date_phrase", "role_hint")
+
+    def new_conversation_with_context(self, patient_id: str, role: str = "patient", speaker_name: Optional[str] = None) -> str:
+        """Start a new (empty) conversation that remembers the topic/slots of the patient's previous one. Messages are not copied."""
+        prev = self.previous_conversation(patient_id, exclude_id="")
+        cid = self.create_conversation(patient_id, role, speaker_name)
+        if prev:
+            carry = {k: v for k, v in (prev.get("context") or {}).items() if k in self.CARRY_CONTEXT_KEYS and v}
+            if carry:
+                self.update_context(cid, **carry)
+                self.audit(patient_id, cid, None, "system", "conversation.context_carried", {"from": prev["id"], "keys": sorted(carry)})
+        return cid
+
+    def conversation_to_open(self, patient_id: str, role: str = "patient", speaker_name: Optional[str] = None) -> str:
+        """Conversation to show when a patient (re)opens the chat: a FRESH, empty one, so earlier messages are not displayed.
+
+        Earlier conversations stay stored (staff handoff transcripts, audit, the "continue previous conversation" option and the
+        "pick up where you left off" suggestions) but are only shown if the patient chooses to continue. The new conversation inherits the
+        previous one's topic and slots, and persistent patient memory applies as always.
+        """
+        latest = self.get_latest_conversation(patient_id)
+        if latest and not self.list_messages(latest["id"]):    # reuse an empty one, so reloads do not pile up empty rows
+            return latest["id"]
+        return self.new_conversation_with_context(patient_id, role, speaker_name)
+
+    def previous_conversation(self, patient_id: str, exclude_id: str):
+        """Most recent OTHER conversation of this patient that has at least one message (read-only)."""
+        with self.connect(False) as con:
+            row = con.execute("SELECT c.id FROM conversations c WHERE c.patient_id=? AND c.id<>? "
+                              "AND EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id=c.id) "
+                              "ORDER BY c.updated_at DESC, c.rowid DESC LIMIT 1", (patient_id, exclude_id)).fetchone()
+        return self.get_conversation(row["id"]) if row else None
+
+    def recent_intents(self, conversation_id: str, limit: int = 8) -> list:
+        """Intents the assistant answered in this conversation, newest first (read-only; from the audit log)."""
+        with self.connect(False) as con:
+            rows = con.execute("SELECT details FROM audit_events WHERE conversation_id=? AND event_type='assistant.responded' "
+                               "ORDER BY id DESC LIMIT ?", (conversation_id, limit)).fetchall()
+        out = []
+        for r in rows:
+            try:
+                out.append(json.loads(r["details"]).get("intent"))
+            except (ValueError, AttributeError):
+                pass
+        return [i for i in out if i]
 
     def get_context(self, conversation_id: str) -> dict:
         """Conversation context, with persistent patient memory as defaults (conversation values win)."""
@@ -570,7 +641,7 @@ class Store:
                         {"previous_status": row["status"], "resolve_due_at": due}, now)
             lang = self._ctx_lang(con, row["conversation_id"])
             self._append(con, row["conversation_id"], "system",
-                         say(lang, "joined", name=reviewer, team=row["assigned_to"], ref=handoff_id))
+                         say(lang, "joined", name=reviewer, team=team_name(lang, row["assigned_to"]), ref=handoff_id))
             self._snapshot(con, handoff_id, row["conversation_id"])
             return True
 
@@ -681,7 +752,7 @@ class Store:
                         (due, now_s, handoff_id))
             self._clear_awaiting(con, row["conversation_id"], handoff_id)
             lang = self._ctx_lang(con, row["conversation_id"])
-            self._append(con, row["conversation_id"], "system", say(lang, "reopened", ref=handoff_id, team=row["assigned_to"]))
+            self._append(con, row["conversation_id"], "system", say(lang, "reopened", ref=handoff_id, team=team_name(lang, row["assigned_to"])))
             self._audit(con, row["patient_id"], row["conversation_id"], handoff_id, by, "handoff.reopened", {"reason": reason}, now)
             self._snapshot(con, handoff_id, row["conversation_id"])
             return True
@@ -710,7 +781,7 @@ class Store:
                 updated_at=? WHERE id=?""", (new_assignee, DEMO_STAFF.get(new_assignee), due, now_s, handoff_id))
             self._restore_ai_if_free(con, row["conversation_id"], now_s)
             lang = self._ctx_lang(con, row["conversation_id"])
-            self._append(con, row["conversation_id"], "system", say(lang, "reassigned", ref=handoff_id, team=new_assignee))
+            self._append(con, row["conversation_id"], "system", say(lang, "reassigned", ref=handoff_id, team=team_name(lang, new_assignee)))
             self._audit(con, row["patient_id"], row["conversation_id"], handoff_id, by, "handoff.reassigned",
                         {"from": row["assigned_to"], "from_owner": row["accepted_by"], "to": new_assignee, "note": note}, now)
             self._snapshot(con, handoff_id, row["conversation_id"])
@@ -736,7 +807,7 @@ class Store:
                         priority=CASE WHEN priority='NORMAL' THEN 'HIGH' ELSE priority END, updated_at=? WHERE id=?""",
                                 (target, DEMO_STAFF.get(target), level + 1, due, now_s, row["id"]))
                     lang = self._ctx_lang(con, row["conversation_id"])
-                    self._append(con, row["conversation_id"], "system", say(lang, "escalated", ref=row["id"], team=target))
+                    self._append(con, row["conversation_id"], "system", say(lang, "escalated", ref=row["id"], team=team_name(lang, target)))
                     self._audit(con, row["patient_id"], row["conversation_id"], row["id"], "system", "handoff.escalated",
                                 {"from": row["assigned_to"], "to": target, "level": level + 1}, now)
                     self._snapshot(con, row["id"], row["conversation_id"])
@@ -754,6 +825,11 @@ class Store:
     def audit(self, patient_id, conversation_id, handoff_id, actor, event_type, details):
         with self.connect() as con:
             self._audit(con, patient_id, conversation_id, handoff_id, actor, event_type, details)
+
+    def conversation_audit(self, conversation_id: str) -> list:
+        """Audit events of one conversation, oldest first (read-only; feeds the Service Journey panel)."""
+        with self.connect(False) as con:
+            return [dict(r) for r in con.execute("SELECT * FROM audit_events WHERE conversation_id=? ORDER BY id ASC", (conversation_id,)).fetchall()]
 
     def list_audit(self, limit=100, handoff_id: Optional[str] = None, patient_id: Optional[str] = None):
         q, args, where = "SELECT * FROM audit_events", [], []
@@ -875,9 +951,85 @@ class Store:
         return True
 
     # ------------------------------------------------------------------ reset
+    # ------------------------------------------------------------------ scheduling (mock timetable, see scheduling.py)
+    def ensure_schedule(self, now: Optional[datetime] = None) -> int:
+        """Create the doctors and fill the rolling 7-day timetable around `now` (idempotent). Returns the number of new slots."""
+        added = 0
+        with self.connect() as con:
+            for did, name, spec in scheduling.DOCTORS:
+                con.execute("INSERT OR IGNORE INTO doctors(id,name,specialty) VALUES(?,?,?)", (did, name, spec))
+            for day in scheduling.window(now):
+                for did, _name, _spec in scheduling.DOCTORS:
+                    for sl in scheduling.day_slots(did, day):
+                        cur = con.execute("INSERT OR IGNORE INTO slots(doctor_id,start_at,status) VALUES(?,?,?)",
+                                          (did, sl["start_at"], "booked" if sl["pre_booked"] else "free"))
+                        added += cur.rowcount
+        return added
+
+    def find_free_slots(self, specialty: str, now: Optional[datetime] = None) -> list:
+        """Free slots for a specialty inside the 7-day window (rows include doctor name)."""
+        self.ensure_schedule(now)
+        days = scheduling.window(now)
+        lo, hi = f"{days[0].isoformat()}T00:00", f"{(days[-1] + timedelta(days=1)).isoformat()}T00:00"
+        with self.connect(False) as con:
+            rows = con.execute("""SELECT s.id, s.doctor_id, s.start_at, d.name AS doctor, d.specialty FROM slots s JOIN doctors d ON d.id=s.doctor_id
+                                  WHERE s.status='free' AND d.specialty=? AND s.start_at>=? AND s.start_at<? ORDER BY s.start_at""",
+                               (specialty, lo, hi)).fetchall()
+        return [dict(r) for r in rows]
+
+    def get_slot(self, slot_id: int):
+        with self.connect(False) as con:
+            r = con.execute("""SELECT s.*, d.name AS doctor, d.specialty FROM slots s JOIN doctors d ON d.id=s.doctor_id WHERE s.id=?""", (slot_id,)).fetchone()
+        return dict(r) if r else None
+
+    def book_slot(self, slot_id: int, patient_id: str, appointment_type: str = "opd", now: Optional[datetime] = None) -> bool:
+        """Atomically take a free slot for a patient. False if it was taken meanwhile (another patient won the race)."""
+        with self.connect() as con:
+            cur = con.execute("UPDATE slots SET status='booked', patient_id=?, appointment_type=?, booked_at=? WHERE id=? AND status='free'",
+                              (patient_id, appointment_type, _iso(now), slot_id))
+            if cur.rowcount != 1:
+                return False
+            row = con.execute("""SELECT s.start_at, d.name, d.specialty FROM slots s JOIN doctors d ON d.id=s.doctor_id WHERE s.id=?""", (slot_id,)).fetchone()
+            self._audit(con, patient_id, None, None, "AI assistant", "appointment.booked",
+                        {"slot_id": slot_id, "doctor": row["name"], "specialty": row["specialty"], "start_at": row["start_at"], "type": appointment_type}, now)
+            return True
+
+    def cancel_booking(self, slot_id: int, patient_id: str, now: Optional[datetime] = None) -> bool:
+        """Free a slot, but only if THIS patient holds it."""
+        with self.connect() as con:
+            cur = con.execute("UPDATE slots SET status='free', patient_id=NULL, appointment_type=NULL, booked_at=NULL WHERE id=? AND patient_id=? AND status='booked'",
+                              (slot_id, patient_id))
+            if cur.rowcount != 1:
+                return False
+            self._audit(con, patient_id, None, None, "AI assistant", "appointment.cancelled", {"slot_id": slot_id}, now)
+            return True
+
+    def patient_bookings(self, patient_id: str, now: Optional[datetime] = None, upcoming_only: bool = True) -> list:
+        local = scheduling.to_local(now).isoformat(timespec="minutes")
+        q = """SELECT s.id, s.doctor_id, s.start_at, s.appointment_type, d.name AS doctor, d.specialty FROM slots s
+               JOIN doctors d ON d.id=s.doctor_id WHERE s.patient_id=? AND s.status='booked'"""
+        args = [patient_id]
+        if upcoming_only:
+            q += " AND s.start_at>=?"
+            args.append(local)
+        with self.connect(False) as con:
+            return [dict(r) for r in con.execute(q + " ORDER BY s.start_at", args).fetchall()]
+
+    def list_schedule(self, now: Optional[datetime] = None) -> list:
+        """Whole 7-day timetable for the staff view: one row per slot with doctor and patient name."""
+        self.ensure_schedule(now)
+        days = scheduling.window(now)
+        lo, hi = f"{days[0].isoformat()}T00:00", f"{(days[-1] + timedelta(days=1)).isoformat()}T00:00"
+        with self.connect(False) as con:
+            rows = con.execute("""SELECT s.id, s.start_at, s.status, s.appointment_type, d.name AS doctor, d.specialty, p.name AS patient FROM slots s
+                                  JOIN doctors d ON d.id=s.doctor_id LEFT JOIN patients p ON p.id=s.patient_id
+                                  WHERE s.start_at>=? AND s.start_at<? ORDER BY s.start_at, d.name""", (lo, hi)).fetchall()
+        return [dict(r) for r in rows]
+
     def reset_demo_data(self):
         with self.connect() as con:
             for t in ("audit_events", "messages", "handoffs", "conversations", "clinical_content", "followups",
-                      "prep_items", "patient_facts", "patients"):
+                      "prep_items", "patient_facts", "slots", "patients"):
                 con.execute(f"DELETE FROM {t}")
         self.seed_patients()
+        self.ensure_schedule()
