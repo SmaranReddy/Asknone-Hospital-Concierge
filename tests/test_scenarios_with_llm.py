@@ -154,3 +154,30 @@ class Scenarios(Base):
         self.assertNotIn("258,000", out["reply"])
         sent = json.dumps([r["body"] for r in self.wire.requests])
         self.assertNotIn("258,000", sent)                                      # record figures never reach the model for them
+
+    # ---- browser refresh / reconnection: a reload is a new session that asks storage which conversation to show
+    def reload(self):
+        return self.store.conversation_to_open(self.pid)
+
+    def test_refresh_keeps_the_patient_with_the_staff_member_who_owns_the_issue(self):
+        hid = self.send("I want to talk to a person")["handoff_id"]
+        self.assertEqual(self.reload(), self.conv)                                  # PENDING: same thread
+        self.store.accept_handoff(hid, "Asha (demo)")
+        self.store.human_reply(hid, "Asha (demo)", "Checking with billing now.")
+        self.assertEqual(self.reload(), self.conv)                                  # HUMAN_ACTIVE: same thread, staff reply visible
+        self.assertIn("Checking with billing now.", [m["body"] for m in self.store.list_messages(self.reload())])
+        before = len(self.wire.requests)
+        out = handle_message(self.store, self.store.get_patient(self.pid), self.reload(), "What is my insurance status?")
+        self.assertIsNone(out["reply"])                                             # AI stays silent after the refresh
+        self.assertFalse([r for r in self.wire.requests[before:] if r["body"]["model"] == llm_client.DEFAULT_MODEL])
+        self.store.resolve_handoff(hid, "Asha (demo)", "done")
+        self.assertEqual(self.reload(), self.conv)                                  # awaiting the family's confirmation
+        out = handle_message(self.store, self.store.get_patient(self.pid), self.reload(), "yes")
+        self.assertEqual(out["status"], "RESOLUTION_CONFIRMED")                     # the loop closes after a refresh
+
+    def test_refresh_of_an_idle_thread_still_opens_a_fresh_chat(self):
+        self.send("What is my insurance status?")                                   # no open request
+        fresh = self.reload()
+        self.assertNotEqual(fresh, self.conv)
+        self.assertEqual(self.store.list_messages(fresh), [])
+

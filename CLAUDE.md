@@ -39,7 +39,7 @@ The PDF says "corrections train the agent". Implement that as reviewed changes t
 
 ## 3. Current state, in brief (detail lives in `IMPLEMENTATION_STATUS.md`)
 
-There is **one Streamlit prototype process** (`app.py`, `ui/`) that calls the Python package `asknone_hospital/` directly. Streamlit is the only frontend (ADR-004). It uses SQLite with deterministic keyword/regex NLU and English and Hindi templates; optional Claude wording/understanding through `llm_client.py`. 460 `unittest` tests exist.
+There is **one Streamlit prototype process** (`app.py`, `ui/`) that calls the Python package `asknone_hospital/` directly. Streamlit is the only frontend (ADR-004). It uses SQLite with deterministic keyword/regex NLU and English and Hindi templates; optional Claude wording/understanding through `llm_client.py`. 462 `unittest` tests exist.
 
 **It does not have:**
 - an HTTP API;
@@ -107,7 +107,7 @@ The production backend in `BACKEND_ARCHITECTURE_AND_IMPLEMENTATION_PLAN.md` is a
 ```powershell
 .\run_demo.bat                                            # create .venv, install requirements, start the app
 .venv\Scripts\python -m streamlit run app.py              # http://localhost:8501  (health: /_stcore/health)
-.venv\Scripts\python -m unittest discover -s tests -v     # full suite: 460 tests, ~120 s, no network
+.venv\Scripts\python -m unittest discover -s tests -v     # full suite: 462 tests, ~120 s, no network
 .venv\Scripts\python scripts\llm_smoke.py                 # LIVE Claude check, synthetic text, needs credentials
 .venv\Scripts\python -m compileall -q asknone_hospital app.py tests
 $env:ASKNONE_DB_PATH = "$PWD\scratch.db"                  # ALWAYS set before a manual run

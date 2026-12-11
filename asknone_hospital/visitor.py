@@ -127,7 +127,7 @@ def _ask_claude(text: str, history: List[dict]) -> str:
     msgs = [m for i, m in enumerate(msgs) if i == 0 or m["role"] != msgs[i - 1]["role"]]  # roles must alternate
     if not msgs or msgs[-1]["role"] != "user" or msgs[-1]["content"] != text[:1000]:
         msgs.append({"role": "user", "content": text[:1000]})
-    resp = llm_client.call("visitor.answer", 15.0, model=llm_client.main_model(), max_tokens=300,
+    resp = llm_client.call("visitor.answer", 15.0, model=llm_client.main_model(), max_tokens=2048,   # Sonnet 5.5 always thinks; leave room so replies are not cut off (rejected if they are)
                                   output_config={"effort": "low"},          # chat: less thinking, fewer billed output tokens
                                   # breakpoint on the system block only: history slides, the ~2K-token prompt is identical every call
                                   system=[{"type": "text", "text": system_prompt(), "cache_control": {"type": "ephemeral"}}], messages=cache_history(msgs))

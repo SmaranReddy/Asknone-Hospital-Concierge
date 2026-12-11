@@ -4,10 +4,12 @@
 
 | Check | Command | Result |
 |---|---|---|
-| Whole suite | `.venv\Scripts\python -m unittest discover -s tests` | **Ran 460 tests, OK** (Windows 11, Python 3.13.7, Streamlit 1.50.0, anthropic 0.125.0) |
+| Whole suite | `.venv\Scripts\python -m unittest discover -s tests` | **Ran 462 tests, OK** (Windows 11, Python 3.13.7, Streamlit 1.50.0, anthropic 0.125.0) |
 | Compile | `python -m compileall -q asknone_hospital app.py tests scripts` | OK |
 | App start + health | `streamlit run app.py --server.port 8765 --server.headless true` (scratch DB), `GET /_stcore/health` | `ok` |
 | Real browser | `tests/browser/browser_smoke.py http://localhost:8765 <dir>` (Playwright from a separate Python) | **PASSED**: picker → landing → full screen, EN/HI chat, danger sign, staff accept/reply/resolve, patient confirms, audit view. Run with `ASKNONE_USE_LLM=1` and no credentials: every model call failed closed and patients got templates |
+| Live updates + reload | `tests/browser/live_update_smoke.py http://localhost:8766 <dir>` (server configured only through `.env`, demo mode on) | **PASSED**: staff reply in session B appears in patient session A without action; after reload A is back in the staff-owned thread |
+| Scenario tests in demo mode | `ASKNONE_DEMO=1 python -m unittest tests.test_scenarios_with_llm tests.test_llm_wire` | 23 tests OK |
 | Restart persistence | stop server, restart on the same DB | earlier messages and handoffs still present |
 | Live Claude | `scripts/llm_smoke.py` | **Not run**: no credentials on the dev machine |
 | Docker | `docker build .` | **Not run**: Docker daemon not running |

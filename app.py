@@ -440,5 +440,31 @@ if nav == NAV[3]:
     st.markdown("### Patient records")
     st.dataframe([{"ID":p["id"],"Patient":p["name"],"Specialty":p["specialty"],"Stage":f"{p['stage']}/8 · {p['stage_name']}","Accountable role":p["stage_owner"]} for p in patients], width="stretch", hide_index=True)
 
+# ---------- Live updates (polling) ----------
+# A staff reply, an ownership change or a new request written by ANOTHER browser session appears here without the user acting.
+# A fragment checks a cheap fingerprint every few seconds and reruns the page only when it changed. Polling SQLite is fine for a
+# single-process demo; the production design uses SSE (API_REFERENCE.md).
+def _live_fingerprint():
+    with store.connect(False) as con:
+        hs = con.execute("SELECT COUNT(*), COALESCE(MAX(updated_at), '') FROM handoffs").fetchone()
+        if nav == NAV[0] and conv_id:
+            ms = con.execute("SELECT COUNT(*), COALESCE(MAX(id), 0) FROM messages WHERE conversation_id=?", (conv_id,)).fetchone()
+            own = con.execute("SELECT owner_mode FROM conversations WHERE id=?", (conv_id,)).fetchone()
+            return ("patient", conv_id, tuple(ms), own[0] if own else None, tuple(hs))
+        return ("staff", tuple(hs))
+
+
+LIVE_SECONDS = 3
+st.session_state["_live_fp"] = _live_fingerprint()      # what this run rendered
+
+
+@st.fragment(run_every=LIVE_SECONDS)
+def _live_watch():
+    if _live_fingerprint() != st.session_state.get("_live_fp"):
+        st.rerun()                                        # whole page: new messages, status line and queue are redrawn
+
+
+_live_watch()
+
 st.markdown("---")
 st.caption("AskNone Hospital Concierge · Prototype based on the supplied Patient Conversation Pain Points and Patient Journey materials · All patient and hospital records are synthetic.")

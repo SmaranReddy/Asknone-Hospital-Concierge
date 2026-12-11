@@ -9,7 +9,7 @@ The single source of truth for what exists. **Update it in the same change that 
 - **Planned**: designed, not built.
 - **Missing**: neither designed in detail nor built.
 
-Last verified: **11 Dec 2026** on branch `integration/asknone-prototype` (merge of `feat/phase-1-api-contract` and `aahil/ui-ai-booking`), by reading the code and running the suite: `python -m unittest discover -s tests` → **Ran 460 tests, OK**. Also run on 11 Dec: app start + `/_stcore/health` = `ok`, real-Chrome `tests/browser/browser_smoke.py` **PASSED** against a scratch DB, restart persistence checked. **Not** run: a live Anthropic API call (no credentials on the dev machine), a Docker build (daemon not running), `openapi/check_contract.py` (PyYAML not installed; contract unchanged).
+Last verified: **11 Dec 2026** on branch `integration/asknone-prototype` (merge of `feat/phase-1-api-contract` and `aahil/ui-ai-booking`), by reading the code and running the suite: `python -m unittest discover -s tests` → **Ran 462 tests, OK**. Also run on 11 Dec: app start + `/_stcore/health` = `ok`; real-Chrome `tests/browser/browser_smoke.py` **PASSED** and `tests/browser/live_update_smoke.py` **PASSED** (two browser sessions, reload) against scratch DBs; restart persistence checked; one launch configured only through `.env`. **Not** run: a live Anthropic API call (no credentials on the dev machine), a Docker build (daemon not running), `openapi/check_contract.py` (PyYAML not installed; contract unchanged).
 
 ## Prototype (Streamlit, single process)
 
@@ -38,7 +38,9 @@ Last verified: **11 Dec 2026** on branch `integration/asknone-prototype` (merge 
 | Staff identity | Simulated | Free-text name. Owner checks are string comparisons. |
 | Claude integration | Partial, off by default | `ASKNONE_USE_LLM=1`. Six call sites, all through `llm_client.call` (fail closed, counted, content-free logging): reply wording (`llm_writer`, Sonnet 5.5), visitor answers (`visitor`, Sonnet 5.5), intent fallback / slot pick / demo topic pick / follow-up rewrite (`llm_router`, Haiku 5.5), fact extraction (`memory`, Haiku 5.5). `anthropic==0.125.0` pinned. Request shapes verified against the real SDK over a mock transport (`tests/test_llm_wire.py`); IDs checked against current Anthropic docs. **Never run against the live API**: run `scripts/llm_smoke.py` with credentials. Status visible in *Audit & boundaries*. |
 | SQLite persistence + in-place migration | Implemented | `Store.init_db`, `_ensure_columns`, `_normalise_legacy`, `_migrate_reported` |
-| Tests | Implemented | 460 `unittest` tests (incl. wire-level LLM tests and scenarios A-G with the model on), plus a manual Playwright smoke script |
+| Live updates across sessions | Implemented (polling) | `app.py` fragment polls a SQLite fingerprint every 3 s and reruns only on change (new message, ownership change, request update). Full-screen view only; the landing-page widget does not poll. Production design is SSE. |
+| Reload / reconnection | Implemented | `Store.conversation_to_open` reopens a thread with a pending, staff-owned, returned or awaiting-confirmation request; idle threads open fresh (ADR-004). |
+| Tests | Implemented | 462 `unittest` tests (incl. wire-level LLM tests and scenarios A-G with the model on), plus a manual Playwright smoke script |
 | Deployment | Partial | `Dockerfile` (not yet built), `.env.example`, `asknone_hospital/config.py` (`.env` / Streamlit secrets → env). Streamlit binds all interfaces by default: a local run is reachable on the LAN. |
 
 ## Production backend (see `BACKEND_ARCHITECTURE_AND_IMPLEMENTATION_PLAN.md`)
@@ -79,7 +81,7 @@ Fixed on 7 Dec 2026:
 - Test counts updated to 263.
 - `TEST_REPORT.md` now opens with the current baseline and keeps the 3 Dec report as history.
 
-Fixed on 11 Dec 2026 (integration): test count 263 → 460 in `CLAUDE.md`, `TEST_REPORT.md`; Claude rows above; `MODEL_SELECTION.md` no longer says `anthropic` is uninstalled. The `llm_router` docstrings say "only the message text is sent", which is true for the routers; the **writer** sends the record-derived draft and the transcript (see `SECURITY_AND_PRIVACY.md` §3).
+Fixed on 11 Dec 2026 (integration): test count 263 → 462 in `CLAUDE.md`, `TEST_REPORT.md`; Claude rows above; `MODEL_SELECTION.md` no longer says `anthropic` is uninstalled. The `llm_router` docstrings say "only the message text is sent", which is true for the routers; the **writer** sends the record-derived draft and the transcript (see `SECURITY_AND_PRIVACY.md` §3).
 
 Record new drift here as it is found.
 

@@ -195,8 +195,8 @@ class UiAppTest(unittest.TestCase):
         self.assertEqual(self.at.sidebar.radio(key="speaker_role").value, "Patient")        # speaker identity reset
         self.chat("What is my insurance status?")
         self.assertNotIn("SECRET-ALPHA", self.bodies())
-        self.pick(0)               # back: reopening shows a fresh chat by design (storage.conversation_to_open) ...
-        self.assertNotIn("SECRET-ALPHA", self.bodies())
+        self.pick(0)               # back: the thread holds an open request, so it is reopened, never replaced (conversation_to_open) ...
+        self.assertIn("SECRET-ALPHA", self.bodies())
         from asknone_hospital.storage import Store
         store = Store()            # ... and Aditi's earlier thread is intact in storage, only under her own record
         with store.connect(False) as con:

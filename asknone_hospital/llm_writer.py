@@ -31,6 +31,9 @@ only facts and limits you may use. Rewrite it as a short, natural reply that ans
 - If the DRAFT does not answer their question, say what is recorded and who can tell them more.
 - Reply in {lang}. Output only the reply text."""
 
+# Sonnet 5.5 always thinks (adaptive); thinking counts against max_tokens, and a cut-off reply is rejected, so leave room.
+MAX_TOKENS = 2048
+
 _NUM = re.compile(r"\d+")
 
 
@@ -58,7 +61,7 @@ def rewrite(draft: str, text: str, messages: List[dict], lang: str, after: str =
         hist.append({"role": "user", "content": f"Patient's latest message:\n{text[:1000]}\n\nDRAFT (the only facts you may use):\n{draft}"
                      + (f"\n\nAFTER YOUR REPLY (sent separately, do not repeat):\n{after}" if after else "")})
         resp = llm_client.call(
-            "llm_writer.rewrite", 15.0, model=llm_client.main_model(), max_tokens=600, output_config={"effort": "low"},
+            "llm_writer.rewrite", 15.0, model=llm_client.main_model(), max_tokens=MAX_TOKENS, output_config={"effort": "low"},
             system=[{"type": "text", "text": tone_prompt() + "\n\n" + SCOPE.format(lang=lang), "cache_control": {"type": "ephemeral"}}],
             messages=cache_history(hist))
         if resp is None or resp.stop_reason != "end_turn":

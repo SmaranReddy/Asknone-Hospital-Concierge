@@ -125,7 +125,7 @@ Every doctor in `scheduling.DOCTORS` gets a bookable 30-minute timetable for the
 ## Run the tests
 
 ```bash
-python -m unittest discover -s tests -v        # 460 tests, ~120 s, no network
+python -m unittest discover -s tests -v        # 462 tests, ~120 s, no network
 python -m compileall -q asknone_hospital app.py tests
 ```
 
@@ -154,7 +154,7 @@ asknone_hospital/
   workflow.py               Scheduler tick, SLA/follow-up/bill-overrun checks, simulated system events
   constants.py              Stages, owners, safety vocabulary, handoff profiles/SLAs, synthetic staff roster
   seed.py                   Synthetic patients, facts, approved/draft content, follow-ups, checklist
-tests/                      460 unittest tests (+ tests/browser/browser_smoke.py)
+tests/                      462 unittest tests (+ tests/browser/browser_smoke.py)
 references/                 The two source PDFs
 data/                       SQLite database (generated)
 ```

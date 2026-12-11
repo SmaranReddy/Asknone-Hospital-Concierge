@@ -34,7 +34,7 @@ All calls go through `asknone_hospital/llm_client.py`: retries off, fail closed 
 | Application logic | Python | Straightforward deterministic routing, safety boundaries and workflow code |
 | Local persistence | SQLite | Conversations, handoffs and audit events persist across refreshes/restarts without a database server |
 | UI/data rendering | Streamlit components and standard Python | Keep prototype dependency count low |
-| Tests | `unittest` + Streamlit `AppTest` | 460 tests (last run 11 Dec 2026), including the real SDK over a mock HTTP transport (`test_llm_wire.py`): routing, safety, handoff state machine and concurrency, persistence/migration, English/Hindi, headless UI. A real-Chrome smoke script (`tests/browser/browser_smoke.py`) uses Playwright, which is **not** a project dependency |
+| Tests | `unittest` + Streamlit `AppTest` | 462 tests (last run 11 Dec 2026), including the real SDK over a mock HTTP transport (`test_llm_wire.py`): routing, safety, handoff state machine and concurrency, persistence/migration, English/Hindi, headless UI. A real-Chrome smoke script (`tests/browser/browser_smoke.py`) uses Playwright, which is **not** a project dependency |
 
 ## Future LLM use (not implemented)
 
