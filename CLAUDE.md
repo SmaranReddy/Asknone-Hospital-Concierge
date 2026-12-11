@@ -132,7 +132,8 @@ $env:ASKNONE_DB_PATH = "$PWD\scratch.db"                  # ALWAYS set before a 
 | `ARCHITECTURE.md` | Prototype architecture: pipeline, handoff state machine, memory model |
 | `ARCHITECTURE_DECISIONS.md` | ADRs: accepted decisions and open proposals |
 | `DATABASE_DESIGN.md` | Current SQLite schema and the planned production schema direction |
-| `API_REFERENCE.md` | Current in-process interface and the frontend API contract (planned) |
+| `API_REFERENCE.md` | Current in-process interface, and the **draft v1** HTTP contract: behaviour, ownership state machine, SSE, auth matrix (not implemented) |
+| `openapi/asknone-api-v1.yaml` | Draft v1 wire shapes (OpenAPI 3.1). Check with `openapi/check_contract.py` |
 | `SECURITY_AND_PRIVACY.md` | Current controls, gaps, production requirements, LLM data gate |
 | `SAFETY_AND_SCOPE.md` | Clinical and financial safety boundaries and routing behaviour |
 | `BACKEND_ARCHITECTURE_AND_IMPLEMENTATION_PLAN.md` | Full production proposal, hospital discovery checklist (§P), legal research (§K.10, re-verify) |

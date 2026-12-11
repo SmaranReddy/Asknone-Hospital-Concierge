@@ -813,6 +813,8 @@ The SQLite data is synthetic, so this is a **re-seed, not a data migration**.
 
 ## F. API contract for the frontend teammate
 
+> **Superseded for the contract itself (Phase 1, 9 Dec 2026).** The draft v1 contract now lives in `API_REFERENCE.md` (behaviour) and `openapi/asknone-api-v1.yaml` (wire shapes). This section is kept as the original proposal; where they differ, those files win. ADR-003 lists the differences.
+
 ### F.1 Principles and collaboration method
 
 - **Contract first.**
@@ -1450,6 +1452,8 @@ AskNone **never** writes:
 | 5. Loop closed and logged (resolution time recorded; no reply within the set time → escalate; corrections train the agent) | Patient confirmation (or an auto-close policy), `issue_events`, SLA metrics, escalation jobs, and `staff_feedback` reviewed weekly. |
 
 ### I.2 Conversation control state machine
+
+> **Superseded by the draft v1 contract (9 Dec 2026).** The normative ownership state machine, transition table (T1–T20) and forbidden actions (F1–F15) are in `API_REFERENCE.md` §6. Differences from I.2–I.4 below: conversations have no `CLOSED` control state (archiving is a conversation `status`); reopen clears the owner and *offers* the issue to the previous owner (`offered_to`) while the team is accountable; release, takeover and force-release are explicit transitions. Sections I.2–I.4 are kept as the original proposal.
 
 ```mermaid
 stateDiagram-v2

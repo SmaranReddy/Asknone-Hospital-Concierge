@@ -40,7 +40,8 @@ Last verified: **7 Dec 2026**, commit `e5da889`, by reading the code and running
 
 | Capability | Status |
 |---|---|
-| HTTP API for the frontend (`/api/v1`, OpenAPI) | Planned (proposal only) |
+| HTTP API contract (`/api/v1`) | **Drafted, not implemented** (9 Dec 2026): `API_REFERENCE.md` + `openapi/asknone-api-v1.yaml` (71 operations), ADR-003 Proposed. Passes `openapi-spec-validator` and `openapi/check_contract.py`. **Not yet reviewed by the frontend teammate**; no mock server. 15 open decisions (`API_REFERENCE.md` §15). |
+| HTTP API implementation (FastAPI) | Planned |
 | PostgreSQL schema + migrations | Planned |
 | Patient OTP / attendant delegation / staff OIDC SSO + MFA / RBAC | Planned |
 | Multi-hospital tenancy, departments, teams, staff directory | Planned |
