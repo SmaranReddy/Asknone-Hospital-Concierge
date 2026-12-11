@@ -13,3 +13,10 @@ graphify-out/
 
 # simulation output
 simulation/results/
+
+# MIMIC-IV demo: raw source files and the imported database never go into git
+data/external/
+data/mimic*
+data/*.sqlite
+data/*.sqlite-*
+*.zip

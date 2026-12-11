@@ -10,3 +10,7 @@ screenshots
 tests/browser
 *.pdf
 references
+data/external
+data/*.sqlite*
+data/mimic*
+*.zip

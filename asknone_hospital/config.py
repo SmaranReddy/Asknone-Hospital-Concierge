@@ -12,7 +12,7 @@ import os
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-KNOWN = ("ANTHROPIC_API_KEY", "ASKNONE_USE_LLM", "ASKNONE_DEMO", "ASKNONE_DB_PATH", "ASKNONE_LLM_MODEL", "ASKNONE_LLM_FAST_MODEL")
+KNOWN = ("ANTHROPIC_API_KEY", "ASKNONE_USE_LLM", "ASKNONE_DEMO", "ASKNONE_DB_PATH", "ASKNONE_MIMIC_DB_PATH", "ASKNONE_LLM_MODEL", "ASKNONE_LLM_FAST_MODEL")
 
 
 def parse_env_file(path: Path) -> dict:
