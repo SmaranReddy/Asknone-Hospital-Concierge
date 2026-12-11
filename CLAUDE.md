@@ -39,14 +39,14 @@ The PDF says "corrections train the agent". Implement that as reviewed changes t
 
 ## 3. Current state, in brief (detail lives in `IMPLEMENTATION_STATUS.md`)
 
-There is **one Streamlit prototype process** (`app.py`, `ui/`) that calls the Python package `asknone_hospital/` directly. It uses SQLite with deterministic keyword/regex NLU and English and Hindi templates. 263 `unittest` tests exist.
+There is **one Streamlit prototype process** (`app.py`, `ui/`) that calls the Python package `asknone_hospital/` directly. Streamlit is the only frontend (ADR-004). It uses SQLite with deterministic keyword/regex NLU and English and Hindi templates; optional Claude wording/understanding through `llm_client.py`. 460 `unittest` tests exist.
 
 **It does not have:**
 - an HTTP API;
 - real authentication (patients come from a dropdown, family members are matched by typed name, staff identity is a free-text string);
 - a background worker (SLA escalation runs on page render; other jobs run on a "Run scheduler tick" button);
 - any real hospital integration (system events are simulated);
-- an LLM conversation layer (`memory.llm_extract` is optional, off by default, `anthropic` is not installed, and it has never been run live).
+- a live-verified LLM layer (Claude is optional, off by default, `anthropic` is pinned, request shapes are tested against the real SDK over a mock transport, but it has never been run against the live API: use `scripts/llm_smoke.py`).
 
 The production backend in `BACKEND_ARCHITECTURE_AND_IMPLEMENTATION_PLAN.md` is a **proposal**: FastAPI, PostgreSQL, a Postgres job queue, SSE, adapters and Claude Sonnet. **None of it is built.**
 
@@ -107,7 +107,8 @@ The production backend in `BACKEND_ARCHITECTURE_AND_IMPLEMENTATION_PLAN.md` is a
 ```powershell
 .\run_demo.bat                                            # create .venv, install requirements, start the app
 .venv\Scripts\python -m streamlit run app.py              # http://localhost:8501  (health: /_stcore/health)
-.venv\Scripts\python -m unittest discover -s tests -v     # full suite: 263 tests, ~100 s, no network
+.venv\Scripts\python -m unittest discover -s tests -v     # full suite: 460 tests, ~120 s, no network
+.venv\Scripts\python scripts\llm_smoke.py                 # LIVE Claude check, synthetic text, needs credentials
 .venv\Scripts\python -m compileall -q asknone_hospital app.py tests
 $env:ASKNONE_DB_PATH = "$PWD\scratch.db"                  # ALWAYS set before a manual run
 ```

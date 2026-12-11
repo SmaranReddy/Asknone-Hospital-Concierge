@@ -39,6 +39,15 @@
 - Vulnerability management and a penetration test.
 - An incident-response runbook.
 
+**What the prototype actually sends to Anthropic when `ASKNONE_USE_LLM=1`** (synthetic data only; verified from the request bodies in `tests/test_llm_wire.py`):
+- `llm_router.*` and `memory.llm_extract` (Haiku): the patient's message text; for the follow-up rewrite also the last 8 patient/assistant messages.
+- `llm_writer.rewrite` (Sonnet): the deterministic draft reply, which can contain **record data** (bill amounts, insurance status, appointment details, staff team names), plus the patient/assistant transcript. Staff messages are not sent.
+- `visitor.answer` (Sonnet): the visitor's own messages and the fixed hospital facts.
+- Never sent: patient IDs, the patient record object, audit data, staff messages, danger-sign messages (rules only, not even for extraction), anything while a human owns the conversation except fact extraction of the patient's own message.
+- Logged: call site, exception class and HTTP status only. The API key is read server-side from the environment, `.env` or Streamlit secrets and never rendered into the page.
+
+This is acceptable only because every record is synthetic. With real patients it would breach the gate below, so it is a **pilot blocker**.
+
 **LLM data gate.** No identifiable patient data may go to Anthropic or any other provider until all of these are recorded:
 - the hospital's approval of the provider as a sub-processor;
 - a DPA and agreed retention terms;

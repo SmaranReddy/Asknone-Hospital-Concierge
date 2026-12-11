@@ -55,6 +55,21 @@ Created automatically at `data/asknone_demo.db`. Use another file with `ASKNONE_
 $env:ASKNONE_DB_PATH = "$PWD\scratch.db"; streamlit run app.py
 ```
 
+### Settings, Claude and deployment
+
+Copy `.env.example` to `.env` (git-ignored) and edit it; real environment variables and Streamlit secrets also work (`asknone_hospital/config.py`). Key settings: `ASKNONE_DB_PATH`, `ASKNONE_DEMO` (invented hospital facts, demo only), `ASKNONE_USE_LLM` (Claude on/off), `ANTHROPIC_API_KEY` (server-side only; or sign in once with `ant auth login`), `ASKNONE_LLM_MODEL` / `ASKNONE_LLM_FAST_MODEL`.
+
+Check Claude for real (synthetic text, a few cents): `.venv\Scripts\python scripts\llm_smoke.py`. Inside the app, *Audit & boundaries → Claude* shows whether calls are succeeding.
+
+Docker (not yet built and tested on the dev machine):
+
+```bash
+docker build -t asknone .
+docker run -p 8501:8501 -v asknone-data:/data --env-file .env asknone
+```
+
+Streamlit listens on all network interfaces by default, so a local run is reachable from your LAN. Add `--server.address 127.0.0.1` when you don't want that.
+
 Older databases are migrated in place on start-up (new columns/tables are added, conversations silenced by the old behaviour are released, old "return to AI" closures are labelled `CLOSED_LEGACY`). Edited demo records are not overwritten on restart; `Store.reset_demo_data()` restores the seed data.
 
 ## AskNone landing page
@@ -110,7 +125,7 @@ Every doctor in `scheduling.DOCTORS` gets a bookable 30-minute timetable for the
 ## Run the tests
 
 ```bash
-python -m unittest discover -s tests -v        # 263 tests, ~100 s, no network
+python -m unittest discover -s tests -v        # 460 tests, ~120 s, no network
 python -m compileall -q asknone_hospital app.py tests
 ```
 
@@ -139,7 +154,7 @@ asknone_hospital/
   workflow.py               Scheduler tick, SLA/follow-up/bill-overrun checks, simulated system events
   constants.py              Stages, owners, safety vocabulary, handoff profiles/SLAs, synthetic staff roster
   seed.py                   Synthetic patients, facts, approved/draft content, follow-ups, checklist
-tests/                      263 unittest tests (+ tests/browser/browser_smoke.py)
+tests/                      460 unittest tests (+ tests/browser/browser_smoke.py)
 references/                 The two source PDFs
 data/                       SQLite database (generated)
 ```

@@ -1,6 +1,22 @@
 # Test Report
 
-## Current baseline (7 Dec 2026)
+## Current baseline (11 Dec 2026, branch `integration/asknone-prototype`)
+
+| Check | Command | Result |
+|---|---|---|
+| Whole suite | `.venv\Scripts\python -m unittest discover -s tests` | **Ran 460 tests, OK** (Windows 11, Python 3.13.7, Streamlit 1.50.0, anthropic 0.125.0) |
+| Compile | `python -m compileall -q asknone_hospital app.py tests scripts` | OK |
+| App start + health | `streamlit run app.py --server.port 8765 --server.headless true` (scratch DB), `GET /_stcore/health` | `ok` |
+| Real browser | `tests/browser/browser_smoke.py http://localhost:8765 <dir>` (Playwright from a separate Python) | **PASSED**: picker → landing → full screen, EN/HI chat, danger sign, staff accept/reply/resolve, patient confirms, audit view. Run with `ASKNONE_USE_LLM=1` and no credentials: every model call failed closed and patients got templates |
+| Restart persistence | stop server, restart on the same DB | earlier messages and handoffs still present |
+| Live Claude | `scripts/llm_smoke.py` | **Not run**: no credentials on the dev machine |
+| Docker | `docker build .` | **Not run**: Docker daemon not running |
+| Contract check | `openapi/check_contract.py` | **Not run**: PyYAML not installed (contract unchanged) |
+| Lint / type check | — | None configured in the repo |
+
+New in this baseline: `test_llm_wire.py` (11: the real SDK over a mock HTTP transport; request shape per call site; 401/400/500/529, timeout, network error, refusal, truncation, invalid JSON; log hygiene; no reply while a human owns; danger signs never sent), `test_scenarios_with_llm.py` (10: scenarios A-G, restart persistence, unverified family member, all with the model on), `test_config.py` (5). The 19 UI AppTest failures inherited from both branches were a Streamlit 1.50 AppTest bug (`tests/apptest_compat.py`) and tests not updated for the sidebar layout; fixed without weakening assertions.
+
+## Previous baseline (7 Dec 2026)
 
 `.venv\Scripts\python -m unittest discover -s tests` → **Ran 263 tests in 112 s, OK** (Windows 11, Python 3.13.7). The SHA-256 of `data/asknone_demo.db` was the same before and after the run.
 

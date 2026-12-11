@@ -12,6 +12,8 @@ Handoff summaries are generated deterministically from recorded patient fields, 
 
 If `ASKNONE_USE_LLM=1` is set (credentials come from the SDK: `ANTHROPIC_API_KEY` or an `ant auth login` profile; the `anthropic` package is pinned in `requirements.txt`), `memory.llm_extract` asks Claude Haiku (`claude-haiku-5-5`, thinking off, override with `ASKNONE_LLM_FAST_MODEL`; skipped when the rules already found facts or the message is under 12 characters) to propose administrative facts as JSON from the patient's message text only (no name, id or record data; 10 s timeout, no retries). The reply is untrusted: only whitelisted keys with valid values survive, results are labelled `unconfirmed` / `patient_reported_llm`, they can only fill an empty slot, and any error returns nothing. Without the key everything behaves identically. For informational replies (`agent.HUMANIZE`: bills, insurance status, waiting/appointment status, follow-ups, greetings, unrecognised follow-ups) `llm_writer.rewrite` lets Claude Sonnet reword the rule-decided draft so it answers the actual question; it may use only the draft, the patient's message and earlier replies, and its text is rejected (template sent instead) if it stops early, looks like JSON, fails the safety screen, or contains a number not in those sources. Danger signs, clinical/consent/treatment, escalations that open a handoff (billing escalations keep their commitment line verbatim), identity/privacy, doctor-approved text and repeats always keep the fixed template. Each rewrite is audited as `reply.llm_rewrite`.
 
+All calls go through `asknone_hospital/llm_client.py`: retries off, fail closed on errors, `refusal` and `max_tokens`, failures counted and logged without content, status in *Audit & boundaries*.
+
 ## Token-cost settings
 
 | Call | Model | Cost levers |
@@ -32,7 +34,7 @@ If `ASKNONE_USE_LLM=1` is set (credentials come from the SDK: `ANTHROPIC_API_KEY
 | Application logic | Python | Straightforward deterministic routing, safety boundaries and workflow code |
 | Local persistence | SQLite | Conversations, handoffs and audit events persist across refreshes/restarts without a database server |
 | UI/data rendering | Streamlit components and standard Python | Keep prototype dependency count low |
-| Tests | `unittest` + Streamlit `AppTest` | 263 tests (last run 7 Dec 2026): routing, safety, handoff state machine and concurrency, persistence/migration, English/Hindi, headless UI. A real-Chrome smoke script (`tests/browser/browser_smoke.py`) uses Playwright, which is **not** a project dependency |
+| Tests | `unittest` + Streamlit `AppTest` | 460 tests (last run 11 Dec 2026), including the real SDK over a mock HTTP transport (`test_llm_wire.py`): routing, safety, handoff state machine and concurrency, persistence/migration, English/Hindi, headless UI. A real-Chrome smoke script (`tests/browser/browser_smoke.py`) uses Playwright, which is **not** a project dependency |
 
 ## Future LLM use (not implemented)
 
