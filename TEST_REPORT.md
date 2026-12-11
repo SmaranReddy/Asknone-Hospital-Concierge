@@ -1,6 +1,20 @@
 # Test Report
 
-## Current baseline (12 Dec 2026, branch `feat/mimic-dataset-integration`)
+## Current baseline (12 Dec 2026, branch `feat/mimic-data-validation`)
+
+| Check | Command | Result |
+|---|---|---|
+| Whole suite | `.venv\Scripts\python -m unittest discover -s tests` | **Ran 528 tests in 262 s, OK** (494 earlier + 34 new) |
+| Compile | `python -m compileall -q asknone_hospital app.py ui tests scripts` | OK |
+| Real-data validation | `python -I scripts/validate_mimic.py --db data/mimic_iv_demo.sqlite --source data/external/src/mimic-iv-clinical-database-demo-2.2` | **44/44 checks passed**, 53.5 s, counts only (details in the final report of the branch; JSON report kept outside git) |
+| MIMIC access, real browser | `tests/browser/mimic_access_smoke.py http://127.0.0.1:8768 <policy>` (real import, scratch app DB) | **PASSED**, 11 steps |
+| MIMIC staff view, real browser | `tests/browser/mimic_view_smoke.py http://127.0.0.1:8768` | **PASSED**, 6 steps |
+
+New: `test_mimic_validation.py` (34 tests: lookup, admission mapping, history ordering and traceability, lab records verbatim and paginated, records without an admission, authorization matrix, malformed policies, audit content, no-bypass static and dynamic checks, orphans, re-import stability, and 6 AppTests for no-policy/no-identity, unauthorised lookups and planted session values, two isolated sessions, ending the session, and lab pagination). It uses the extended fabricated fixture (`mimic_fixture.write(..., extended=True)`).
+
+Changed: `test_mimic_ui.py`. Lab values are now expected verbatim (ADR-006), the tests choose a test identity, and test-case creation no longer takes a typed staff name.
+
+## Previous baseline (12 Dec 2026, branch `feat/mimic-dataset-integration`)
 
 | Check | Command | Result |
 |---|---|---|

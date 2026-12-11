@@ -31,8 +31,8 @@ hosp_d_labitems (itemid)   1 ── n hosp_labevents (itemid)
 | `hosp_transfers` | `transfer_id` | `subject_id`, `hadm_id`, `eventtype` (`ED`, `admit`, `transfer`, `discharge`), `careunit`, `intime`, `outtime` | Ward and unit movements. Ordered by `intime`, then `transfer_id`. The `discharge` row has no care unit. |
 | `hosp_services` | — | `subject_id`, `hadm_id`, `transfertime`, `prev_service`, `curr_service` | Department / service history (e.g. `MED`, `SURG`, `CMED`) |
 | `icu_icustays` | `stay_id` | `hadm_id`, `first_careunit`, `last_careunit`, `intime`, `outtime`, `los` | ICU stays in the journey |
-| `hosp_labevents` | `labevent_id` | `hadm_id`, `itemid`, `charttime`, `specimen_id` | Lab **references only**: ID, time, test name. Values, units, ranges, flags and comments are stored but never displayed. |
-| `hosp_d_labitems` | `itemid` | `label`, `fluid`, `category` | Test names for lab references |
+| `hosp_labevents` | `labevent_id` | `hadm_id`, `itemid`, `charttime`, `specimen_id` | Lab records shown **verbatim** to authorised staff (ADR-006): `value`, `valueuom`, `ref_range_lower/upper`, `flag`, `priority`, `comments`, with source row and `labevent_id`. Never calculated, compared or interpreted; an empty `flag` means no flag was recorded, not "normal". Rows without `hadm_id` (outpatient) are shown at patient level. |
+| `hosp_d_labitems` | `itemid` | `label`, `fluid`, `category` | Test names for lab records (a missing entry is shown as "no label") |
 | `hosp_microbiologyevents`, `hosp_emar`, `hosp_prescriptions`, `hosp_procedures_icd`, `hosp_diagnoses_icd`, `icu_chartevents` | — | `hadm_id` | **Counts only** per admission |
 | `demo_subject_id` | `subject_id` | — | The 100 IDs in the demo. Checked against `hosp_patients`. |
 

@@ -2,10 +2,11 @@
 because the page shows (de-identified) MIMIC records that must not end up in files or logs.
 
     set ASKNONE_DB_PATH=<scratch db>  &  set ASKNONE_MIMIC_DB_PATH=data\\mimic_iv_demo.sqlite
+    set ASKNONE_MIMIC_ACCESS_FILE=<grants json in which test-staff-a is granted MIMIC-P-001>
     streamlit run app.py --server.port 8767 --server.headless true --server.address 127.0.0.1
     python tests/browser/mimic_view_smoke.py http://localhost:8767
 
-Opens the section, checks the banner, picks the first test patient, checks the journey and tabs, creates a coordination test
+Opens the section, checks the banner, starts a (self-asserted) test-staff-a session, picks MIMIC-P-001, checks the journey and tabs, creates a coordination test
 case (stage chosen by staff), opens it in the chat, sends a fabricated message asking for a person, and checks the request
 appears in the Staff console with the link note. Exit code 0 means every assertion passed. Needs Playwright (not a dependency).
 """
@@ -49,26 +50,28 @@ def main():
         expect(page.get_by_text(BANNER).first).to_be_visible(timeout=30000)
         steps.append("section opens with the banner")
 
+        pick(page, "Test staff identity", "(test-staff-a)")
+        page.get_by_role("button", name="Start test session").click()
+        settle(page)
+        steps.append("test staff session started (self-asserted identity)")
+
         pick(page, "Test patient", "MIMIC-P-001")
         expect(page.get_by_text(BANNER).first).to_be_visible()
         expect(page.get_by_text("historical admission of MIMIC-P-001").first).to_be_visible()
         expect(page.get_by_text("Dates are shifted by MIMIC").first).to_be_visible()
-        for tab in ("Journey (chronological)", "Ward / unit transfers", "Services", "ICU stays", "Lab references",
-                    "Other event counts", "Provenance"):
+        for tab in ("Journey (chronological)", "Ward / unit transfers", "Services", "ICU stays", "Lab records",
+                    "Other event counts", "Records without an admission", "Provenance"):
             page.get_by_role("tab", name=tab).click()
             page.wait_for_timeout(400)
-            if tab == "Lab references":
-                expect(page.get_by_text("Values, units, reference ranges and abnormal flags are deliberately not shown")
-                       .first).to_be_visible()
-        assert page.get_by_test_id("stDataFrame").count() >= 1, "no record tables rendered"
-        steps.append("patient, encounter, journey and all seven tabs render")
+            if tab == "Lab records":
+                expect(page.get_by_text("does not mean the result was normal").first).to_be_visible()
+        assert page.get_by_test_id("stTable").count() >= 1, "no record tables rendered"
+        assert page.get_by_test_id("stDataFrame").count() == 0, "a downloadable dataframe is rendered"
+        steps.append("patient, encounter, journey and all eight tabs render")
 
         stage = page.get_by_label("Journey stage for this test scenario", exact=False)
         stage.first.click()
         page.get_by_role("option").filter(has_text="6 ·").first.click()
-        settle(page)
-        page.get_by_label("Your staff name").first.fill("Browser check (demo)")
-        page.get_by_label("Your staff name").first.press("Enter")
         settle(page)
         page.get_by_role("button", name="Create coordination test case").click()
         settle(page)

@@ -38,6 +38,11 @@ Memory holds administrative facts only (language, contact method, insurance, emp
 
 Only content a doctor has approved is shared (`clinical_content.status='APPROVED'`): plan summaries, family updates, discharge instructions. AI drafts (e.g. patient-reported history) stay invisible to families until a doctor approves, edits or rejects them in the review queue; rejected drafts are never shown. Seeded approvals are synthetic ("Dr. Demo (synthetic)").
 
+**MIMIC-IV Demo lab records (internal staff view only, ADR-006).**
+- The view shows historical, de-identified lab records verbatim: result, unit, reference range, flag and comment.
+- AskNone does not calculate, compare to ranges, summarise or interpret them. A missing flag is labelled "no flag recorded", never "normal".
+- These records never reach patients, families, the concierge or any LLM, and they are never presented as current status.
+
 ## Human ownership
 
 A staff member's **accept** (not the creation or approval of anything) pauses the AI. Staff may return control (the issue stays open and owned) or resolve; the patient is asked to confirm; "no" reopens. Overdue requests escalate up a chain. All of this is audited. See `ARCHITECTURE.md`.

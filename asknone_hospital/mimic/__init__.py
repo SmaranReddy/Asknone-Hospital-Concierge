@@ -3,7 +3,9 @@
 Boundaries (see DATASETS.md):
 * The source CSVs are never modified and never committed. They are imported into a SEPARATE SQLite file
   (default data/mimic_iv_demo.sqlite), never into the AskNone application database.
-* The app reads that file strictly read-only (`reader.MimicReader`).
+* The app reads that file strictly read-only (`reader.MimicReader`), and only through the authorization boundary
+  `access.ScopedMimicReader` (server-side grants file ASKNONE_MIMIC_ACCESS_FILE, deny by default). The staff identity is
+  self-asserted: there is no staff authentication yet (ADR-006).
 * No MIMIC row, value or source identifier is ever passed to an LLM. The modules that talk to Claude
   (agent, llm_*, memory, visitor, replies, nlu) must never import this package; a test enforces it.
 * A MIMIC record is historical and is never shown or treated as current clinical status or doctor-approved content.

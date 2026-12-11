@@ -63,7 +63,7 @@ Record every significant technical decision here: what was decided, why, and wha
 
 ## ADR-005: MIMIC-IV Demo as separate, read-only internal test data
 
-- **Status:** Accepted (2026-12-12).
+- **Status:** Accepted (2026-12-12). **Amended by ADR-006** (2026-12-12): lab values are now shown verbatim to authorised staff, and the section has a service-level authorization boundary.
 - **Requirement:** Make the prototype more realistic with real (de-identified) admission, transfer and service histories, without turning AskNone into an EMR, mixing them with AskNone data, or sending them to an LLM.
 - **Options considered:**
   - (a) Load MIMIC rows into the AskNone `patients` table, so the concierge answers from them. Rejected: it presents historical data as current status, the writer would send it to Claude, and it mixes datasets.
@@ -77,7 +77,45 @@ Record every significant technical decision here: what was decided, why, and wha
   - The integration is off unless `ASKNONE_MIMIC_DB_PATH` is set.
 - **Consequences:**
   - The default app is unchanged.
-  - The MIMIC section has no access control beyond "can open the staff UI". That is acceptable for local internal testing, and it blocks any shared deployment until real auth exists (ADR-002).
+  - The MIMIC section has no access control beyond "can open the staff UI". That is acceptable for local internal testing, and it blocks any shared deployment until real auth exists (ADR-002). *(Superseded by ADR-006.)*
+
+## ADR-006: MIMIC validation — verbatim lab records and a service-level authorization boundary
+
+- **Status:** Accepted (2026-12-12), branch `feat/mimic-data-validation`.
+- **Requirements:**
+  - Staff must be able to retrieve real historical lab records, including the recorded result, unit, reference range and flag.
+  - Every patient and admission read must enforce the requesting staff user's authorised scope, including direct service calls.
+  - The prototype has no trustworthy staff identity, and this must not be disguised.
+- **Lab values (reverses part of ADR-005):**
+  - Hiding values made the data useless for validating retrieval.
+  - Showing source values to internal staff is not interpretation, provided nothing is calculated, compared or summarised.
+  - Decision: `MimicReader.lab_records` returns `value`, `valuenum`, `valueuom`, `ref_range_lower/upper`, `flag`, `priority` and `comments` verbatim, with the source row and `labevent_id`.
+  - The UI labels everything "as recorded". A missing flag is "no flag recorded", never "normal". Values are never compared to ranges.
+  - Diagnoses, medications and charted observations stay counts-only. Nothing from MIMIC reaches an LLM (unchanged and tested).
+- **Authorization options considered:**
+  - (a) Checks in the UI only. Rejected: a direct service call bypasses them.
+  - (b) Grants in the AskNone app DB. Rejected for now: it needs a migration and an admin UI, and buys no security without authentication.
+  - (c) Chosen: a server-side grants file (`ASKNONE_MIMIC_ACCESS_FILE`, strict schema, deny by default) plus `access.ScopedMimicReader`, which is bound to one staff ID.
+    - Grants are looked up from the policy, never accepted from the caller.
+    - Every read checks patient or encounter scope before touching data.
+    - Out of scope gives `AccessDenied` whether or not the record exists. Exact-ID lookup answers "no match" for both.
+    - Encounter-level grants exist. Records with no admission need a whole-patient grant.
+    - Every decision is written to `audit_events` with opaque test IDs only.
+    - The UI must never call `MimicReader` directly. A static test and a dynamic caller guard enforce this.
+- **Identity:**
+  - The UI identity is a selector over the policy's roster, labelled on screen as self-asserted and not authenticated.
+  - Policy `identity` must be `unauthenticated-local-test`. No other mode is accepted until a real identity provider exists.
+  - Switching or ending the identity clears every MIMIC session key.
+- **Other decisions:**
+  - Exact-ID matching only: trim and upper-case, with no partial, fuzzy, numeric or name matching.
+  - Missing timestamps sort last everywhere and are marked.
+  - The journey is ordered by parsed source times.
+  - MIMIC tables use `st.table`, because `st.dataframe` has a CSV download.
+- **Consequences:**
+  - The boundary is real, but the identity feeding it is not.
+  - Genuine access needs hospital staff SSO (OIDC with MFA) that sets the staff ID server-side, plus grants from a real roster or assignment source. Both are missing dependencies.
+  - Until then the section stays on a local machine bound to 127.0.0.1.
+  - Any code in the same Python process can still open the SQLite file. The boundary covers the service API, not the process.
 
 ## ADR-004: Integration of the two branches; Streamlit stays the frontend for the demo
 

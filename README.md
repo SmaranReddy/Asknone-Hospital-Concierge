@@ -126,12 +126,13 @@ Every doctor in `scheduling.DOCTORS` gets a bookable 30-minute timetable for the
 
 This adds an internal staff section showing de-identified historical admissions, transfers and services from the open MIMIC-IV Clinical Database Demo v2.2 (PhysioNet, ODbL v1.0).
 - It is off by default and never sent to Claude.
+- It needs an access policy (`ASKNONE_MIMIC_ACCESS_FILE`; see `mimic_access.example.json`). Without one, access is denied. The staff identity in it is self-asserted, **not authenticated**, so keep it on a local machine.
 - To set it up, follow `MIMIC_IMPORT_GUIDE.md`. For the licence and rules, read `DATASETS.md`. The tables are described in `DATA_DICTIONARY.md`.
 
 ## Run the tests
 
 ```bash
-python -m unittest discover -s tests -v        # 494 tests, ~250 s, no network
+python -m unittest discover -s tests -v        # 528 tests, ~265 s, no network
 python -m compileall -q asknone_hospital app.py tests
 ```
 
@@ -160,7 +161,7 @@ asknone_hospital/
   workflow.py               Scheduler tick, SLA/follow-up/bill-overrun checks, simulated system events
   constants.py              Stages, owners, safety vocabulary, handoff profiles/SLAs, synthetic staff roster
   seed.py                   Synthetic patients, facts, approved/draft content, follow-ups, checklist
-tests/                      494 unittest tests (+ tests/browser/browser_smoke.py)
+tests/                      528 unittest tests (+ tests/browser/*.py smoke scripts)
 references/                 The two source PDFs
 data/                       SQLite database (generated)
 ```

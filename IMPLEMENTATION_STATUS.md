@@ -11,6 +11,12 @@ The single source of truth for what exists. **Update it in the same change that 
 
 Last verified: **11 Dec 2026** on branch `integration/asknone-prototype` (merge of `feat/phase-1-api-contract` and `aahil/ui-ai-booking`), by reading the code and running the suite: `python -m unittest discover -s tests` → **Ran 462 tests, OK**. Also run on 11 Dec: app start + `/_stcore/health` = `ok`; real-Chrome `tests/browser/browser_smoke.py` **PASSED** and `tests/browser/live_update_smoke.py` **PASSED** (two browser sessions, reload) against scratch DBs; restart persistence checked; one launch configured only through `.env`. **Not** run: a live Anthropic API call (no credentials on the dev machine), a Docker build (daemon not running), `openapi/check_contract.py` (PyYAML not installed; contract unchanged).
 
+**12 Dec 2026, branch `feat/mimic-data-validation` (cut from `feat/mimic-dataset-integration` at `2745647`):**
+- **Tests:** full suite **Ran 528 tests, OK** (494 earlier + 34 new in `tests/test_mimic_validation.py`). Two earlier assertions were deliberately changed for ADR-006: `test_mimic_ui` now expects lab values to be shown verbatim (the test was renamed from `..._no_values` to `..._lab_records_as_recorded`), and test-case creation no longer types a staff name.
+- **Real data:** `scripts/validate_mimic.py` gave **44/44 checks passed** (counts only), including a fresh re-import that produced an identical mapping and an unchanged DB SHA256.
+- **Browser:** real Chrome against the real import (localhost, scratch app DB): `mimic_access_smoke.py` **PASSED** (11 steps, two concurrent staff sessions plus an encounter-only and a no-identity session); `mimic_view_smoke.py` **PASSED** (6 steps).
+- **Still missing:** staff authentication. The MIMIC staff identity is self-asserted (ADR-006).
+
 **12 Dec 2026, branch `feat/mimic-dataset-integration` (cut from `integration/asknone-prototype`):**
 - **Tests:** full suite **Ran 494 tests, OK**.
 - **Real data:** the MIMIC-IV Demo v2.2 import was run on the official files. All 34 checksums match; 32 tables and 1,398,600 rows were imported; 0 failed checks. A rerun skipped all 32 tables as unchanged.
@@ -37,7 +43,7 @@ Last verified: **11 Dec 2026** on branch `integration/asknone-prototype` (merge 
 | Transcript + deterministic handoff summary | Implemented | `nlu.make_summary`, `handoffs.transcript_json` |
 | Conversation context vs. persistent patient memory, with provenance | Implemented | `memory.py`, `Store.remember` / `correct_memory` / `forget_memory` |
 | Doctor-approved content and review queue | Implemented (demo) | `clinical_content`. The approvers are synthetic. |
-| Audit log of writes | Implemented | `audit_events`. Reads are not audited. |
+| Audit log of writes | Implemented | `audit_events`. Reads are not audited, except MIMIC reads (allowed and denied, ADR-006). |
 | Patient isolation (cross-patient write blocked, other-patient queries refused) | Implemented (in code) | No tenant concept |
 | Family/attendant verification | Simulated | Typed name compared with `family_contact` |
 | Staff identity | Simulated | Free-text name. Owner checks are string comparisons. |
@@ -45,9 +51,11 @@ Last verified: **11 Dec 2026** on branch `integration/asknone-prototype` (merge 
 | SQLite persistence + in-place migration | Implemented | `Store.init_db`, `_ensure_columns`, `_normalise_legacy`, `_migrate_reported` |
 | Live updates across sessions | Implemented (polling) | `app.py` fragment polls a SQLite fingerprint every 3 s and reruns only on change (new message, ownership change, request update). Full-screen view only; the landing-page widget does not poll. Production design is SSE. |
 | Reload / reconnection | Implemented | `Store.conversation_to_open` reopens a thread with a pending, staff-owned, returned or awaiting-confirmation request; idle threads open fresh (ADR-004). |
-| MIMIC-IV Demo v2.2 test data (internal) | Implemented, off by default | `asknone_hospital/mimic/`, `ui/mimic_view.py`, `scripts/import_mimic.py`. Separate read-only SQLite (`ASKNONE_MIMIC_DB_PATH`); checksum-verified, re-runnable import with provenance and a counts-only report; opaque test IDs; staff view of the admission/transfer/service/ICU journey with lab references (no values) and counts; a "coordination test case" with empty record fields links an encounter to the normal workflow. Never sent to Claude (tests). See `DATASETS.md`, `MIMIC_IMPORT_GUIDE.md`. **Not**: role-based access to the section (no real auth: anyone who can open the staff UI can open it), clinical interpretation of any kind, the full credentialed MIMIC-IV |
+| MIMIC-IV Demo v2.2 test data (internal) | Implemented, off by default | `asknone_hospital/mimic/`, `ui/mimic_view.py`, `scripts/import_mimic.py`. Separate read-only SQLite (`ASKNONE_MIMIC_DB_PATH`); checksum-verified, re-runnable import with provenance and a counts-only report; opaque test IDs; a "coordination test case" with empty record fields links an encounter to the normal workflow. Never sent to Claude (tests). The staff view covers:<ul><li>exact-ID lookup of patients and admissions;</li><li>the admission/transfer/service/ICU journey ordered by parsed source time, with missing times last and marked;</li><li>**lab records verbatim** (result, unit, range, flag, comment; paginated; ADR-006);</li><li>records without an admission (ED-only transfers, outpatient labs);</li><li>`st.table` only, so there is no CSV download.</li></ul>See `DATASETS.md`, `MIMIC_IMPORT_GUIDE.md`. **Not**: clinical interpretation of any kind, or the full credentialed MIMIC-IV. |
+| MIMIC access control | Partial | `mimic/access.py` (ADR-006): server-side grants file (`ASKNONE_MIMIC_ACCESS_FILE`, strict, deny by default), per-patient or per-admission scope enforced on every service read, and allowed/denied reads audited (opaque IDs). **Identity is self-asserted**: there is no staff authentication, so the boundary works but anyone who can open the page can claim any listed identity. Needs hospital staff SSO (OIDC + MFA) and a real assignment source. |
+| MIMIC real-data validation | Implemented | `scripts/validate_mimic.py`: 44 counts-only checks over the real import (lookup, mapping, history, labs, orphans, authorization, isolation, re-import stability, DB unchanged) |
 | Synthetic coordination scenarios | Implemented | `synthetic_scenarios.py`: fabricated messages for the 9 coordination categories MIMIC lacks, routing enforced by tests. 2 phrasings documented as not understood (`KNOWN_GAPS`) |
-| Tests | Implemented | 494 `unittest` tests (incl. wire-level LLM tests and scenarios A-G with the model on), plus a manual Playwright smoke script |
+| Tests | Implemented | 528 `unittest` tests (incl. wire-level LLM tests and scenarios A-G with the model on), plus a manual Playwright smoke script |
 | Deployment | Partial | `Dockerfile` (not yet built), `.env.example`, `asknone_hospital/config.py` (`.env` / Streamlit secrets → env). Streamlit binds all interfaces by default: a local run is reachable on the LAN. |
 
 ## Production backend (see `BACKEND_ARCHITECTURE_AND_IMPLEMENTATION_PLAN.md`)
@@ -78,7 +86,7 @@ Last verified: **11 Dec 2026** on branch `integration/asknone-prototype` (merge 
 | G4 | Reassignment targets free-text team names. |
 | G5 | One fixed synthetic person per team (`DEMO_STAFF`). |
 | G6 | `STAGE_METRICS[8]` omits "30-day readmissions". |
-| G7 | Sensitive reads are not audited. |
+| G7 | Sensitive reads are not audited (except the MIMIC section, since ADR-006). |
 | G8 | The transcript is copied into every handoff on every turn. |
 
 ## Documentation drift

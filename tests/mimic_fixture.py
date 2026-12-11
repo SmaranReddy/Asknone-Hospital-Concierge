@@ -26,7 +26,7 @@ def _adm(subject, hadm, admit, disch, adm_type, adm_loc, disch_loc, ed=""):
     return [row[c] for c in ADM_COLS]
 
 
-def tables(orphans=True):
+def tables(orphans=True, extended=False):
     t = {
         "demo_subject_id.csv": (["subject_id"], [["90000001"], ["90000002"], ["90000003"]]),
         "hosp/patients.csv.gz": (["subject_id", "gender", "anchor_age", "anchor_year", "anchor_year_group", "dod"], [
@@ -68,7 +68,63 @@ def tables(orphans=True):
         t["hosp/transfers.csv"][1].append(["90000001", "99999999", "31000099", "transfer", "ZZ Orphan", "2150-05-01 00:00:00", ""])
         t["hosp/labevents.csv.gz"][1].append(["4", "90000099", "", "9", "51234", "", "2150-01-01 00:00:00", "", "", "", "", "", "",
                                               "", "", ""])
+    if extended:
+        _extend(t)
     return t
+
+
+# Extended fixture (used only by tests that ask for it, so the base fixture's counts stay as they were).
+# P-004 (90000004): 3 admissions (one with a missing admission location and an ED departure time), a transfer and a service
+#   with no time, 250 records of one test plus edge-case lab rows, and outpatient labs with no admission.
+# P-005 (90000005): a patient with no admissions and no other records.
+EXT_LAB_VALUE = "ZZLABVAL-7"
+EXT_COMMENT = "ZZ Fixture Comment"
+EXT_MARKERS = [EXT_LAB_VALUE, EXT_COMMENT, "ZZ Fixture Unit Gamma", "ZZ Unlabelled"]
+
+
+def _lab(lid, subject, hadm, itemid, time, value, valuenum, uom, lo, hi, flag, comment="", priority="ROUTINE"):
+    return [str(lid), subject, hadm, "70", itemid, "", time, "", value, valuenum, uom, lo, hi, flag, priority, comment]
+
+
+def _extend(t):
+    t["demo_subject_id.csv"][1].extend([["90000004"], ["90000005"]])
+    t["hosp/patients.csv.gz"][1].extend([["90000004", "M", "71", "2180", "2017 - 2019", ""],
+                                         ["90000005", "F", "33", "2190", "2020 - 2022", ""]])
+    t["hosp/admissions.csv.gz"][1].extend([
+        _adm("90000004", "99000010", "2180-01-01 10:00:00", "2180-01-05 10:00:00", "EW EMER.", "", "HOME",
+             ed="2180-01-01 07:00:00"),
+        _adm("90000004", "99000011", "2180-03-01 10:00:00", "2180-03-02 10:00:00", "ELECTIVE", "PHYSICIAN REFERRAL", "HOME"),
+        _adm("90000004", "99000012", "2180-06-01 10:00:00", "2180-06-09 10:00:00", "URGENT", "TRANSFER FROM HOSPITAL", ""),
+    ])
+    adm = t["hosp/admissions.csv.gz"]
+    edout = ADM_COLS.index("edouttime")
+    adm[1][-3][edout] = "2180-01-01 09:30:00"
+    t["hosp/transfers.csv"][1].extend([
+        ["90000004", "99000010", "31000020", "ED", "Emergency Department", "2180-01-01 07:00:00", "2180-01-01 10:00:00"],
+        ["90000004", "99000010", "31000021", "admit", "ZZ Fixture Unit Gamma", "2180-01-01 10:00:00", "2180-01-03 10:00:00"],
+        ["90000004", "99000010", "31000022", "transfer", "ZZ Fixture Unit Delta", "", ""],            # time not recorded
+        ["90000004", "99000010", "31000023", "discharge", "", "2180-01-05 10:00:00", ""],
+        ["90000004", "", "31000024", "ED", "Emergency Department", "2179-12-01 10:00:00", "2179-12-01 12:00:00"],  # ED only
+    ])
+    t["hosp/services.csv.gz"][1].extend([["90000004", "99000010", "2180-01-01 10:05:00", "", "ZZSVC3"],
+                                         ["90000004", "99000010", "", "ZZSVC3", "ZZSVC4"]])          # time not recorded
+    t["hosp/d_labitems.csv.gz"][1].append(["51300", "ZZ Second Test", "Urine", "Hematology"])
+    labs = t["hosp/labevents.csv.gz"][1]
+    for i in range(250):                                   # many records of the same test, out of file order
+        n = 249 - i
+        labs.append(_lab(1000 + n, "90000004", "99000010", "51234", f"2180-01-0{1 + n // 100} {n % 24:02d}:{n % 60:02d}:00",
+                         f"{n}.0", f"{n}.0", "mg/dL", "1", "5", "abnormal" if n % 7 == 0 else ""))
+    labs.extend([
+        _lab(2001, "90000004", "99000010", "51300", "2180-01-02 08:00:00", "", "", "", "", "", "", EXT_COMMENT),  # no value
+        _lab(2002, "90000004", "99000010", "51300", "2180-01-02 09:00:00", EXT_LAB_VALUE, "", "", "", "", ""),     # text result
+        _lab(2003, "90000004", "99000010", "51300", "2180-01-02 10:00:00", "7", "7", "x10E3/uL", "4", "", "abnormal",
+             priority="STAT"),                                                                                     # half range
+        _lab(2004, "90000004", "99000010", "59999", "2180-01-02 11:00:00", "1", "1", "U", "", "", ""),            # no d_labitems
+        _lab(2005, "90000004", "99000010", "51300", "", "3", "3", "x10E3/uL", "4", "10", ""),                    # no time
+        _lab(2006, "90000004", "99000011", "51234", "2180-03-01 12:00:00", "2.0", "2.0", "mg/dL", "1", "5", ""),
+        _lab(2007, "90000004", "", "51234", "2179-11-01 08:00:00", "3.3", "3.3", "mg/dL", "1", "5", ""),          # outpatient
+        _lab(2008, "90000004", "", "51300", "2179-11-02 08:00:00", "8", "8", "x10E3/uL", "4", "10", ""),          # outpatient
+    ])
 
 
 def _bytes(header, rows):
@@ -79,10 +135,10 @@ def _bytes(header, rows):
     return buf.getvalue().encode("utf-8")
 
 
-def write(root, orphans=True, sums=True):
+def write(root, orphans=True, sums=True, extended=False):
     root = Path(root)
     digests = []
-    for rel, (header, rows) in tables(orphans).items():
+    for rel, (header, rows) in tables(orphans, extended).items():
         path = root / rel
         path.parent.mkdir(parents=True, exist_ok=True)
         data = _bytes(header, rows)

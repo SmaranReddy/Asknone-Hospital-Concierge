@@ -24,7 +24,14 @@
 - The safety vocabulary and the Hindi templates have not been clinically or natively reviewed.
 - **MIMIC-IV Demo test data** (`DATASETS.md`):
   - It is de-identified, open-access and historical. It is kept in a separate read-only SQLite file, excluded from git and Docker, and never sent to an LLM (enforced by tests).
-  - Gap: the internal section has **no access control** beyond reaching the staff UI, and reads of it are not audited. Bind locally (`--server.address 127.0.0.1`) and do not deploy it to a shared host until real staff authentication exists.
+  - Authorization (ADR-006): every read goes through `mimic/access.py` (`ScopedMimicReader`).
+    - Grants come from a strict server-side file (`ASKNONE_MIMIC_ACCESS_FILE`). Access is denied when the file is missing or invalid.
+    - Scopes are per patient or per admission. Out-of-scope reads are denied before existence is checked.
+    - Allowed and denied reads are audited in `audit_events` with opaque test IDs only.
+    - Tables use `st.table`, so there is no CSV download.
+  - **Gap: there is no staff authentication.** The staff identity in the section is self-asserted from the policy roster, and the UI says so. Anyone who can open the page can claim any listed identity.
+    - Missing dependency: hospital staff SSO (OIDC with MFA) supplying the staff ID server-side, and a real source of patient/admission assignments.
+    - Until both exist, bind locally (`--server.address 127.0.0.1`) and never deploy the section to a shared host.
 
 ## 3. Production requirements (planned; detail in `BACKEND_ARCHITECTURE_AND_IMPLEMENTATION_PLAN.md` §K)
 

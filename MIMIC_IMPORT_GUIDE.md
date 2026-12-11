@@ -56,20 +56,34 @@ $env:ASKNONE_MIMIC_DB_PATH = "$PWD\data\mimic_iv_demo.sqlite"
 .venv\Scripts\python -m streamlit run app.py --server.address 127.0.0.1
 ```
 
+The section also needs an **access policy** (ADR-006). Without one, it denies everyone. Copy `mimic_access.example.json` to `data/mimic_access.json` (git-ignored), edit the grants, and set:
+
+```powershell
+$env:ASKNONE_MIMIC_ACCESS_FILE = "$PWD\data\mimic_access.json"
+```
+
+In the policy:
+- `patients` grants whole test patients. `encounters` grants single admissions only.
+- IDs must be exact (`MIMIC-P-001`, `MIMIC-E-0001`). Wildcards and unknown keys are rejected, which denies everyone.
+- The staff identity is chosen on screen and is **not authenticated**.
+
 You can also set `ASKNONE_MIMIC_DB_PATH` in `.env`. Use `--server.address 127.0.0.1`: without it, Streamlit listens on every network interface, which would expose the records on your local network.
 
 ## 4. Use it
 
 1. Open the app. On the picker, choose **Continue as a visitor**, open the chat widget and expand it to full screen.
 2. In the sidebar, open **🗂️ MIMIC test data (internal)**.
-3. Choose a test patient and one of their historical admissions. The view shows:
-   - **Journey**: a chronological, administrative timeline;
-   - **Transfers**, **Services** and **ICU stays**;
-   - **Lab references**: names and times only, no values;
-   - **Other event counts**;
+3. Choose a **test staff identity** and click **Start test session**. The identity is self-asserted. It only decides which granted records you see.
+4. Choose a test patient, or find one by its **exact** test patient or admission ID. Then choose one of their historical admissions. The view shows:
+   - **Journey**: a chronological, administrative timeline ordered by source time. Missing times are listed last and marked.
+   - **Transfers**, **Services** and **ICU stays**.
+   - **Lab records**: result, unit, reference range, flag and comment exactly as recorded, paginated, with a filter by test.
+   - **Other event counts**.
+   - **Records without an admission**: ED-only transfers and outpatient labs. These need a whole-patient grant.
    - **Provenance**: source tables, rows, checksums and source IDs.
-4. To use the coordination workflow around the encounter:
-   - choose a **journey stage**, enter your staff name, and click **Create coordination test case**;
+   - **End test session** clears every selection.
+5. To use the coordination workflow around the encounter:
+   - choose a **journey stage** and click **Create coordination test case**. It is recorded as created by your test identity;
    - then click **Open the coordination chat**, or send one of the **synthetic scenario** messages.
 
    The test case holds no MIMIC data. The concierge states that the record data is missing and routes the request to a person, as for any patient.
@@ -77,13 +91,20 @@ You can also set `ASKNONE_MIMIC_DB_PATH` in `.env`. Use `--server.address 127.0.
 ## 5. Tests
 
 ```powershell
-.venv\Scripts\python -m unittest tests.test_mimic tests.test_mimic_ui tests.test_synthetic_scenarios -v   # fabricated fixture, no real data
+.venv\Scripts\python -m unittest tests.test_mimic tests.test_mimic_ui tests.test_mimic_validation tests.test_synthetic_scenarios -v   # fabricated fixture, no real data
 ```
 
-Real-browser check, which only makes assertions and takes no screenshots. Start the app as in step 3 on port 8767, then run:
+Validate the real import end to end. The script prints and writes counts and pass/fail only. It opens the DB read-only and checks its SHA256 before and after. `--source` also re-imports into scratch copies to prove the ID mapping is stable:
+
+```powershell
+.venv\Scripts\python -I scripts\validate_mimic.py --db data\mimic_iv_demo.sqlite --source data\external\src\mimic-iv-clinical-database-demo-2.2
+```
+
+Real-browser checks make assertions only and take no screenshots. Start the app as in step 3, with a policy that grants `test-staff-a` `MIMIC-P-001`, on port 8767. Then run:
 
 ```powershell
 python tests\browser\mimic_view_smoke.py http://127.0.0.1:8767
+python tests\browser\mimic_access_smoke.py http://127.0.0.1:8767 <policy.json>   # A: 2 patients, B: 1 patient, C: 1 admission
 ```
 
 ## 6. Remove

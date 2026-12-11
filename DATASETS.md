@@ -36,6 +36,11 @@ The UI footer also carries the notice "de-identified historical records from the
 - **Internal testing only.** Never shown to patients or attendants. Never presented as current clinical status, as a live record, or as doctor-approved content.
 - **Never sent to Anthropic or any other external model provider.** Enforced by code structure and by tests: see "Separation" below.
 - **No re-identification attempts** of any kind, and no linking with other datasets. This is our internal rule; ODbL itself does not contain such a clause.
+- **Authorised staff only (ADR-006).** Every read goes through `mimic/access.py`, which enforces grants from a server-side policy file (`ASKNONE_MIMIC_ACCESS_FILE`, deny by default) and audits each decision with opaque test IDs.
+  - The staff identity is self-asserted, because the prototype has no staff authentication. Keep the section on a local machine.
+- **Lab records are shown verbatim, never interpreted.** Result, unit, reference range, flag and comment appear exactly as recorded, labelled historical. Nothing is calculated or compared, and a missing flag is not "normal".
+  - Diagnoses, medications and charted observations remain counts-only.
+  - Tables use `st.table`, so there is no CSV download.
 - Do not upload the files or the imported database to cloud storage, share them over a public network, put them in screenshots, logs, test failure output or monitoring, or commit them to git.
 - Source identifiers (`subject_id`, `hadm_id`) are shown only in the staff view's Provenance tab, for traceability. They are never accepted from a chat, used as credentials, or trusted from an LLM.
 
