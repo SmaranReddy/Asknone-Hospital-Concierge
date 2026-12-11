@@ -9,6 +9,7 @@ import os
 import re
 from typing import List, Optional
 
+from . import llm_client
 from .memory import llm_enabled
 from .visitor import _tidy, cache_history, reply_is_safe, tone_prompt, window
 
@@ -47,8 +48,6 @@ def rewrite(draft: str, text: str, messages: List[dict], lang: str, after: str =
     if not llm_enabled():
         return None
     try:
-        import anthropic  # optional dependency, see requirements-llm.txt
-        client = anthropic.Anthropic(timeout=15.0, max_retries=0)
         hist = [{"role": "user" if m["sender"] == "patient" else "assistant", "content": m["body"]}
                 for m in messages if m["sender"] in ("patient", "assistant")]
         if hist and hist[-1]["role"] == "user":
@@ -58,13 +57,13 @@ def rewrite(draft: str, text: str, messages: List[dict], lang: str, after: str =
             hist.pop(0)
         hist.append({"role": "user", "content": f"Patient's latest message:\n{text[:1000]}\n\nDRAFT (the only facts you may use):\n{draft}"
                      + (f"\n\nAFTER YOUR REPLY (sent separately, do not repeat):\n{after}" if after else "")})
-        resp = client.messages.create(
-            model=os.environ.get("ASKNONE_LLM_MODEL", "claude-sonnet-5-5"), max_tokens=600, output_config={"effort": "low"},
+        resp = llm_client.call(
+            "llm_writer.rewrite", 15.0, model=llm_client.main_model(), max_tokens=600, output_config={"effort": "low"},
             system=[{"type": "text", "text": tone_prompt() + "\n\n" + SCOPE.format(lang=lang), "cache_control": {"type": "ephemeral"}}],
             messages=cache_history(hist))
-        if resp.stop_reason != "end_turn":
+        if resp is None or resp.stop_reason != "end_turn":
             return None
-        reply = _tidy("".join(getattr(b, "text", "") for b in resp.content).strip(), text)
+        reply = _tidy(llm_client.text_of(resp), text)
     except Exception:
         return None
     claims_booking = re.search(r"\b(booked|scheduled)\b", reply or "", re.I) and not re.search(r"\b(booked|scheduled)\b", draft, re.I)
@@ -73,4 +72,6 @@ def rewrite(draft: str, text: str, messages: List[dict], lang: str, after: str =
     invents_offer = re.search(asks, reply or "", re.I) and "book" not in draft.lower()
     drops_offer = re.search(asks, draft, re.I) and "book" not in (reply or "").lower() and lang == "English"
     ok = reply and not invents_offer and not drops_offer and not claims_booking and not leaks and not reply.startswith(("{", "[", "```")) and reply_is_safe(reply) and grounded(reply, draft, text, *(m["body"] for m in messages if m["sender"] == "assistant"))
+    if not ok:
+        llm_client.note_rejected("llm_writer.rewrite", "failed validation")   # template sent instead
     return reply if ok else None

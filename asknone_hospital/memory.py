@@ -14,6 +14,8 @@ import os
 import re
 from typing import Optional
 
+from . import llm_client
+
 from .seed import PREP_ITEMS
 
 SOURCE_RANK = {"patient_reported_llm": 0, "patient_reported": 1, "staff_entered": 2, "hospital_record": 3}
@@ -163,11 +165,11 @@ def extract_facts(text: str, slots: Optional[dict] = None, requested_language: O
 
 # ----------------------------------------------------------------------------- optional Claude extraction
 def llm_enabled() -> bool:
-    return os.environ.get("ASKNONE_USE_LLM", "").lower() in ("1", "true", "yes")   # credentials come from the SDK (key or `ant auth login`); failures fall back
+    return llm_client.enabled()     # credentials come from the SDK (key or `ant auth login`); failures fall back
 
 
 # Label/JSON-only calls: the cheapest model, thinking off so no output tokens go to reasoning. Override with ASKNONE_LLM_FAST_MODEL (Haiku-class).
-FAST_MODEL = lambda: os.environ.get("ASKNONE_LLM_FAST_MODEL", "claude-haiku-5-5")
+FAST_MODEL = llm_client.fast_model
 
 
 def llm_extract(text: str, known: Optional[dict] = None) -> dict:
@@ -180,15 +182,15 @@ def llm_extract(text: str, known: Optional[dict] = None) -> dict:
     if not llm_enabled() or known or len(text.strip()) < 12:
         return {}
     try:
-        import anthropic  # optional dependency, not in requirements.txt
-        client = anthropic.Anthropic(timeout=10.0, max_retries=0)
         prompt = ("Extract ONLY explicit administrative facts the writer states about themselves. Return one JSON object, no prose. "
                   "Allowed keys: " + ", ".join(sorted(LABELS)) + ". Booleans only if clearly stated. documents is an object mapping a document name "
                   "(" + ", ".join(sorted(DOC_NAMES)) + ") to 'provided' or 'pending'. Never include medical conditions, symptoms, medicines or "
                   "diagnoses, and never guess. If nothing is stated return {}.\n\nMessage:\n" + text[:2000])
-        msg = client.messages.create(model=FAST_MODEL(), max_tokens=400, thinking={"type": "disabled"},
-                                     messages=[{"role": "user", "content": prompt}])
-        raw = "".join(getattr(b, "text", "") for b in msg.content)
+        msg = llm_client.call("memory.llm_extract", 10.0, model=FAST_MODEL(), max_tokens=400, thinking={"type": "disabled"},
+                              messages=[{"role": "user", "content": prompt}])
+        if msg is None:
+            return {}
+        raw = llm_client.text_of(msg)
         data = json.loads(raw[raw.index("{"): raw.rindex("}") + 1])
     except Exception:
         return {}

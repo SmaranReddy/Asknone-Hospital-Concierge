@@ -26,6 +26,20 @@ SAFETY_INTENTS = {"urgent", "deterioration", "consent", "treatment_decision", "c
 # Intents where an identical, immediately repeated question gets "already answered above" instead of a second identical reply.
 # Safety topics, greetings, requests for a person, complaints and distress are never short-circuited: they always run normally.
 NO_REPEAT_NOTICE = SAFETY_INTENTS | {"greeting", "general_coordination", "human", "checkin_report", "distress", "complaint", "conflicting"}
+
+
+# Keyword triggers that make a billing or insurance message open a handoff. Shared by the handlers and by the follow-up
+# rewrite guard, so the model can never reword a message out of an escalation (CLAUDE.md §4.1).
+INS_PREAUTH_RE = re.compile(r"\b(submit|file|apply|raise|send|start|do|get)\b.{0,25}\b(pre.?auth\w*|pre.?approval|cashless|claim)\b")
+INS_REJECT_RE = re.compile(r"reject|declin|denied|dispute|cut\b.{0,20}\b(amount|approval|approved)|reduced?|lower (amount|approval)|partial|not approved|only approved|short|अस्वीकार|रिजेक्ट|मंजूरी (कम|नहीं)|कम (मंजूर|राशि)")
+INS_ENHANCE_RE = re.compile(r"(higher|additional|more|enhance\w*|extend\w*|increase)\b.{0,20}\b(approval|amount|limit|cover)|increase approval|higher amount|अधिक मंजूरी|और मंजूरी")
+INS_COVER_RE = re.compile(r"\b(cover|covered|covers|coverage|eligib\w*|exclusion\w*|room.?rent|guarantee\w*|will (my |the |our )?(insurance|policy) (pay|cover)|does (my |the |our )?(insurance|policy))\b|कवर")
+INS_DELAY_RE = re.compile(r"still (waiting|pending|not)|no (update|news|response|reply)|not heard|stuck|waiting (for|since)|\d+ (hours|days)|hours|delay\w*|not settled|unsettled|taking (too )?long|अब तक|इंतज़ार|इंतजार")
+COST_ADJUST_RE = re.compile(r"negotiat\w*|waive|discount|concession|reduce (the )?(bill|charges?|cost)|lower (the )?(bill|charges?)|cheaper|bargain|माफ़|माफ|छूट|कम कर")
+COST_DISPUTE_RE = re.compile(r"\b(why|difference|dispute|unexpected|wrong charge|extra charge|explain the bill|higher than|more than|bill shock|exceed\w*|overcharg\w*|surprise)\b|क्यों|ज़्यादा|ज्यादा")
+ESCALATION_TRIGGERS = (INS_PREAUTH_RE, INS_REJECT_RE, INS_ENHANCE_RE, INS_COVER_RE, INS_DELAY_RE, COST_ADJUST_RE, COST_DISPUTE_RE)
+# Handlers that always open a handoff: their messages are routed on the patient's own words only.
+ALWAYS_ESCALATE = {"afford", "conflicting", "multidisciplinary"}
 COMPLAINT_DEPARTMENTS = [
     (r"bill|charge|billing|payment|deposit|refund|बिल", "Financial counsellor / treating billing team", "Billing"),
     (r"insurance|claim|cashless|approval|बीमा", "Insurance desk / admission desk", "Insurance"),
@@ -33,7 +47,7 @@ COMPLAINT_DEPARTMENTS = [
 ]
 
 
-def _remember_from_message(store, patient, conv_id, text, role, speaker, now=None):
+def _remember_from_message(store, patient, conv_id, text, role, speaker, now=None, use_llm=True):
     """Turn explicit administrative statements into validated, provenance-tagged patient memory.
 
     Only verified requesters write memory (an unverified 'family member' must not alter the record). Deterministic extraction always runs;
@@ -43,7 +57,8 @@ def _remember_from_message(store, patient, conv_id, text, role, speaker, now=Non
         return {}
     facts = memory.extract_facts(text, extract_slots(text), nlu.requested_language(text))
     results = {k: store.remember(patient["id"], k, v, "patient_reported", conv_id, "patient", now=now) for k, v in facts.items()}
-    for k, v in memory.llm_extract(text, facts).items():
+    # A danger-sign message is never sent to the model, not even for fact extraction (data minimisation; the rules decide safety).
+    for k, v in (memory.llm_extract(text, facts) if use_llm else {}).items():
         if k not in facts:
             results[k] = store.remember(patient["id"], k, v, "patient_reported_llm", conv_id, "assistant-llm", only_if_absent=True, now=now)
     return results
@@ -202,7 +217,7 @@ def handle_message(store, patient, conversation_id: str, text: str, role: Option
     status, reply = _route(turn, intent)
     reply = _keep_offer(turn, status, reply)
     reply = _humanize(store, turn, status, reply)
-    _remember_from_message(store, patient, conversation_id, text, role, speaker, now)
+    _remember_from_message(store, patient, conversation_id, text, role, speaker, now, use_llm=not urgent)
 
     # ---- persist outcome
     ctx_updates = dict(turn.ctx_updates)
@@ -317,7 +332,7 @@ NO_REWRITE = {"symptom_report", "missed_medicine", "human", "complaint", "distre
 
 def _resolve_followup(turn: Turn, intent: str):
     """The latest message as a self-contained request, using the conversation; None if the model is off or it is not a follow-up."""
-    if intent in SAFETY_INTENTS or intent in NO_REWRITE or nlu.is_injection(turn.text):
+    if intent in SAFETY_INTENTS or intent in NO_REWRITE or intent in ALWAYS_ESCALATE or nlu.is_injection(turn.text):
         return None
     if len(turn.t.split()) > 12 and intent != "general_coordination":          # a long message that was understood stands on its own
         return None
@@ -328,6 +343,13 @@ def _resolve_followup(turn: Turn, intent: str):
         return None                                                            # first message: nothing to refer back to
     understood = llm_router.standalone(turn.text, history[-8:])
     if not understood or nlu.other_patient_mentioned(understood, turn.patient, turn.store.list_patients()):
+        return None
+    # The model may add an escalation, never reword one away (CLAUDE.md §4.1): every billing/insurance trigger in the patient's own
+    # words must survive the rewrite, otherwise the rewrite is discarded and the rules route the original words.
+    kept = normalize(understood)
+    if any(rx.search(turn.t) and not rx.search(kept) for rx in ESCALATION_TRIGGERS):
+        turn.store.audit(turn.patient["id"], turn.conv_id, None, "system", "routing.followup_rewrite_rejected",
+                         {"reason": "rewrite dropped an escalation trigger"})
         return None
     turn.store.audit(turn.patient["id"], turn.conv_id, None, "system", "routing.followup_rewrite", {"message": turn.text, "understood_as": understood})
     return understood
@@ -570,19 +592,19 @@ def _insurance(turn, intent):
     p, t, lang = turn.patient, turn.t, turn.lang
     status = p.get("insurance_status") or say(lang, "note_none")
     detail = p.get("insurance_detail") or ""
-    if re.search(r"\b(submit|file|apply|raise|send|start|do|get)\b.{0,25}\b(pre.?auth\w*|pre.?approval|cashless|claim)\b", t) and "status" not in t:
+    if INS_PREAUTH_RE.search(t) and "status" not in t:
         turn.open("insurance_preapproval_request", intent)
         return "INSURANCE_PREAPPROVAL_REQUEST", say(lang, "insurance_preapproval", ack=turn.last_ack)
-    if re.search(r"reject|declin|denied|dispute|cut\b.{0,20}\b(amount|approval|approved)|reduced?|lower (amount|approval)|partial|not approved|only approved|short|अस्वीकार|रिजेक्ट|मंजूरी (कम|नहीं)|कम (मंजूर|राशि)", t):
+    if INS_REJECT_RE.search(t):
         turn.open("insurance_escalation", intent)
         return "INSURANCE_ESCALATION", say(lang, "insurance_escalation", status=status, detail=detail, ack=turn.last_ack)
-    if re.search(r"(higher|additional|more|enhance\w*|extend\w*|increase)\b.{0,20}\b(approval|amount|limit|cover)|increase approval|higher amount|अधिक मंजूरी|और मंजूरी", t):
+    if INS_ENHANCE_RE.search(t):
         turn.open("insurance_enhancement", intent)
         return "INSURANCE_ENHANCEMENT", say(lang, "insurance_enhancement", ack=turn.last_ack)
-    if re.search(r"\b(cover|covered|covers|coverage|eligib\w*|exclusion\w*|room.?rent|guarantee\w*|will (my |the |our )?(insurance|policy) (pay|cover)|does (my |the |our )?(insurance|policy))\b|कवर", t):
+    if INS_COVER_RE.search(t):
         turn.open("insurance_coverage_question", intent)
         return "INSURANCE_COVERAGE_QUESTION", say(lang, "insurance_coverage", ack=turn.last_ack)
-    if re.search(r"still (waiting|pending|not)|no (update|news|response|reply)|not heard|stuck|waiting (for|since)|\d+ (hours|days)|hours|delay\w*|not settled|unsettled|taking (too )?long|अब तक|इंतज़ार|इंतजार", t):
+    if INS_DELAY_RE.search(t):
         turn.open("insurance_followup", intent)
         return "INSURANCE_FOLLOWUP", say(lang, "insurance_followup", status=status, ack=turn.last_ack)
     if turn.slots.get("insurance_type") or re.search(r"\b(my|our) insurance is\b|\bi have (an? )?(insurance|policy|cover)", t):
@@ -630,7 +652,7 @@ def _price(turn) -> str:
 
 def _cost(turn, intent):
     p, t, lang, f = turn.patient, turn.t, turn.lang, turn.patient["facts"]
-    if re.search(r"negotiat\w*|waive|discount|concession|reduce (the )?(bill|charges?|cost)|lower (the )?(bill|charges?)|cheaper|bargain|माफ़|माफ|छूट|कम कर", t):
+    if COST_ADJUST_RE.search(t):
         turn.open("billing_adjustment_request", intent)
         return "COST_ADJUSTMENT_REQUEST", say(lang, "cost_adjust", ack=turn.last_ack)
     priced = _price(turn)
@@ -639,7 +661,7 @@ def _cost(turn, intent):
     if p.get("estimate_inr") is None and p.get("running_bill_inr") is None:
         turn.open("billing_explanation", intent, reason="No estimate or bill is recorded for this patient.")
         return "COST_NOT_AVAILABLE", say(lang, "cost_none", ack=turn.last_ack)
-    dispute = bool(re.search(r"\b(why|difference|dispute|unexpected|wrong charge|extra charge|explain the bill|higher than|more than|bill shock|exceed\w*|overcharg\w*|surprise)\b|क्यों|ज़्यादा|ज्यादा", t))
+    dispute = bool(COST_DISPUTE_RE.search(t))
     inc, exc = f.get("package_inclusions"), f.get("package_exclusions")
     ins = p.get("insurance_status")
     reply = say(lang, "cost_info", estimate=_money(p.get("estimate_inr"), lang), bill=_money(p.get("running_bill_inr"), lang),

@@ -12,6 +12,7 @@ import json
 import os
 from typing import Iterable, Optional
 
+from . import llm_client
 from .memory import FAST_MODEL, llm_enabled
 
 PROMPT = ("You route messages from a hospital patient or family member to ONE category. Reply with a JSON object "
@@ -26,12 +27,12 @@ def classify_fallback(text: str, allowed: Iterable[str]) -> Optional[str]:
         return None
     allowed = sorted(set(allowed))
     try:
-        import anthropic  # optional dependency, see requirements-llm.txt
-        client = anthropic.Anthropic(timeout=10.0, max_retries=0)
-        msg = client.messages.create(
+        msg = llm_client.call("llm_router.classify_fallback", 10.0,
             model=FAST_MODEL(), max_tokens=60, thinking={"type": "disabled"},
             messages=[{"role": "user", "content": PROMPT.format(intents=", ".join(allowed), text=text[:1000])}])
-        raw = "".join(getattr(b, "text", "") for b in msg.content)
+        if msg is None:
+            return None
+        raw = llm_client.text_of(msg)
         label = json.loads(raw[raw.index("{"): raw.rindex("}") + 1]).get("intent")
     except Exception:
         return None
@@ -48,12 +49,12 @@ def pick_option(text: str, options: list) -> Optional[int]:
     if not llm_enabled() or not options:
         return None
     try:
-        import anthropic  # optional dependency, see requirements-llm.txt
-        client = anthropic.Anthropic(timeout=10.0, max_retries=0)
-        msg = client.messages.create(
+        msg = llm_client.call("llm_router.pick_option", 10.0,
             model=FAST_MODEL(), max_tokens=40, thinking={"type": "disabled"},
             messages=[{"role": "user", "content": PICK_PROMPT.format(options="\n".join(f"{i}. {o}" for i, o in enumerate(options, 1)), text=text[:300])}])
-        raw = "".join(getattr(b, "text", "") for b in msg.content)
+        if msg is None:
+            return None
+        raw = llm_client.text_of(msg)
         n = json.loads(raw[raw.index("{"): raw.rindex("}") + 1]).get("choice")
     except Exception:
         return None
@@ -70,12 +71,12 @@ def pick_topic(text: str, topics: dict) -> Optional[str]:
     if not llm_enabled():
         return None
     try:
-        import anthropic  # optional dependency, see requirements-llm.txt
-        client = anthropic.Anthropic(timeout=10.0, max_retries=0)
-        msg = client.messages.create(
+        msg = llm_client.call("llm_router.pick_topic", 10.0,
             model=FAST_MODEL(), max_tokens=40, thinking={"type": "disabled"},
             messages=[{"role": "user", "content": TOPIC_PROMPT.format(text=text[:500], topics="\n".join(f"- {k}: {v}" for k, v in topics.items()))}])
-        raw = "".join(getattr(b, "text", "") for b in msg.content)
+        if msg is None:
+            return None
+        raw = llm_client.text_of(msg)
         topic = json.loads(raw[raw.index("{"): raw.rindex("}") + 1]).get("topic")
     except Exception:
         return None
@@ -97,12 +98,12 @@ def standalone(text: str, history: list) -> Optional[str]:
     if not llm_enabled():
         return None
     try:
-        import anthropic  # optional dependency, see requirements-llm.txt
-        client = anthropic.Anthropic(timeout=10.0, max_retries=0)
         lines = "\n".join(f"{'Patient' if m['sender'] == 'patient' else 'Assistant'}: {m['body'][:500]}" for m in history)
-        msg = client.messages.create(model=FAST_MODEL(), max_tokens=150, thinking={"type": "disabled"},
+        msg = llm_client.call("llm_router.standalone", 10.0, model=FAST_MODEL(), max_tokens=150, thinking={"type": "disabled"},
                                      messages=[{"role": "user", "content": STANDALONE_PROMPT.format(history=lines, text=text[:500])}])
-        raw = "".join(getattr(b, "text", "") for b in msg.content)
+        if msg is None:
+            return None
+        raw = llm_client.text_of(msg)
         new = json.loads(raw[raw.index("{"): raw.rindex("}") + 1]).get("message")
     except Exception:
         return None

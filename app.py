@@ -3,6 +3,7 @@ import html
 import streamlit as st
 from datetime import datetime, timezone
 
+from asknone_hospital import demo, llm_client
 from asknone_hospital.agent import handle_message
 from asknone_hospital.constants import JOURNEY_STAGES, STAGE_OWNERS, STAGE_METRICS, DEMO_NOTICE, DEMO_STAFF, OPEN_STATUSES
 from asknone_hospital.seed import STAGE_TASKS
@@ -118,7 +119,8 @@ if st.session_state["view"] == "landing":
     landing.render(store, patients, patient_map, ensure_conversation, safe_send, lambda: (set_view("app"), st.rerun()), switch_customer)
     st.stop()
 
-st.markdown(components.brand_bar(DEMO_NOTICE), unsafe_allow_html=True)
+st.markdown(components.brand_bar(DEMO_NOTICE + (" Demo mode is on: hospital information such as visiting hours, parking, fees and "
+                                                "doctor timetables is invented." if demo.enabled() else "")), unsafe_allow_html=True)
 
 NAV = ["💬 Patient & family", "🧑‍⚕️ Staff console", "🧭 Patient journey", "📋 Audit & boundaries"]
 
@@ -412,7 +414,26 @@ if nav == NAV[3]:
         {"System": "SLA escalation", "Status": "Runs when the console renders or on 'Run scheduler tick' · no background scheduler"},
         {"System": "Languages", "Status": "English and Hindi only · other languages are routed to a person"},
         {"System": "Human handoff", "Status": "Functional inside this demo · local SQLite queue and same-thread replies"},
+        {"System": "Hospital mock data (ASKNONE_DEMO)", "Status": "ON · everyday answers come from INVENTED demo data" if demo.enabled()
+                   else "Off · questions without recorded data go to a person"},
     ], width="stretch", hide_index=True)
+    st.markdown("### Claude (AI wording and understanding)")
+    llm = llm_client.status()
+    if not llm["enabled"]:
+        st.info("Off (ASKNONE_USE_LLM is not set). Every reply is a fixed, rule-decided template.")
+    else:
+        st.caption(f"On · reply wording: {llm['model']} · labels and extraction: {llm['fast_model']} · counts since this server started. "
+                   "The model only rewords or labels; rules decide safety, routing, ownership and every fact. "
+                   "Synthetic data only: no real patient data may be sent without hospital approval and a data-processing agreement.")
+        c1, c2, c3 = st.columns(3)
+        c1.metric("Successful calls", llm["ok"])
+        c2.metric("Failed calls (template used)", llm["failed"])
+        c3.metric("Rejected outputs (template used)", llm["rejected"])
+        if llm["failed"] and not llm["ok"]:
+            st.error(f"Claude is switched on but no call has succeeded. Last error: {llm['last_error']}. "
+                     "Check ANTHROPIC_API_KEY (or `ant auth login`) and network access. Patients still get template replies.")
+        elif llm["last_error"]:
+            st.caption(f"Last problem ({llm['last_error_at']} UTC): {llm['last_error']}")
     st.markdown("### Patient records")
     st.dataframe([{"ID":p["id"],"Patient":p["name"],"Specialty":p["specialty"],"Stage":f"{p['stage']}/8 · {p['stage_name']}","Accountable role":p["stage_owner"]} for p in patients], width="stretch", hide_index=True)
 

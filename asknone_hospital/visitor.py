@@ -16,6 +16,7 @@ from typing import List
 
 from . import demo, nlu, tariff
 from .constants import DEMO_HOSPITAL_INFO
+from . import llm_client
 from .memory import llm_enabled
 from .replies import EMERGENCY_EN
 
@@ -100,7 +101,7 @@ def cache_history(msgs: list) -> list:
 def reply_is_safe(reply: str) -> bool:
     low = reply.lower()
     return bool(reply.strip()) and not _DOSAGE.search(reply) and not any(p in low for p in _UNSAFE_PHRASES) \
-        and not _EMOJI.search(reply) and len(reply) < 1200
+        and not _EMOJI.search(reply) and len(reply) < 1200 and not reply.lstrip().startswith(("{", "[", "```"))
 
 
 def _tidy(reply: str, user_text: str) -> str:
@@ -120,19 +121,17 @@ def _fallback(text: str) -> str:
 
 
 def _ask_claude(text: str, history: List[dict]) -> str:
-    import anthropic  # optional dependency, see requirements-llm.txt
-    client = anthropic.Anthropic(timeout=15.0, max_retries=0)
     msgs = [{"role": m["role"], "content": m["content"][:1000]} for m in window(list(history)) if m["role"] in ("user", "assistant")]
     while msgs and msgs[0]["role"] != "user":
         msgs.pop(0)
     msgs = [m for i, m in enumerate(msgs) if i == 0 or m["role"] != msgs[i - 1]["role"]]  # roles must alternate
     if not msgs or msgs[-1]["role"] != "user" or msgs[-1]["content"] != text[:1000]:
         msgs.append({"role": "user", "content": text[:1000]})
-    resp = client.messages.create(model=os.environ.get("ASKNONE_LLM_MODEL", "claude-sonnet-5-5"), max_tokens=300,
+    resp = llm_client.call("visitor.answer", 15.0, model=llm_client.main_model(), max_tokens=300,
                                   output_config={"effort": "low"},          # chat: less thinking, fewer billed output tokens
                                   # breakpoint on the system block only: history slides, the ~2K-token prompt is identical every call
                                   system=[{"type": "text", "text": system_prompt(), "cache_control": {"type": "ephemeral"}}], messages=cache_history(msgs))
-    return "".join(getattr(b, "text", "") for b in resp.content).strip()
+    return "" if resp is None else llm_client.text_of(resp)
 
 
 def answer(text: str, history: List[dict] = ()) -> dict:
