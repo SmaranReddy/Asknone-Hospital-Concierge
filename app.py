@@ -6,13 +6,14 @@ from asknone_hospital import config as _config
 _config.load(secrets=st.secrets)   # .env / Streamlit secrets -> os.environ (server-side only), before anything reads settings
 from datetime import datetime, timezone
 
-from asknone_hospital import demo, llm_client
+from asknone_hospital import demo, llm_client, mimic
 from asknone_hospital.agent import handle_message
 from asknone_hospital.constants import JOURNEY_STAGES, STAGE_OWNERS, STAGE_METRICS, DEMO_NOTICE, DEMO_STAFF, OPEN_STATUSES
 from asknone_hospital.seed import STAGE_TASKS
 from asknone_hospital.storage import Store
 from asknone_hospital.workflow import run_all, raise_system_event
-from ui import components, concierge, landing, visitor_widget
+from asknone_hospital.mimic import link as mimic_link
+from ui import components, concierge, landing, mimic_view, visitor_widget
 from ui.theme import inject_css
 
 st.set_page_config(page_title="Full screen Model website", page_icon="🏥", layout="wide")
@@ -126,6 +127,10 @@ st.markdown(components.brand_bar(DEMO_NOTICE + (" Demo mode is on: hospital info
                                                 "doctor timetables is invented." if demo.enabled() else "")), unsafe_allow_html=True)
 
 NAV = ["💬 Patient & family", "🧑‍⚕️ Staff console", "🧭 Patient journey", "📋 Audit & boundaries"]
+MIMIC_NAV = "🗂️ MIMIC test data (internal)"
+if mimic.enabled():   # only when ASKNONE_MIMIC_DB_PATH points at an imported database; the default app is unchanged
+    NAV.append(MIMIC_NAV)
+
 
 # Re-seed the patient selector from the plain session key: widget keys that were not rendered (e.g. while on the landing page) are dropped.
 if st.session_state.get("sel_patient_id") and "patient_selector" not in st.session_state:
@@ -241,6 +246,7 @@ if nav == NAV[1]:
                     st.error(f"Event failed: {exc}")
 
     active_handoffs = store.list_handoffs(list(OPEN_STATUSES))
+    case_links = {l["patient_id"]: l for l in mimic_link.list_links(store)}
     if not active_handoffs:
         st.success("No open requests. Trigger one from the patient conversation to demonstrate the workflow.")
     for h in active_handoffs:
@@ -266,6 +272,9 @@ if nav == NAV[1]:
                 st.dataframe([{"Time": e["created_at"], "Actor": e["actor"], "Event": e["event_type"], "Details": e["details"]}
                               for e in reversed(store.list_audit(200, handoff_id=h["id"]))], hide_index=True, width="stretch")
             st.caption(f"Created {h['created_at']} · Reference {h['id']} · patient {p['id']}")
+            if p["id"] in case_links:
+                st.caption(f"Internal test case linked to MIMIC-IV demo test encounter {case_links[p['id']]['test_encounter_id']} "
+                           "(historical record: see the MIMIC test data section; no MIMIC data is held in this request).")
 
             if h["status"] in ("PENDING", "RETURNED_TO_AI"):
                 reviewer = st.text_input("Your name", value="Demo coordinator", key=f"reviewer_{h['id']}")
@@ -440,6 +449,15 @@ if nav == NAV[3]:
     st.markdown("### Patient records")
     st.dataframe([{"ID":p["id"],"Patient":p["name"],"Specialty":p["specialty"],"Stage":f"{p['stage']}/8 · {p['stage_name']}","Accountable role":p["stage_owner"]} for p in patients], width="stretch", hide_index=True)
 
+# ---------- MIMIC-IV demo test data (internal staff view; only when switched on) ----------
+if mimic.enabled() and nav == MIMIC_NAV:
+    def _open_case(pid):   # button on_click callback: runs before the next script run, so widget keys may be set here
+        st.session_state["nav"] = NAV[0]
+        st.session_state["sel_patient_id"] = pid
+        st.session_state.pop("patient_selector", None)
+
+    mimic_view.render(store, safe_send, _open_case)
+
 # ---------- Live updates (polling) ----------
 # A staff reply, an ownership change or a new request written by ANOTHER browser session appears here without the user acting.
 # A fragment checks a cheap fingerprint every few seconds and reruns the page only when it changed. Polling SQLite is fine for a
@@ -467,4 +485,6 @@ def _live_watch():
 _live_watch()
 
 st.markdown("---")
-st.caption("AskNone Hospital Concierge · Prototype based on the supplied Patient Conversation Pain Points and Patient Journey materials · All patient and hospital records are synthetic.")
+st.caption("AskNone Hospital Concierge · Prototype based on the supplied Patient Conversation Pain Points and Patient Journey materials · All patient and hospital records are synthetic."
+           + (" The internal MIMIC test data section shows de-identified historical records from the MIMIC-IV Clinical Database Demo v2.2 "
+              "(PhysioNet, ODbL v1.0), for internal testing only." if mimic.enabled() else ""))

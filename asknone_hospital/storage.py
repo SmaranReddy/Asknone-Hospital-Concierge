@@ -134,6 +134,13 @@ class Store:
                 patient_id TEXT NOT NULL REFERENCES patients(id), item TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'PENDING',
                 updated_by TEXT, updated_at TEXT, PRIMARY KEY (patient_id, item)
             );
+            -- Internal test cases linked to an external de-identified dataset (MIMIC-IV demo). Holds opaque test IDs only:
+            -- no source row, value or source identifier is ever copied into this database.
+            CREATE TABLE IF NOT EXISTS external_record_links (
+                patient_id TEXT PRIMARY KEY REFERENCES patients(id), source TEXT NOT NULL, source_version TEXT NOT NULL,
+                test_patient_id TEXT NOT NULL, test_encounter_id TEXT NOT NULL, created_by TEXT NOT NULL, created_at TEXT NOT NULL,
+                UNIQUE(source, test_encounter_id)
+            );
             CREATE TABLE IF NOT EXISTS doctors (
                 id TEXT PRIMARY KEY, name TEXT NOT NULL, specialty TEXT NOT NULL
             );
