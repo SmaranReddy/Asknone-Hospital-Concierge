@@ -1,6 +1,9 @@
 import html
 
 import streamlit as st
+
+from asknone_hospital import config as _config
+_config.load(secrets=st.secrets)   # .env / Streamlit secrets -> os.environ (server-side only), before anything reads settings
 from datetime import datetime, timezone
 
 from asknone_hospital import demo, llm_client

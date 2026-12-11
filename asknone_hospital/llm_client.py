@@ -81,6 +81,10 @@ def reset_status():
 
 
 def _describe(exc: Exception) -> str:
+    if isinstance(exc, TypeError) and "authentication" in str(exc).lower():
+        return "no Anthropic credentials (set ANTHROPIC_API_KEY or run `ant auth login`)"
+    if isinstance(exc, ImportError):
+        return "anthropic package not installed (pip install -r requirements.txt)"
     code = getattr(exc, "status_code", None)
     return type(exc).__name__ + (f" (HTTP {code})" if code else "")
 

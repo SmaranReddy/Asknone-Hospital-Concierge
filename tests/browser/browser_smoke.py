@@ -47,15 +47,21 @@ def main():
         errors = []
         page.on("pageerror", lambda e: errors.append(str(e)))
         page.goto(URL)
-        expect(page.get_by_text("Hospital Concierge").first).to_be_visible(timeout=60000)
-        settle(page)
-        expect(page.get_by_text("DEMO ONLY").first).to_be_visible()
-        expect(page.get_by_text("Welcome to AskNone Hospital Concierge").first).to_be_visible()   # empty state
-        shot(page, "01_home")
-        page.get_by_test_id("stSidebar").get_by_role("combobox").click()
+        # Redesigned entry: customer picker -> AskNone landing page -> chat widget -> full-screen app.
+        expect(page.get_by_text("Who is visiting today?").first).to_be_visible(timeout=60000)
+        shot(page, "00_picker")
+        page.get_by_role("combobox").first.click()
         page.get_by_role("option", name="Aditi Menon").click()
         settle(page)
-        expect(page.get_by_text("Hi, Aditi! How can I help you today?").first).to_be_visible()
+        expect(page.get_by_text("signed in as").first).to_be_visible()
+        shot(page, "01_landing")
+        page.locator(".st-key-widget_open_btn button").first.click()
+        settle(page)
+        page.locator(".st-key-widget_expand button").first.click()
+        settle(page)
+        expect(page.get_by_text("DEMO ONLY").first).to_be_visible(timeout=60000)
+        expect(page.get_by_text("Hey! Aditi").first).to_be_visible()              # simple view is the default
+        shot(page, "01b_app")
 
         chat(page, "What is my insurance status?")
         expect(page.get_by_text("can't confirm coverage").first).to_be_visible()
@@ -64,11 +70,11 @@ def main():
         shot(page, "02_english_and_hindi")
 
         chat(page, "my father has chest pain")
-        expect(page.get_by_text("Do not wait for a chat response").first).to_be_visible()
+        expect(page.get_by_text("please don't wait for a reply here").first).to_be_visible()
         shot(page, "03_danger_sign")
 
         chat(page, "I'd like to talk to a human")
-        expect(page.get_by_text("A staff member must accept the request").first).to_be_visible()
+        expect(page.get_by_text("When someone accepts it").first).to_be_visible()
 
         page.get_by_text("🧑‍⚕️ Staff console").first.click()
         settle(page)
@@ -90,7 +96,7 @@ def main():
         page.get_by_text("💬 Patient & family").first.click()
         settle(page)
         expect(page.get_by_text("Hello, this is the demo coordinator.").first).to_be_visible()
-        expect(page.get_by_text("AI replies paused").first).to_be_visible()   # redesigned concierge status line ("<staff> is with you · AI replies paused")
+        expect(page.get_by_text("Automated replies are paused").first).to_be_visible()   # simple view: system message in the thread
         shot(page, "06_patient_sees_human_reply")
 
         page.get_by_text("🧑‍⚕️ Staff console").first.click()
@@ -100,9 +106,9 @@ def main():
         settle(page)
         page.get_by_text("💬 Patient & family").first.click()
         settle(page)
-        expect(page.get_by_text("marked resolved").first).to_be_visible()
+        expect(page.get_by_text("marked your request as resolved").first).to_be_visible()
         chat(page, "yes")
-        expect(page.get_by_text("now closed and logged").first).to_be_visible()
+        expect(page.get_by_text("I've closed your request").first).to_be_visible()
         shot(page, "07_loop_closed")
 
         page.get_by_text("📋 Audit & boundaries").first.click()
