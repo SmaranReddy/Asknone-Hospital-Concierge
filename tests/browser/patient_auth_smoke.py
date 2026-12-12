@@ -1,7 +1,8 @@
 """Real-browser check of patient sign-in in DEMO mode (Chrome via Playwright). Not part of `unittest discover`.
 
-    # scratch DB + a scratch outbox file; demo mode is the development default
+    # scratch DB + a scratch outbox file + an operator key for the locked code panel; demo mode is the development default
     $env:ASKNONE_DB_PATH = "$PWD\\scratch.db"; $env:ASKNONE_DEV_OTP_OUTBOX = "$PWD\\scratch_otp.jsonl"
+    $env:ASKNONE_DEMO_OPERATOR_KEY = "<12+ characters>"     # the same value must be set for this script
     .venv\\Scripts\\python -m streamlit run app.py --server.port 8766 --server.headless true
     python tests/browser/patient_auth_smoke.py http://localhost:8766 scratch_otp.jsonl ./auth_shots
 
@@ -9,6 +10,7 @@ The script plays the demo operator: it reads each code from the outbox file (the
 and the operator panel show) and types it into the normal sign-in form. Codes are never printed. Exit code 0 = every check passed.
 """
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -169,7 +171,11 @@ def main():
         assert SECRET not in pb.content()
         shot(pb, "B_isolated"); step("B sees only B's own conversation; no staff console")
 
-        # 12. The demo-operator panel is on the internal staff side only and lists codes, never on a patient page.
+        # 12. The demo-operator panel is on the internal staff side only, locked by the operator key: a fresh session sees no
+        #     code until the key is typed; a patient page never shows it.
+        key = os.environ.get("ASKNONE_DEMO_OPERATOR_KEY", "")
+        assert len(key) >= 12, "set ASKNONE_DEMO_OPERATOR_KEY (the server's value) for step 12"
+        code_b = latest_code("2025550102")
         ops = browser.new_context(viewport={"width": 1400, "height": 1000}).new_page()
         ops.goto(URL)
         expect(ops.get_by_text("Sign in to AskNone").first).to_be_visible(timeout=60000)
@@ -178,9 +184,14 @@ def main():
         ops.get_by_text("🔑 Demo sign-in codes (operator)").first.click()
         settle(ops)
         expect(ops.get_by_text("Preconfigured demo accounts").first).to_be_visible(timeout=60000)
-        expect(ops.get_by_text("+12025550102").first).to_be_visible()
+        assert code_b not in ops.content(), "a code is visible before the operator key was entered"
+        shot(ops, "operator_panel_locked")
+        ops.get_by_label("Demo operator key").fill(key)
+        ops.get_by_role("button", name="Unlock").click()
+        settle(ops)
+        expect(ops.get_by_text("Latest code per number").first).to_be_visible(timeout=60000)
         assert pb.get_by_text("Demo sign-in codes").count() == 0
-        shot(ops, "operator_panel"); step("demo-operator panel only on the staff side")
+        shot(ops, "operator_panel_unlocked"); step("demo-operator panel: staff side only, locked until the operator key is entered")
 
         assert not errors, errors
         browser.close()

@@ -14,11 +14,11 @@ Last verified: **11 Dec 2026** on branch `integration/asknone-prototype` (merge 
 **12 Dec 2026, branch `feat/patient-otp-auth` (cut from `feat/mimic-data-validation` at `2bb9f61`):**
 - **Patient sign-in, DEMO mode only (ADR-007, `PATIENT_AUTHENTICATION.md`):**
   - phone + one-time code + server-side session;
-  - 8 preconfigured demo accounts on reserved fictional numbers; no SMS is ever sent; codes go only to the local operator (console, staff-side panel);
+  - 8 preconfigured demo accounts on reserved fictional numbers; no SMS is ever sent; codes go only to the local operator (server console; optional staff-side panel locked by `ASKNONE_DEMO_OPERATOR_KEY`);
   - `PatientScope` service boundary; verified attendant delegations;
   - production refuses demo configuration and fails closed.
-- **Tests:** full suite **Ran 597 tests, OK** (530 earlier + 67 new: `test_patient_auth.py` 52, `test_patient_auth_ui.py` 12, `test_patient_scope_static.py` 3). Existing tests that used the removed patient picker, the typed family name or the in-session staff console were migrated (listed in `TEST_REPORT.md`). Their assertions were kept, and the name-based cases now also assert that a name alone no longer verifies.
-- **Browser (real Chrome, scratch DBs, Claude off):** `patient_auth_smoke.py` **PASSED** (12 steps: sign-in, wrong code, chat, refresh, continuity, sign-out, the old conversation unreachable, a second patient isolated, operator panel staff-side only). `browser_smoke.py` and `live_update_smoke.py` **PASSED** after migrating to sign-in plus a separate staff session. `mimic_view_smoke.py` (6 steps) and `mimic_access_smoke.py` (11 steps) **PASSED** against the real import.
+- **Tests:** full suite **Ran 600 tests, OK** (530 earlier + 70 new: `test_patient_auth.py` 53, `test_patient_auth_ui.py` 14, `test_patient_scope_static.py` 3). Existing tests that used the removed patient picker, the typed family name or the in-session staff console were migrated (listed in `TEST_REPORT.md`). Their assertions were kept, and the name-based cases now also assert that a name alone no longer verifies.
+- **Browser (real Chrome, scratch DBs, Claude off):** `patient_auth_smoke.py` **PASSED** (12 steps: sign-in, wrong code, chat, refresh, continuity, sign-out, the old conversation unreachable, a second patient isolated, operator panel staff-side only and locked until the operator key is entered). `browser_smoke.py` and `live_update_smoke.py` **PASSED** after migrating to sign-in plus a separate staff session. `mimic_view_smoke.py` (6 steps) and `mimic_access_smoke.py` (11 steps) **PASSED** against the real import.
 - **Claude:** `scripts/llm_smoke.py` was run against the live API on this machine on 12 Dec 2026, with the user's own key: **7/7 call sites passed**, synthetic text only.
 - **Not built:** a production SMS adapter, the hospital identity resolver, staff authentication, a staff screen for delegations.
 
@@ -71,7 +71,7 @@ Last verified: **11 Dec 2026** on branch `integration/asknone-prototype` (merge 
 | MIMIC access control | Partial | `mimic/access.py` (ADR-006): server-side grants file (`ASKNONE_MIMIC_ACCESS_FILE`, strict, deny by default), per-patient or per-admission scope enforced on every service read, and allowed/denied reads audited (opaque IDs). **Identity is self-asserted**: there is no staff authentication, so the boundary works but anyone who can open the page can claim any listed identity. Needs hospital staff SSO (OIDC + MFA) and a real assignment source. |
 | MIMIC real-data validation | Implemented | `scripts/validate_mimic.py`: 46 counts-only checks over the real import (lookup, mapping, history including both discharge times, labs, orphans, authorization, isolation, re-import stability, DB unchanged) |
 | Synthetic coordination scenarios | Implemented | `synthetic_scenarios.py`: fabricated messages for the 9 coordination categories MIMIC lacks, routing enforced by tests. 2 phrasings documented as not understood (`KNOWN_GAPS`) |
-| Tests | Implemented | 597 `unittest` tests (incl. wire-level LLM tests, scenarios A-G with the model on, and patient sign-in), plus manual Playwright scripts in `tests/browser/` |
+| Tests | Implemented | 600 `unittest` tests (incl. wire-level LLM tests, scenarios A-G with the model on, and patient sign-in), plus manual Playwright scripts in `tests/browser/` |
 | Deployment | Partial | `Dockerfile` (not yet built), `.env.example`, `asknone_hospital/config.py` (`.env` / Streamlit secrets → env). Streamlit binds all interfaces by default: a local run is reachable on the LAN. |
 
 ## Production backend (see `BACKEND_ARCHITECTURE_AND_IMPLEMENTATION_PLAN.md`)

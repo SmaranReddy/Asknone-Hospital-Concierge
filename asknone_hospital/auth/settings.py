@@ -113,6 +113,8 @@ def validate_startup(env=None) -> list:
             problems.append("production refuses ASKNONE_DEV_OTP_OUTBOX: codes must never be written to a file")
         if (_env(env).get("ASKNONE_DEMO_IDENTITY_FILE") or "").strip():
             problems.append("production refuses ASKNONE_DEMO_IDENTITY_FILE: demo accounts are not hospital-verified")
+        if (_env(env).get("ASKNONE_DEMO_OPERATOR_KEY") or "").strip():
+            problems.append("production refuses ASKNONE_DEMO_OPERATOR_KEY: there is no demo code panel in production")
     return problems
 
 
@@ -122,6 +124,25 @@ def is_demo(env=None) -> bool:
         return otp_mode(env) == "demo" or identity_mode(env) == "demo"
     except StartupError:
         return False
+
+
+MIN_OPERATOR_KEY_LENGTH = 12
+
+
+def demo_operator_key(env=None) -> str:
+    """Key that unlocks the demo-operator code panel. Empty (the default) = the panel is off and codes are only in the server
+    console. Demo OTP mode only; too-short keys count as unset."""
+    if otp_mode_or_none(env) != "demo":
+        return ""
+    key = (_env(env).get("ASKNONE_DEMO_OPERATOR_KEY") or "").strip()
+    return key if len(key) >= MIN_OPERATOR_KEY_LENGTH else ""
+
+
+def otp_mode_or_none(env=None):
+    try:
+        return otp_mode(env)
+    except StartupError:
+        return None
 
 
 def demo_console_enabled(env=None) -> bool:

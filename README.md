@@ -51,8 +51,8 @@ The Streamlit theme is pinned to dark in `.streamlit/config.toml` because the ap
 
 Patients sign in with a mobile number and a one-time code (`PATIENT_AUTHENTICATION.md`, ADR-007). There is no patient picker.
 Outside production the app runs in **DEMO mode**: no SMS is sent, the 8 synthetic patients have reserved fictional numbers
-**+1 202 555 0101 … 0108** (PT-1001 … PT-1008), and each code goes only to the local operator, through the server console and
-the staff-side "🔑 Demo sign-in codes (operator)" panel. The patient still types it into the sign-in form. The UI shows
+**+1 202 555 0101 … 0108** (PT-1001 … PT-1008), and each code goes only to the local operator, through the server console
+(optionally also a staff-side panel locked by `ASKNONE_DEMO_OPERATOR_KEY`). The patient still types it into the sign-in form. The UI shows
 "DEMO MODE — TEST IDENTITY, NOT HOSPITAL-VERIFIED". Production (`ASKNONE_ENV=production`) refuses demo settings, and it fails
 closed until an approved SMS provider and the hospital identity source exist.
 
@@ -141,7 +141,7 @@ This adds an internal staff section showing de-identified historical admissions,
 ## Run the tests
 
 ```bash
-python -m unittest discover -s tests -v        # 530 tests, ~265 s, no network
+python -m unittest discover -s tests -v        # 600 tests, ~180-265 s, no network
 python -m compileall -q asknone_hospital app.py tests
 ```
 
@@ -149,6 +149,7 @@ Real-browser smoke tests (optional; need `pip install playwright` and the Chrome
 The scripts read the demo codes from a local outbox file:
 
 ```bash
+export ASKNONE_DEMO_OPERATOR_KEY=<any 12+ characters>   # same value for the server and patient_auth_smoke.py (step 12)
 ASKNONE_DB_PATH=./scratch.db ASKNONE_DEMO=0 ASKNONE_DEV_OTP_OUTBOX=./scratch_otp.jsonl streamlit run app.py --server.port 8765 --server.headless true &
 python tests/browser/patient_auth_smoke.py http://localhost:8765 ./scratch_otp.jsonl ./auth_shots   # 12-step sign-in check
 python tests/browser/browser_smoke.py http://localhost:8765 ./browser_shots ./scratch_otp.jsonl

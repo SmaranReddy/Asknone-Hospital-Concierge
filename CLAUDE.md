@@ -39,7 +39,7 @@ The PDF says "corrections train the agent". Implement that as reviewed changes t
 
 ## 3. Current state, in brief (detail lives in `IMPLEMENTATION_STATUS.md`)
 
-There is **one Streamlit prototype process** (`app.py`, `ui/`) that calls the Python package `asknone_hospital/` directly. Streamlit is the only frontend (ADR-004). It uses SQLite with deterministic keyword/regex NLU and English and Hindi templates; optional Claude wording/understanding through `llm_client.py`. Optional, internal MIMIC-IV Demo test data in a separate read-only SQLite (`asknone_hospital/mimic/`, off unless `ASKNONE_MIMIC_DB_PATH` is set; `DATASETS.md`). Every MIMIC read goes through `mimic/access.py` (grants file `ASKNONE_MIMIC_ACCESS_FILE`, deny by default; the identity is self-asserted, not authenticated; ADR-006). **Patient sign-in** (`asknone_hospital/auth/`, ADR-007, `PATIENT_AUTHENTICATION.md`): phone plus one-time code plus a server-side session, **demo mode only**. It uses 8 fabricated accounts on reserved fictional numbers (+1 202 555 0101 … 0108 → PT-1001 … PT-1008). No SMS is ever sent; codes go to the local operator only (console, staff-side panel). Patient screens reach data only through `PatientScope`. Family access needs a verified delegation. 597 `unittest` tests exist.
+There is **one Streamlit prototype process** (`app.py`, `ui/`) that calls the Python package `asknone_hospital/` directly. Streamlit is the only frontend (ADR-004). It uses SQLite with deterministic keyword/regex NLU and English and Hindi templates; optional Claude wording/understanding through `llm_client.py`. Optional, internal MIMIC-IV Demo test data in a separate read-only SQLite (`asknone_hospital/mimic/`, off unless `ASKNONE_MIMIC_DB_PATH` is set; `DATASETS.md`). Every MIMIC read goes through `mimic/access.py` (grants file `ASKNONE_MIMIC_ACCESS_FILE`, deny by default; the identity is self-asserted, not authenticated; ADR-006). **Patient sign-in** (`asknone_hospital/auth/`, ADR-007, `PATIENT_AUTHENTICATION.md`): phone plus one-time code plus a server-side session, **demo mode only**. It uses 8 fabricated accounts on reserved fictional numbers (+1 202 555 0101 … 0108 → PT-1001 … PT-1008). No SMS is ever sent; codes go to the local operator only (server console; optional staff-side panel locked by `ASKNONE_DEMO_OPERATOR_KEY`). Patient screens reach data only through `PatientScope`. Family access needs a verified delegation. 600 `unittest` tests exist.
 
 **It does not have:**
 - an HTTP API;
@@ -109,7 +109,7 @@ The production backend in `BACKEND_ARCHITECTURE_AND_IMPLEMENTATION_PLAN.md` is a
 ```powershell
 .\run_demo.bat                                            # create .venv, install requirements, start the app
 .venv\Scripts\python -m streamlit run app.py              # http://localhost:8501  (health: /_stcore/health)
-.venv\Scripts\python -m unittest discover -s tests -v     # full suite: 597 tests, ~180-265 s, no network
+.venv\Scripts\python -m unittest discover -s tests -v     # full suite: 600 tests, ~180-265 s, no network
 .venv\Scripts\python -I scripts\import_mimic.py --source data\external\src\mimic-iv-clinical-database-demo-2.2   # MIMIC import
 .venv\Scripts\python -I scripts\validate_mimic.py --source data\external\src\mimic-iv-clinical-database-demo-2.2   # real-data validation, counts only
 .venv\Scripts\python scripts\llm_smoke.py                 # LIVE Claude check, synthetic text, needs credentials
@@ -119,7 +119,7 @@ $env:ASKNONE_DB_PATH = "$PWD\scratch.db"                  # ALWAYS set before a 
 
 - **Opening the default DB migrates `data/asknone_demo.db` in place.** Tests use temporary DBs (`tests/helpers.py`). Manual runs must set `ASKNONE_DB_PATH`.
 - Optional browser checks (Playwright is not a dependency): run the server with `ASKNONE_DEV_OTP_OUTBOX=<scratch file>`, then `tests/browser/patient_auth_smoke.py <url> <outbox> <outdir>` (12-step sign-in), `browser_smoke.py <url> <outdir> <outbox>`, `live_update_smoke.py <url> <outdir> <outbox>`.
-- Demo sign-in: type a demo number (+1 202 555 0101 … 0108). The code is printed to the server console and listed under "🔑 Demo sign-in codes (operator)" in the staff surface.
+- Demo sign-in: type a demo number (+1 202 555 0101 … 0108). The code is printed to the server console. The staff-side "🔑 Demo sign-in codes (operator)" panel shows it only when `ASKNONE_DEMO_OPERATOR_KEY` is set and typed in. The browser check needs the same key in its environment.
 - There are no backend, Alembic or PostgreSQL commands yet. Add them here once they exist **and have been run**.
 
 ## 8. Prototype conventions (until superseded; record any change in `DATABASE_DESIGN.md`)

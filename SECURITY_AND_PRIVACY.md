@@ -14,10 +14,10 @@
   - Server-side sessions: random token stored as SHA-256, 15-minute idle and 8-hour absolute expiry, server-side logout.
   - Persistent challenge state, so a restart cannot revive a used or expired code. Audit records never hold a code, a full number or a token.
   - Patients map to numbers through a separate identity resolver. Demo: 8 fabricated accounts on reserved fictional numbers, never MIMIC IDs.
-  - **Demo mode never sends an SMS.** Codes go only to the local demo operator (server console, staff-side panel). The UI shows "DEMO MODE — TEST IDENTITY, NOT HOSPITAL-VERIFIED".
+  - **Demo mode never sends an SMS.** Codes go only to the local demo operator: the server console by default. An optional staff-side panel is off unless `ASKNONE_DEMO_OPERATOR_KEY` is set, and it must be unlocked with that key per session, because the staff sections are unauthenticated. The UI shows "DEMO MODE — TEST IDENTITY, NOT HOSPITAL-VERIFIED".
 - **Service-layer patient scope:** the patient UI reaches data only through `PatientScope`. It re-authenticates on every call, checks every ID against the session's patient, has no staff operations, and audits denials as `privacy.patient_scope_denied`. Static and dynamic tests enforce it.
 - **Family/attendant access only through a verified delegation:** patient, attendant phone, permissions, expiry, revocation and audit. A typed name verifies nothing. Without `view_record`, an attendant gets no record details and cannot write memory.
-- **Production refuses demo configuration:** demo OTP, demo identities, the combined staff/patient surface, an OTP outbox file, or a missing or weak secret. With valid settings it still fails closed, because no SMS adapter or hospital identity resolver exists.
+- **Production refuses demo configuration:** demo OTP, demo identities, the combined staff/patient surface, an OTP outbox file, a demo operator key, or a missing or weak secret. With valid settings it still fails closed, because no SMS adapter or hospital identity resolver exists.
 - **Claude never receives phone numbers, codes or tokens** (tested on the real request bodies over a mock transport).
 - **Memory contains administrative facts only.** It uses fixed vocabularies and validated short values. Clinical words are rejected. Every fact carries its source and status.
 - **Write auditing:** handoff transitions, memory changes, safety, privacy and content-review events are all audited.
@@ -29,6 +29,7 @@
 - **Patient sign-in exists only in demo mode.** There is no approved SMS provider and no hospital identity source. Both fail closed, and the demo accounts are test identities.
 - **Streamlit session ≠ HTTP-only cookie.** The token sits in server-side `st.session_state`. It is never in a URL or browser storage, but a refresh means signing in again, and there is no CSRF or cookie hardening layer because there is no HTTP API.
 - Rate limits are per number only; there are no per-IP or per-device limits.
+- A future SMS provider call happens only for registered numbers. The timing difference would reveal registration unless sends are queued or padded (to fix before production).
 - No staff screen yet to record or revoke attendant delegations.
 - **No staff authentication:**
   - staff identity is free text, and owner checks are string comparisons;

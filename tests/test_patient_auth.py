@@ -511,6 +511,14 @@ class Configuration(unittest.TestCase):
         self.assertTrue(any("IDENTITY_MODE=demo" in p for p in settings.validate_startup({**self.PROD, "ASKNONE_IDENTITY_MODE": "demo"})))
         self.assertTrue(any("APP_SURFACE=all" in p for p in settings.validate_startup({**self.PROD, "ASKNONE_APP_SURFACE": "all"})))
         self.assertTrue(any("OUTBOX" in p for p in settings.validate_startup({**self.PROD, "ASKNONE_DEV_OTP_OUTBOX": "x.jsonl"})))
+        self.assertTrue(any("OPERATOR_KEY" in p
+                            for p in settings.validate_startup({**self.PROD, "ASKNONE_DEMO_OPERATOR_KEY": "k" * 20})))
+
+    def test_operator_key_is_demo_only_and_must_be_long_enough(self):
+        self.assertEqual(settings.demo_operator_key({}), "")                                 # off by default
+        self.assertEqual(settings.demo_operator_key({"ASKNONE_DEMO_OPERATOR_KEY": "short"}), "")
+        self.assertEqual(settings.demo_operator_key({"ASKNONE_DEMO_OPERATOR_KEY": "k" * 12}), "k" * 12)
+        self.assertEqual(settings.demo_operator_key({"ASKNONE_OTP_MODE": "provider", "ASKNONE_DEMO_OPERATOR_KEY": "k" * 20}), "")
 
     def test_production_needs_explicit_modes_and_a_strong_secret(self):
         problems = settings.validate_startup({"ASKNONE_ENV": "production"})

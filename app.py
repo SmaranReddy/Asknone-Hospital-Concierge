@@ -1,3 +1,4 @@
+import hmac
 import html
 
 import streamlit as st
@@ -93,7 +94,8 @@ def set_view(view):
 auth, auth_error = auth_runtime.build(store)
 # Session keys that identify the patient or their conversation: cleared on sign-in, sign-out and expiry. (Widget display preferences
 # such as the detailed-view toggle hold no patient data and stay.)
-PATIENT_STATE_KEYS = ("auth_token", "conversation_id", "conversation_patient_id", "widget_open", "widget_journey", "_live_fp")
+PATIENT_STATE_KEYS = ("auth_token", "conversation_id", "conversation_patient_id", "widget_open", "widget_journey", "_live_fp",
+                      "demo_operator_ok")   # the operator unlock never carries into or out of a patient session
 
 
 def clear_patient_state():
@@ -514,25 +516,48 @@ if staff_allowed and mimic.enabled() and nav == MIMIC_NAV:
     mimic_view.render(store, safe_send)   # test cases are driven from here (staff simulation); they have no patient sign-in
 
 # ---------- Demo operator panel (internal surface only; demo OTP mode only) ----------
+def _demo_operator_unlocked() -> bool:
+    """The code panel is a stand-in for the patient's phone, so it is locked: it needs ASKNONE_DEMO_OPERATOR_KEY (off by default;
+    the server console is the default channel) and the operator must type that key in this session. Constant-time compare."""
+    key = auth_settings.demo_operator_key()
+    if not key:
+        st.info("The demo-operator panel is off. Demo codes are printed in the server console where the app was started. To use "
+                "this panel on a local demo machine, set ASKNONE_DEMO_OPERATOR_KEY (12+ characters) and restart.")
+        return False
+    if st.session_state.get("demo_operator_ok"):
+        return True
+    entered = st.text_input("Demo operator key", type="password", key="demo_operator_key_input")
+    if st.button("Unlock", key="demo_operator_unlock"):
+        if hmac.compare_digest(entered.encode("utf-8"), key.encode("utf-8")):
+            st.session_state["demo_operator_ok"] = True
+            st.rerun()
+        store.audit(None, None, None, "demo-operator", "auth.demo_panel_denied", {})
+        st.error("That key is not right.")
+    return False
+
+
 if staff_allowed and DEMO_CODES_NAV in NAV and nav == DEMO_CODES_NAV:
     from asknone_hospital.auth.identity import DEMO_ACCOUNTS
     from asknone_hospital.auth.otp import demo_recent_codes
     st.subheader("Demo sign-in codes (local demo operator)")
     st.warning(f"**{auth_settings.DEMO_NOTICE}**. No SMS is sent in demo mode. The patient types the code into the normal sign-in "
-               "form; this panel only replaces the text message. It is never shown inside a patient session or on the "
-               "patient-only surface (ASKNONE_APP_SURFACE=patient). Codes are random, expire after 5 minutes and work once.")
+               "form; this panel only replaces the text message. It needs the demo operator key, and it is never shown inside a "
+               "patient session or on the patient-only surface (ASKNONE_APP_SURFACE=patient). Codes are random, expire after 5 "
+               "minutes and work once.")
     st.markdown("**Preconfigured demo accounts** (fictional 555-01XX numbers, synthetic patients only)")
     names = {p["id"]: p["name"] for p in store.list_patients()}
     st.table([{"Demo number": a["phone"], "Patient": names.get(a["patient_id"], a["patient_id"])} for a in DEMO_ACCOUNTS])
-    codes = demo_recent_codes()
-    st.markdown("**Latest code per number** (not yet expired; only a code marked *waiting* can still sign in)")
-    if codes:
-        st.table([{"Demo number": c["phone"], "Code": c["code"], "Status": auth.code_status(c["phone"], c["code"]) if auth else "unknown",
-                   "Expires (UTC)": c["expires_at"].strftime("%H:%M:%S")} for c in codes])
-    else:
-        st.info("No unexpired codes. Ask for a code on the sign-in screen, then refresh this panel.")
-    if st.button("Refresh", key="demo_codes_refresh"):
-        st.rerun()
+    codes = demo_recent_codes() if _demo_operator_unlocked() else None
+    if codes is not None:                                   # unlocked by the operator key in this session
+        if codes:
+            st.markdown("**Latest code per number** (not yet expired; only a code marked *waiting* can still sign in)")
+            st.table([{"Demo number": c["phone"], "Code": c["code"],
+                       "Status": auth.code_status(c["phone"], c["code"]) if auth else "unknown",
+                       "Expires (UTC)": c["expires_at"].strftime("%H:%M:%S")} for c in codes])
+        else:
+            st.info("No unexpired codes. Ask for a code on the sign-in screen, then refresh this panel.")
+        if st.button("Refresh", key="demo_codes_refresh"):
+            st.rerun()
 
 # ---------- Live updates (polling) ----------
 # A staff reply, an ownership change or a new request written by ANOTHER browser session appears here without the user acting.

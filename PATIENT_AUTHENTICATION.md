@@ -22,13 +22,23 @@ We have no hospital patient phone numbers and no SMS provider yet, so the produc
 |---|---|
 | Accounts | 8 preconfigured demo accounts, `DEMO_ACCOUNTS` in `asknone_hospital/auth/identity.py`. They map reserved fictional numbers **+1 202 555-0101 … 0108** to the 8 synthetic patients PT-1001 … PT-1008 (in order: Aditi Menon, Kabir Sethi, Sara Iyer, Dev Malhotra, Meera Kulkarni, Arjun Rao, Farida Khan, Rahul Verma). They are never MIMIC IDs. |
 | Codes | Random 6 digits (`secrets`), 5-minute expiry, single use. They are the same codes and the same rules as production. |
-| Delivery | **No SMS, ever.** The demo provider refuses any number outside the fictional 555-01XX range. The code goes only to the **local demo operator**: (a) the server console (stderr, `ASKNONE_DEMO_OTP_CONSOLE=1`, on by default); (b) the "🔑 Demo sign-in codes (operator)" panel in the internal staff surface; (c) optionally a local file (`ASKNONE_DEV_OTP_OUTBOX`) for the automated browser test. |
+| Delivery | **No SMS, ever.** The demo provider refuses any number outside the fictional 555-01XX range. The code goes only to the **local demo operator**: (a) the server console (stderr, `ASKNONE_DEMO_OTP_CONSOLE=1`, on by default; this is the default channel); (b) optionally, the "🔑 Demo sign-in codes (operator)" panel in the internal staff surface, **locked** by `ASKNONE_DEMO_OPERATOR_KEY` (see below); (c) optionally a local file (`ASKNONE_DEV_OTP_OUTBOX`) for the automated browser test. |
 | Patient | Still types the code into the normal sign-in form. Authentication is not bypassed. |
 | Notice | "DEMO MODE — TEST IDENTITY, NOT HOSPITAL-VERIFIED" appears on the sign-in screen, the landing page, the signed-in sidebar and the operator panel. |
 
-The operator panel appears only in a session where **no patient is signed in**, the surface is `all` and the OTP mode is
-`demo`. A patient session never shows it, and neither does the patient-only surface. The panel itself is not authenticated, like
-the rest of the prototype's staff sections, so it is acceptable only on a local demo machine.
+**Why the panel is locked.** The prototype's staff sections are not authenticated. On the local `all` surface anyone who can
+open the app can reach them, through the "Hospital staff" button or as a visitor. An open code panel would therefore turn the
+code into a formality. So:
+
+- The panel is **off by default**. Codes are then only in the server console.
+- It is enabled only when `ASKNONE_DEMO_OPERATOR_KEY` (12+ characters) is set. Even then it shows codes only after the operator
+  types that key in the same browser session. The comparison is constant-time, and a wrong key is audited as
+  `auth.demo_panel_denied`.
+- It appears only in a session where **no patient is signed in**, with the surface `all` and the OTP mode `demo`. A patient
+  session never renders it, even with planted session values, and neither does the patient-only surface.
+- Production refuses `ASKNONE_DEMO_OPERATOR_KEY`. Signing a patient in or out clears the unlock.
+
+Run the demo on a machine you control, bound to localhost (`--server.address 127.0.0.1`).
 
 ### Running a demo
 
@@ -36,8 +46,9 @@ the rest of the prototype's staff sections, so it is acceptable only on a local 
 $env:ASKNONE_DB_PATH = "$PWD\scratch.db"
 .venv\Scripts\python -m streamlit run app.py
 # On the sign-in screen type +1 202 555 0101 → "Send code".
-# Read the code in the server console (or open "Hospital staff: internal console" → "🔑 Demo sign-in codes" in another tab).
-# Type it into the sign-in form.
+# Read the code in the server console. (Optional panel: set ASKNONE_DEMO_OPERATOR_KEY before starting, then in another tab open
+# "Hospital staff: internal console" → "🔑 Demo sign-in codes" and type the key.)
+# Type the code into the sign-in form.
 ```
 
 To try ambiguous or inactive accounts, point `ASKNONE_DEMO_IDENTITY_FILE` at a local JSON file. It is git-ignored and must contain
@@ -65,7 +76,7 @@ all stop the app from starting sign-in.
 | Concurrency | Verification runs in one `BEGIN IMMEDIATE` transaction: of concurrent verifications of one code, exactly one wins |
 | Sessions | 32-byte random token (`secrets.token_urlsafe`), stored as SHA-256; 15-minute idle and 8-hour absolute expiry (configurable); logout ends the session server-side; the live-update poll does not extend the idle window |
 | Attendants | Every request re-checks that the delegation is active. Revoking or expiring it ends the attendant's sessions |
-| Audit | `auth.otp_requested`, `auth.otp_failed`, `auth.otp_rate_limited`, `auth.otp_delivery_failed`, `auth.no_account`, `auth.signed_in`, `auth.signed_out`, `auth.session_ended`, `delegation.created`, `delegation.revoked`, `privacy.patient_scope_denied`. Records never contain a code, a full phone number or a token |
+| Audit | `auth.otp_requested`, `auth.otp_failed`, `auth.otp_rate_limited`, `auth.otp_delivery_failed`, `auth.no_account`, `auth.signed_in`, `auth.signed_out`, `auth.session_ended`, `delegation.created`, `delegation.revoked`, `privacy.patient_scope_denied`, `auth.demo_panel_denied`. Records never contain a code, a full phone number or a token |
 | Logs and errors | No code in an application log, an error message or a page. The single exception is the demo-mode console line, for the local operator, which only exists for fictional numbers |
 | Claude | Never receives phone numbers, codes or tokens (`test_no_phone_code_or_token_reaches_the_model` checks the real request bodies over a mock transport). The auth package never imports MIMIC |
 
@@ -95,6 +106,7 @@ patient signed in. MIMIC keeps its own grants file (ADR-006). MIMIC test cases h
 | `ASKNONE_APP_SURFACE` | `all` (dev) / `patient` (prod) | `all` = sign-in plus the unauthenticated staff sections; `patient` = sign-in only |
 | `ASKNONE_AUTH_SECRET` | random per process (dev) / *required* (prod) | HMAC key, 32+ characters |
 | `ASKNONE_DEMO_OTP_CONSOLE` | `1` | print demo codes to the server console |
+| `ASKNONE_DEMO_OPERATOR_KEY` | empty (panel off) | 12+ characters; enables the staff-side code panel, which must be unlocked with it per session |
 | `ASKNONE_DEMO_IDENTITY_FILE` | empty | local fabricated accounts instead of the built-in ones |
 | `ASKNONE_DEV_OTP_OUTBOX` | empty | append demo codes to a local file (browser test) |
 | `ASKNONE_SMS_PROVIDER` | empty | registered SMS adapter name (none exist) |
@@ -106,7 +118,7 @@ patient signed in. MIMIC keeps its own grants file (ADR-006). MIMIC test cases h
 - the OTP mode is not `provider`;
 - the identity mode is not `hospital`;
 - the surface is not `patient`;
-- an outbox file or a demo identity file is set;
+- an outbox file, a demo identity file or a demo operator key is set;
 - the secret is missing or short.
 
 Even with a valid production configuration, sign-in **fails closed**:
@@ -123,11 +135,18 @@ The page says sign-in is unavailable and shows no form. Nothing pretends an SMS 
   session. It is never in a URL or browser storage, but a browser refresh opens a new session and the patient must sign in
   again. The conversation itself is kept and reopens after the next sign-in. A production HTTP API would use a `Secure;
   HttpOnly; SameSite` cookie instead (`API_REFERENCE.md` draft v1).
-- **Staff are still not authenticated.** The staff console, the MIMIC section and the demo operator panel are unauthenticated
-  internal sections in `ASKNONE_APP_SURFACE=all`. Production must run `patient` and needs real staff authentication (planned).
+- **Staff are still not authenticated.** The staff console, journey/audit views and the MIMIC section are unauthenticated
+  internal sections in `ASKNONE_APP_SURFACE=all`. Anyone who can open the app reaches them from the sign-in screen ("Hospital
+  staff" button or "Continue as a visitor"). Only the demo code panel has its own lock (the operator key). Production must run
+  `patient` and needs real staff authentication (planned).
 - **No production SMS provider or hospital identity source.** Both need the hospital and a vendor: the approved SMS gateway
   and its DLT/sender registration, the source of registered mobile numbers, and how mismatches are handled at the help desk.
 - **Delegations are created in code** (`auth/delegations.create_delegation`, used by tests and the synthetic scenario). There
   is no staff screen to record or revoke one yet. The hospital must define how an attendant is verified at the desk.
 - Rate limits are per number only. Per-IP and per-device limits need the HTTP layer.
+- In development without `ASKNONE_AUTH_SECRET`, the HMAC key changes per process. A restart therefore resets per-number
+  cooldowns and rate limits, and pending codes stop verifying. Sessions are unaffected.
+- **For the future SMS integration:** `request_code` calls the provider only for registered numbers. Against a real gateway the
+  extra latency would reveal registration. Provider sends must be queued (asynchronous), or response times padded, before
+  production.
 - A patient with several numbers, shared family phones and number changes need hospital policy before production.

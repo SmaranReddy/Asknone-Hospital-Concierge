@@ -4,15 +4,15 @@
 
 | Check | Command | Result |
 |---|---|---|
-| Whole suite | `.venv\Scripts\python -m unittest discover -s tests` | **Ran 597 tests, OK** (530 earlier + 67 new), 178 s, no network |
+| Whole suite | `.venv\Scripts\python -m unittest discover -s tests` | **Ran 600 tests, OK** (530 earlier + 70 new), 209 s, no network |
 | Compile | `python -m compileall -q asknone_hospital app.py tests ui` | OK |
-| Patient sign-in, real browser | `tests/browser/patient_auth_smoke.py http://127.0.0.1:8766 <outbox> <shots>` (scratch DB, `ASKNONE_USE_LLM=0`) | **PASSED**, 12 steps |
+| Patient sign-in, real browser | `tests/browser/patient_auth_smoke.py http://127.0.0.1:8766 <outbox> <shots>` (scratch DB, `ASKNONE_USE_LLM=0`, throwaway `ASKNONE_DEMO_OPERATOR_KEY`) | **PASSED**, 12 steps (step 12: no code visible before the key is entered) |
 | Patient chat + staff takeover, real browser | `tests/browser/browser_smoke.py … <outbox>` (`ASKNONE_DEMO=0`) | **PASSED** (staff in a second browser session) |
 | Live updates across sessions, real browser | `tests/browser/live_update_smoke.py … <outbox>` | **PASSED** (the reload now signs in again and lands in the staff-owned thread) |
 | MIMIC, real browser | `mimic_view_smoke.py`, `mimic_access_smoke.py` against the real import | **PASSED** (6 and 11 steps) |
 
-**New tests (67):**
-- `test_patient_auth.py` (52):
+**New tests (70):**
+- `test_patient_auth.py` (53):
   - valid, wrong, malformed, expired and reused codes; lockout after 5 attempts; cooldown; superseded codes; hourly/daily limits; unknown numbers;
   - E.164 normalisation; no raw code or number stored; audit without codes; concurrent verification (exactly one wins);
   - demo accounts are fabricated; ambiguous, inactive and unknown accounts; registry validation; the demo provider refuses real-looking numbers; console output only when enabled;
@@ -21,13 +21,15 @@
   - attendant with no delegation, chat-only, view_record, revoked and expired; a typed name verifies nothing; a patient who is also an attendant is ambiguous;
   - continuity after login; takeover pauses the AI while the emergency answer still goes out;
   - **no phone number, code or token in Claude request bodies** (real SDK, mock transport);
-  - production refusals and fail-closed behaviour; provider contract and delivery failure; operator-panel status.
-- `test_patient_auth_ui.py` (12, AppTest through the real screens):
+  - production refusals (including the operator key) and fail-closed behaviour; operator key demo-only and 12+ characters; provider contract and delivery failure; operator-panel status.
+- `test_patient_auth_ui.py` (14, AppTest through the real screens):
   - the sign-in screen has no picker and shows the demo notice; the code is never on screen;
   - wrong code → lockout → resend disabled; an unknown number gets the same screen;
   - **two demo patients cannot reach each other's conversations**, even with a planted conversation ID;
   - a patient session never renders the staff console; logout plus replaying the old token; session expiry;
-  - the operator panel is staff-side only and shows waiting/used; production with demo OTP refuses to start; production without providers fails closed; the patient-only surface.
+  - **without an operator key no session can read codes** (the staff button and the visitor route); with a key: locked until it is typed, a wrong key is refused and audited, another session stays locked;
+  - the unlocked panel is staff-side only and shows waiting/used; a patient session with planted panel values shows no code;
+  - production with demo OTP refuses to start; production without providers fails closed; the patient-only surface.
 - `test_patient_scope_static.py` (3): the patient UI calls only `PatientScope` methods and never imports storage, MIMIC or the agent; the auth package never imports MIMIC.
 
 **Existing tests changed (the old entry paths no longer exist; assertions kept):**

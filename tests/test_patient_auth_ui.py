@@ -19,6 +19,8 @@ from tests.auth_helpers import PHONES
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 APP = os.path.join(ROOT, "app.py")
 STAFF_NAV = "🧑‍⚕️ Staff console"
+OPERATOR_NAV = "🔑 Demo sign-in codes (operator)"
+OPERATOR_KEY = "local-demo-operator-key"
 
 
 class SignInUi(unittest.TestCase):
@@ -191,14 +193,60 @@ class SignInUi(unittest.TestCase):
         self.assertIn("session has ended", self.page(at))
         self.assertEqual(len(at.chat_input), 0)
 
+    def operator_panel(self):
+        staff = AppTest.from_file(APP, default_timeout=60)
+        staff.session_state["view"] = "app"
+        staff.session_state["nav"] = OPERATOR_NAV
+        staff.run()
+        self.ok(staff)
+        return staff
+
+    def everything(self, at) -> str:
+        return self.page(at) + " ".join(str(t.value) for t in at.table)
+
+    def test_without_an_operator_key_no_session_can_read_codes(self):
+        """The default local surface lets anyone open the (unauthenticated) staff sections, so the code panel must be locked:
+        without ASKNONE_DEMO_OPERATOR_KEY it is off and codes exist only in the server console."""
+        a = self.app()
+        self.request(a, PHONES["PT-1003"])
+        code = otp.dev_last_code(PHONES["PT-1003"])
+        staff = self.operator_panel()                                           # the "Hospital staff" route, no key configured
+        self.assertNotIn(code, self.everything(staff))
+        self.assertIn("panel is off", self.page(staff))
+        self.assertFalse([t for t in staff.text_input if t.key == "demo_operator_key_input"])
+        visitor = self.app()                                                    # the visitor route reaches the same sections
+        visitor.button(key="pick_visitor").click().run()
+        visitor.session_state["view"] = "app"
+        visitor.session_state["nav"] = OPERATOR_NAV
+        visitor.run()
+        self.ok(visitor)
+        self.assertNotIn(code, self.everything(visitor))
+
+    def test_with_a_key_configured_codes_need_the_key_in_this_session(self):
+        a = self.app()
+        self.request(a, PHONES["PT-1003"])
+        code = otp.dev_last_code(PHONES["PT-1003"])
+        with mock.patch.dict(os.environ, {"ASKNONE_DEMO_OPERATOR_KEY": OPERATOR_KEY}):
+            staff = self.operator_panel()
+            self.assertNotIn(code, self.everything(staff))                      # locked until the key is typed
+            staff.text_input(key="demo_operator_key_input").set_value("wrong-key-123456")
+            staff.button(key="demo_operator_unlock").click().run()
+            self.assertNotIn(code, self.everything(staff))
+            self.assertIn("not right", self.page(staff))
+            other = self.operator_panel()                                       # another browser session: still locked
+            self.assertNotIn(code, self.everything(other))
+        self.assertTrue([e for e in Store().list_audit(200) if e["event_type"] == "auth.demo_panel_denied"])
+
     def test_the_demo_operator_panel_is_staff_side_only(self):
         a = self.app()
         self.request(a, PHONES["PT-1003"])
         code = otp.dev_last_code(PHONES["PT-1003"])
-        staff = AppTest.from_file(APP, default_timeout=60)
-        staff.session_state["view"] = "app"
-        staff.session_state["nav"] = "🔑 Demo sign-in codes (operator)"
-        staff.run()
+        self.env2 = mock.patch.dict(os.environ, {"ASKNONE_DEMO_OPERATOR_KEY": OPERATOR_KEY})
+        self.env2.start()
+        self.addCleanup(self.env2.stop)
+        staff = self.operator_panel()
+        staff.text_input(key="demo_operator_key_input").set_value(OPERATOR_KEY)
+        staff.button(key="demo_operator_unlock").click().run()
         self.ok(staff)
         tables = " ".join(str(t.value) for t in staff.table)
         self.assertIn(code, tables)
@@ -208,7 +256,15 @@ class SignInUi(unittest.TestCase):
         staff.run()
         self.assertEqual(list(staff.table[-1].value["Status"]), ["used"])       # the panel never offers a used code as usable
         self.open_chat(a)
-        self.assertNotIn("🔑 Demo sign-in codes (operator)", a.sidebar.radio(key="nav").options)
+        self.assertNotIn(OPERATOR_NAV, a.sidebar.radio(key="nav").options)
+        a.session_state["view"] = "landing"                                     # take the nav radio off-screen, then plant
+        a.run()
+        a.session_state["nav"] = OPERATOR_NAV                                   # planted in the patient session
+        a.session_state["demo_operator_ok"] = True
+        a.session_state["view"] = "app"
+        a.run()
+        self.ok(a)
+        self.assertNotIn(code, self.everything(a))
 
 
 class Surfaces(unittest.TestCase):

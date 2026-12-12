@@ -6,7 +6,8 @@ Say at the start: *all records are synthetic and every hospital integration is s
 
 **Signing in (demo mode; `PATIENT_AUTHENTICATION.md`).** Patients sign in with a mobile number and a one-time code. In demo mode
 no SMS is sent: each synthetic patient has a reserved fictional number, and the code appears only to you, the operator, in the
-server console and in the staff-side "🔑 Demo sign-in codes (operator)" panel. The screen says **"DEMO MODE — TEST IDENTITY,
+server console. Optionally, start the app with `ASKNONE_DEMO_OPERATOR_KEY` set and use the staff-side "🔑 Demo sign-in codes
+(operator)" panel; it shows codes only after you type that key. The screen says **"DEMO MODE — TEST IDENTITY,
 NOT HOSPITAL-VERIFIED"**; point it out. Keep **two browser windows** open: the patient window (signed in) and a staff window
 (sign-in screen → "Hospital staff: internal console"). A signed-in patient never sees the staff console.
 
