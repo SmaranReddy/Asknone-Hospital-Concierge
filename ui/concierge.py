@@ -9,7 +9,6 @@ from contextlib import nullcontext
 
 import streamlit as st
 
-from asknone_hospital.agent import _is_verified
 from asknone_hospital.constants import DEMO_STAFF, JOURNEY_STAGES, OPEN_STATUSES
 from asknone_hospital.memory import LABELS as MEM_LABELS
 from asknone_hospital.seed import STAGE_TASKS
@@ -136,7 +135,7 @@ def render(store, patient, conv_id, role, speaker, send, simple=False, plain=Fal
                 + "</div>", unsafe_allow_html=True)
     st.markdown(f"<p class='an-greet-sub'>{c.esc(t('greeting_sub', lang))}</p>", unsafe_allow_html=True)
 
-    verified = _is_verified(patient, role, speaker)
+    verified = store.requester_verified()      # from the signed-in session (PatientScope), never from a typed name
     pref = memory.get("preferred_language") if verified else None
     lang_val = (f"{c.esc(pref['value'])} <small>· {c.esc(t('you_told_us', lang))}</small>" if pref
                 else f"{c.esc(patient['language'])} <small>· {c.esc(t('on_record', lang))}</small>")
@@ -233,7 +232,7 @@ def _conversation(store, patient, conv_id, conv, role, speaker, send, lang, owne
             if messages:
                 chips, label = stage, t("follow_up", lang)
             else:
-                chips, resumed = resume_suggestions(store, patient, conv_id, lang, _is_verified_ui(store, patient, conv),
+                chips, resumed = resume_suggestions(store, patient, conv_id, lang, store.requester_verified(),
                                                     stage, limit=4)
                 label = "Pick up where you left off" if resumed else t("suggested", lang)
         else:
@@ -301,10 +300,6 @@ def _conversation(store, patient, conv_id, conv, role, speaker, send, lang, owne
         slot.empty()     # failure: send() already showed the error; do not leave a bubble that looks delivered
 
 
-def _is_verified_ui(store, patient, conv):
-    return _is_verified(patient, conv.get("role") or "patient", conv.get("speaker_name"))
-
-
 def _suggestions(patient, lang, ctx, has_open):
     idx = 1 if lang == "hi" else 0
     if ctx.get("offered_slot"):           # an appointment slot is on offer: the answer chips come first and alone
@@ -336,7 +331,7 @@ def _rail(store, patient, conv_id, role, speaker, lang, ctx, memory):
     views = {"journey": t("rail_journey", lang), "memory": t("rail_memory", lang), "requests": t("rail_requests", lang)}
     view = st.segmented_control("Panel", list(views.keys()), format_func=views.get, default="journey", key="rail_view",
                                 label_visibility="collapsed", width="stretch") or "journey"
-    verified = _is_verified(patient, role, speaker)
+    verified = store.requester_verified()
     if view == "journey":
         _journey(patient, lang, verified)
     elif view == "memory":
@@ -346,8 +341,8 @@ def _rail(store, patient, conv_id, role, speaker, lang, ctx, memory):
 
 
 def _locked():
-    st.markdown("<div class='an-none'>Record details are shown only to the patient or the family contact on record "
-                "(demo identity check in the sidebar).</div>", unsafe_allow_html=True)
+    st.markdown("<div class='an-none'>Record details are shown only to the patient, or to an attendant the hospital has verified "
+                "for them with permission to see the record.</div>", unsafe_allow_html=True)
 
 
 def _journey(patient, lang, verified=True):
@@ -421,39 +416,6 @@ def _memory(store, patient, conv_id, lang, ctx, memory, verified):
     st.markdown(body, unsafe_allow_html=True)
     if not memory:
         st.markdown(f"<div class='an-none'>{c.esc(t('nothing_yet', lang))}</div>", unsafe_allow_html=True)
-    _staff_correction(store, pid, lang)
-
-
-def _staff_correction(store, patient_id, lang):
-    """Existing staff correction form, unchanged in behaviour (moved here from the old memory expander)."""
-    with st.expander(t("staff_tools", lang)):
-        with st.form(key=f"mem_fix_{patient_id}", clear_on_submit=True):
-            st.caption("Replaces what the patient reported; recorded as staff-entered and audited.")
-            k_sel = st.selectbox("Fact", list(MEM_LABELS.keys()), format_func=lambda k: MEM_LABELS[k])
-            v_in = st.text_input("Correct value (booleans: yes; documents: Name=provided|pending|verified)")
-            who = st.text_input("Your name", value="Demo coordinator")
-            c_ok, c_del = st.columns(2)
-            fix = c_ok.form_submit_button("Save correction")
-            drop = c_del.form_submit_button("Remove fact")
-        if fix or drop:
-            try:
-                if drop:
-                    st.info("Removed." if store.forget_memory(patient_id, k_sel, who.strip() or "staff") else "That fact is not recorded.")
-                else:
-                    val = v_in.strip()
-                    if k_sel in ("out_of_state", "accommodation_needed", "attendant_required"):
-                        val = val.lower() in ("yes", "true", "1")
-                    elif k_sel == "documents":
-                        n, _, stt = val.partition("=")
-                        val = {n.strip(): stt.strip()}
-                    res = store.correct_memory(patient_id, k_sel, val, who)
-                    if res in ("recorded", "updated", "unchanged"):
-                        st.success("Saved.")
-                        st.rerun()
-                    else:
-                        st.error("That value is not an acceptable administrative fact.")
-            except Exception as exc:
-                st.error(f"Could not save: {exc}")
 
 
 def _requests(store, patient, conv_id, lang, verified):

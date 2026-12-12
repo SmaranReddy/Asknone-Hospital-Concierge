@@ -7,6 +7,7 @@ from pathlib import Path
 from streamlit.testing.v1 import AppTest
 
 import tests.apptest_compat  # noqa: F401  (Streamlit 1.50 AppTest segmented_control bug)
+from tests.auth_helpers import PATIENTS, sign_in
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -20,8 +21,9 @@ class UiAppTest(unittest.TestCase):
         self.at.session_state["view"] = "app"
         self.at.session_state["detailed_view"] = True   # most tests exercise the detailed view; the simple board has its own test
         self.at.run()
-        self.empty_state_markdown = " ".join(m.value for m in self.at.markdown)   # captured before any patient is chosen
-        self.pick(0)                                                              # most tests start with the first patient selected
+        self.empty_state_markdown = " ".join(m.value for m in self.at.markdown)   # captured before anyone signs in
+        self.staff = None
+        self.pick(0)                                                              # most tests start signed in as the first patient
 
     def tearDown(self):
         if self._old is None:
@@ -31,8 +33,10 @@ class UiAppTest(unittest.TestCase):
         self.tmp.cleanup()
 
     def pick(self, index):
-        sel = self.at.sidebar.selectbox[0]
-        sel.select(sel.options[index]).run()
+        """Patient switching is now: sign out, then sign in as the other patient (a real server-side session; ADR-007)."""
+        sign_in(self.at, PATIENTS[index])
+        self.at.session_state["detailed_view"] = True      # signing out clears it; these tests exercise the detailed view
+        self.at.run()
         self.assertFalse(self.at.exception, [e.value for e in self.at.exception])
 
     def greeting(self):
@@ -53,34 +57,45 @@ class UiAppTest(unittest.TestCase):
         self.assertTrue(found, f"no button {prefix}")
         return found[0]
 
-    # The redesigned app shows one section at a time (sidebar "nav"); staff controls live in the Staff console section.
-    def section(self, index):
-        nav = self.at.sidebar.radio(key="nav")
-        nav.set_value(nav.options[index]).run()
-        self.assertFalse(self.at.exception, [e.value for e in self.at.exception])
+    # Staff work happens in a SEPARATE session (a patient session never renders the staff console): one AppTest is the signed-in
+    # patient, the other the staff member, sharing the test database, like two browsers.
+    def staff_app(self):
+        if self.staff is None:
+            self.staff = AppTest.from_file(str(ROOT / "app.py"), default_timeout=60)
+            self.staff.session_state["view"] = "app"
+            self.staff.session_state["nav"] = "🧑‍⚕️ Staff console"
+        self.staff.run()
+        self.assertFalse(self.staff.exception, [e.value for e in self.staff.exception])
+        return self.staff
 
     def staff_click(self, prefix):
-        """Click a Staff console button (accept_/return_/resolve_/run_tick), then come back to the patient chat."""
-        self.section(1)
-        self.button(prefix).click().run()
-        self.assertFalse(self.at.exception, [e.value for e in self.at.exception])
-        self.section(0)
+        """Click a Staff console button (accept_/return_/resolve_/run_tick) in the staff session, then refresh the patient view."""
+        staff = self.staff_app()
+        [b for b in staff.button if (b.key or "").startswith(prefix)][0].click().run()
+        self.assertFalse(staff.exception, [e.value for e in staff.exception])
+        self.at.run()
 
     def staff_reply(self, text):
-        self.section(1)
-        [t for t in self.at.text_area if t.label.startswith("Reply to patient")][0].set_value(text)
-        [b for b in self.at.button if b.label == "Send human reply"][0].click().run()
-        self.assertFalse(self.at.exception, [e.value for e in self.at.exception])
-        self.section(0)
+        staff = self.staff_app()
+        [t for t in staff.text_area if t.label.startswith("Reply to patient")][0].set_value(text)
+        [b for b in staff.button if b.label == "Send human reply"][0].click().run()
+        self.assertFalse(staff.exception, [e.value for e in staff.exception])
+        self.at.run()
 
-    def speaking_as(self, label):
-        self.at.sidebar.radio(key="speaker_role").set_value(label).run()
+    def attendant(self, permissions):
+        """Sign in as a verified attendant of PT-1001 (a hospital-verified delegation; never a typed name)."""
+        from asknone_hospital.auth.delegations import create_delegation
+        from asknone_hospital.storage import Store
+        did = create_delegation(Store(), "PT-1001", "+12025550150", "Rohan Menon", permissions, verified_by="Front desk (demo)")
+        sign_in(self.at, "PT-1001", kind="attendant", delegation_id=did)
+        self.at.session_state["detailed_view"] = True
+        self.at.run()
 
     def test_app_starts_without_errors_and_shows_demo_labelling(self):
         self.assertFalse(self.at.exception)
         self.assertEqual(len(self.at.tabs), 0)                                # sections moved to the sidebar
-        self.assertEqual(len(self.at.sidebar.radio(key="nav").options), 4)
-        self.assertEqual(len(self.at.sidebar.selectbox[0].options), 8)
+        self.assertEqual(len(self.at.sidebar.radio(key="nav").options), 1)    # a patient session: the patient chat only
+        self.assertEqual(len(self.at.sidebar.selectbox), 0)                   # no patient picker anywhere
         self.assertTrue(any("DEMO ONLY" in m.value for m in self.at.markdown))
         # Staff console section (fresh run: the detailed-view widgets of setUp trip a known AppTest/Streamlit 1.50 bug on re-run)
         staff = AppTest.from_file(str(ROOT / "app.py"), default_timeout=60)
@@ -89,6 +104,7 @@ class UiAppTest(unittest.TestCase):
         staff.run()
         self.assertFalse(staff.exception)
         self.assertEqual(len(staff.metric), 5)
+        self.assertEqual(len(staff.sidebar.radio(key="nav").options), 5)      # four sections + the demo sign-in codes panel
 
     def test_patient_chat_round_trip_english_and_hindi(self):
         self.chat("What is my insurance status?")
@@ -121,51 +137,51 @@ class UiAppTest(unittest.TestCase):
         self.staff_click("accept_")
         self.staff_click("return_")
         self.assertFalse(self.at.exception)
-        self.section(1)                                                    # Staff console
-        self.assertTrue(any(b.key and b.key.startswith("resolve_") for b in self.at.button))   # still listed as open
-        self.assertTrue(any(b.key and b.key.startswith("accept_") for b in self.at.button))    # can be taken over again
+        staff = self.staff_app()                                           # Staff console (staff session)
+        self.assertTrue(any(b.key and b.key.startswith("resolve_") for b in staff.button))     # still listed as open
+        self.assertTrue(any(b.key and b.key.startswith("accept_") for b in staff.button))      # can be taken over again
 
     def test_family_member_with_wrong_name_gets_no_record_details(self):
-        self.speaking_as("Family member / attendant")
-        self.at.sidebar.text_input[0].set_value("Somebody Else").run()
+        # ADR-007: a typed name no longer exists as a way in. An attendant whose delegation lacks view_record gets no details.
+        self.attendant(["chat"])
         self.chat("What is the bill?")
         self.assertIn("can't share their details", self.bodies())
         self.assertNotIn("258,000", self.bodies())
 
     def test_switching_patient_switches_conversation(self):
         self.chat("I'd like to talk to a human")
-        sel = self.at.sidebar.selectbox[0]
-        sel.select(sel.options[1]).run()
+        self.pick(1)                                                       # sign out, sign in as Kabir Sethi
         self.assertFalse(self.at.exception)
         self.assertNotIn("talk to a human", self.bodies())
 
     def test_scheduler_tick_and_doctor_review_controls_render_and_work(self):
         self.chat("Please explain my treatment plan")
-        self.section(1)                                                    # Staff console
-        self.button("run_tick").click().run()
-        self.assertFalse(self.at.exception)
-        self.assertFalse([e.value for e in self.at.error if "failed" in e.value.lower()])   # (the permanent safety banner is an st.error by design)
-        self.assertTrue([s.value for s in self.at.success if s.value.startswith("Escalated:")])   # the tick really ran
-        self.at.run()
-        self.assertTrue(any("Doctor review queue" in m.value for m in self.at.markdown))
+        staff = self.staff_app()                                           # Staff console (staff session)
+        [b for b in staff.button if b.key == "run_tick"][0].click().run()
+        self.assertFalse(staff.exception)
+        self.assertFalse([e.value for e in staff.error if "failed" in e.value.lower()])   # (the permanent safety banner is an st.error by design)
+        self.assertTrue([s.value for s in staff.success if s.value.startswith("Escalated:")])   # the tick really ran
+        staff.run()
+        self.assertTrue(any("Doctor review queue" in m.value for m in staff.markdown))
 
     def test_all_sections_render_for_every_patient(self):
-        sel = self.at.sidebar.selectbox[0]
-        for opt in list(sel.options):
-            self.at.sidebar.selectbox[0].select(opt).run()
-            self.assertFalse(self.at.exception, opt)
-            for label in self.at.sidebar.radio(key="nav").options:
-                self.at.sidebar.radio(key="nav").set_value(label).run()
-                self.assertFalse(self.at.exception, (opt, label))
-            self.at.sidebar.radio(key="nav").set_value(self.at.sidebar.radio(key="nav").options[0]).run()
+        for i, pid in enumerate(PATIENTS):
+            self.pick(i)
+            self.assertFalse(self.at.exception, pid)
+            self.assertEqual(self.at.sidebar.radio(key="nav").options, ["💬 Patient & family"], pid)
+        staff = self.staff_app()                                          # every staff/internal section, in a staff session
+        for label in staff.sidebar.radio(key="nav").options:
+            staff.sidebar.radio(key="nav").set_value(label).run()
+            self.assertFalse(staff.exception, label)
 
     # ---- personalised greeting and patient switching
     def test_greeting_uses_the_selected_patients_first_name_from_the_records(self):
-        names = {o: o.split(" · ")[0] for o in self.at.sidebar.selectbox[0].options}
-        for i, (opt, full) in enumerate(names.items()):
+        from asknone_hospital.seed import DEMO_PATIENTS
+        names = {p["id"]: p["name"] for p in DEMO_PATIENTS}
+        for i, pid in enumerate(PATIENTS):
             self.pick(i)
             self.assertEqual(len(self.greeting()), 1)
-            self.assertIn(f"Hi, {full.split()[0]}! How can I help you today?", self.greeting()[0], opt)
+            self.assertIn(f"Hi, {names[pid].split()[0]}! How can I help you today?", self.greeting()[0], pid)
 
     def test_greeting_updates_when_switching_patients(self):
         self.pick(0)
@@ -183,16 +199,14 @@ class UiAppTest(unittest.TestCase):
         self.assertFalse(fresh.exception)
         # no PATIENT chat without a patient; only the anonymous front-door contact widget (no record access)
         self.assertEqual([c.key for c in fresh.chat_input], ["visitor_input"])
-        self.assertTrue(any("No patient selected" in c.value for c in fresh.sidebar.caption))
+        self.assertTrue(any("Not signed in" in c.value for c in fresh.sidebar.caption))
 
     def test_switching_patients_does_not_leak_the_previous_conversation_or_identity(self):
         self.pick(0)
         self.chat("SECRET-ALPHA I want to talk to a human")
-        self.speaking_as("Family member / attendant")
-        self.at.sidebar.text_input[0].set_value("Rohan Menon").run()
-        self.pick(1)                                                       # Kabir Sethi
+        self.pick(1)                                                       # sign out, sign in as Kabir Sethi
         self.assertNotIn("SECRET-ALPHA", self.bodies())
-        self.assertEqual(self.at.sidebar.radio(key="speaker_role").value, "Patient")        # speaker identity reset
+        self.assertEqual(self.at.session_state["conversation_patient_id"], "PT-1002")    # nothing of the previous session carried over
         self.chat("What is my insurance status?")
         self.assertNotIn("SECRET-ALPHA", self.bodies())
         self.pick(0)               # back: the thread holds an open request, so it is reopened, never replaced (conversation_to_open) ...
@@ -266,8 +280,7 @@ class UiAppTest(unittest.TestCase):
         self.assertIn("AskNone को संदेश लिखें", self.at.chat_input[0].placeholder)
 
     def test_unverified_family_member_sees_no_record_panels(self):
-        self.speaking_as("Family member / attendant")
-        self.at.sidebar.text_input[0].set_value("Somebody Else").run()
+        self.attendant(["chat"])                                         # verified attendant WITHOUT view_record
         md = self.markdown()                                             # default (Journey) view
         self.assertIn("Record details are shown only", md)
         for record_text in ("Admitted for planned care", "Insurance desk update due by 12:30 PM", "Pre-authorisation is being tracked"):
@@ -279,7 +292,7 @@ class UiAppTest(unittest.TestCase):
             md = self.markdown()
             self.assertIn("Record details are shown only", md)
             self.assertNotIn("Cashless pre-approval pending", md)
-        self.at.sidebar.text_input[0].set_value("Rohan Menon").run()       # the family contact on record sees the details
+        self.attendant(["chat", "view_record"])                           # an attendant verified WITH view_record sees the details
         self.at.session_state["rail_view"] = "journey"
         self.at.run()
         self.assertIn("Admitted for planned care", self.markdown())
@@ -296,8 +309,7 @@ class UiAppTest(unittest.TestCase):
         at = AppTest.from_file(str(ROOT / "app.py"), default_timeout=60)      # fresh run: simple view is the default
         at.session_state["view"] = "app"
         at.run()
-        sel = at.sidebar.selectbox[0]
-        sel.select(sel.options[0]).run()
+        sign_in(at, "PT-1001")
         self.at = at
         md = " ".join(m.value for m in self.at.markdown if "<style>" not in m.value)
         self.assertIn("an-glass-greeting", md)

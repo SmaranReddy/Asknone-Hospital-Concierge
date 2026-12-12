@@ -11,6 +11,7 @@ import streamlit.components.v1 as components
 import streamlit as st
 
 from asknone_hospital import scheduling
+from asknone_hospital.auth import settings as auth_settings
 from asknone_hospital.constants import OPEN_STATUSES
 from . import concierge, journey_panel, visitor_widget
 
@@ -404,22 +405,6 @@ def _lp_html(name: str = "", full_name: str = "") -> tuple:
             "<div class='an-lp-legal'>Demo only: AskNone is a prototype. Customers, quotes and figures are fictional, patients are synthetic, and no real hospital systems are connected.</div></div>")
 
 
-def render_select(patient_map, on_pick, on_visitor) -> None:
-    """First screen on every load: choose a synthetic customer (a real site would sign the customer in)."""
-    st.markdown(f"<style>{CSS}</style><div class='an-landing an-select'></div>", unsafe_allow_html=True)
-    with st.container(key="pick-card"):
-        st.markdown(f"<div class='an-pick-brand'><div class='an-lp-mark'>Ax</div>AskNone</div>"
-                    "<div class='an-pick-h'>Who is visiting today?</div>"
-                    "<div class='an-pick-p'>Demo only: choose a synthetic customer. On the real site this step would be signing in. "
-                    "No real patient data is used anywhere.</div>", unsafe_allow_html=True)
-        chosen = st.selectbox("Synthetic patient", list(patient_map.keys()), index=None, placeholder="Choose a synthetic patient…",
-                              key="pick_patient", label_visibility="collapsed")
-        if chosen:
-            on_pick(patient_map[chosen])
-        if st.button("Continue as a visitor", key="pick_visitor", width="stretch"):
-            on_visitor()
-
-
 # Keeps the hero video playing whatever the visitor does. The zero-height components.html iframe is same-origin, so it installs
 # ONE controller into the parent page (window.parent), where it lives for the whole browser session, independent of this
 # iframe being re-created on reruns. The controller: forces muted/playsinline as DOM properties (React does not reflect
@@ -496,16 +481,19 @@ CHAT_SCROLL_NUDGE = ("<script>(function () { var w; try { w = window.parent; voi
                      " if (!w.__anChatScroll) { try { w.eval(" + __import__("json").dumps(CHAT_SCROLLER) + "); } catch (e) {} } })();</script>")
 
 
-def render(store, patients, patient_map, ensure_conversation, send, go_fullscreen, switch_customer) -> None:
+def render(store, patient, ensure_conversation, send, go_fullscreen, sign_out, sign_in) -> None:
+    """store: the signed-in patient's PatientScope (None for a visitor). patient: that patient's record, from the scope."""
     st.markdown(f"<style>@import url('https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700&display=swap'); {CSS}</style>", unsafe_allow_html=True)
-    patient = store.get_patient(st.session_state["sel_patient_id"]) if st.session_state.get("sel_patient_id") else None
     with st.container(key="demo-bar"):
         c1, c2 = st.columns([5, 1], vertical_alignment="center")
-        who = (f"Demo only · signed in as <b>{html.escape(patient['name'])}</b> ({html.escape(patient['id'])})" if patient
-               else "Demo only · browsing as a visitor")
+        who = (f"Demo only · signed in as <b>{html.escape(patient['name'])}</b>"
+               + (f" · <b>{html.escape(auth_settings.DEMO_NOTICE)}</b>" if auth_settings.is_demo() else "") if patient
+               else "Demo only · browsing as a visitor (no patient records)")
         c1.markdown(f"<div class='an-lp-signed'>{who}</div>", unsafe_allow_html=True)
-        if c2.button("Switch customer", key="switch_customer", width="stretch"):
-            switch_customer()
+        if patient and c2.button("Sign out", key="sign_out", width="stretch"):
+            sign_out()
+        if not patient and c2.button("Sign in", key="sign_in", width="stretch"):
+            sign_in()
     top, rest = _lp_html(first_name(patient) if patient else "", patient["name"] if patient else "")
     is_open = st.session_state.get("widget_open", False)
     with st.container(key="lp-top"):          # nav + video hero; the collapsed chat card sits over the video and scrolls with it
@@ -543,9 +531,10 @@ def render(store, patients, patient_map, ensure_conversation, send, go_fullscree
         with left:
             with st.container(key="an-split-chat") if patient else st.container():
                 if patient:
-                    conv_id, _ = ensure_conversation(patient["id"], "patient", None)
+                    conv_id, conv = ensure_conversation()
                     with st.container(key="concierge"):
-                        concierge.render(store, patient, conv_id, "patient", None, send, simple=True, plain=True)
+                        concierge.render(store, patient, conv_id, conv.get("role") or "patient", conv.get("speaker_name"), send,
+                                         simple=True, plain=True)
                 else:
                     visitor_widget.render(compact=True)
         if patient:      # keep the newest message in view (only the message list scrolls; the composer stays put)

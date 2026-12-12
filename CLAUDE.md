@@ -39,14 +39,15 @@ The PDF says "corrections train the agent". Implement that as reviewed changes t
 
 ## 3. Current state, in brief (detail lives in `IMPLEMENTATION_STATUS.md`)
 
-There is **one Streamlit prototype process** (`app.py`, `ui/`) that calls the Python package `asknone_hospital/` directly. Streamlit is the only frontend (ADR-004). It uses SQLite with deterministic keyword/regex NLU and English and Hindi templates; optional Claude wording/understanding through `llm_client.py`. Optional, internal MIMIC-IV Demo test data in a separate read-only SQLite (`asknone_hospital/mimic/`, off unless `ASKNONE_MIMIC_DB_PATH` is set; `DATASETS.md`). Every MIMIC read goes through `mimic/access.py` (grants file `ASKNONE_MIMIC_ACCESS_FILE`, deny by default; the identity is self-asserted, not authenticated; ADR-006). 530 `unittest` tests exist.
+There is **one Streamlit prototype process** (`app.py`, `ui/`) that calls the Python package `asknone_hospital/` directly. Streamlit is the only frontend (ADR-004). It uses SQLite with deterministic keyword/regex NLU and English and Hindi templates; optional Claude wording/understanding through `llm_client.py`. Optional, internal MIMIC-IV Demo test data in a separate read-only SQLite (`asknone_hospital/mimic/`, off unless `ASKNONE_MIMIC_DB_PATH` is set; `DATASETS.md`). Every MIMIC read goes through `mimic/access.py` (grants file `ASKNONE_MIMIC_ACCESS_FILE`, deny by default; the identity is self-asserted, not authenticated; ADR-006). **Patient sign-in** (`asknone_hospital/auth/`, ADR-007, `PATIENT_AUTHENTICATION.md`): phone plus one-time code plus a server-side session, **demo mode only**. It uses 8 fabricated accounts on reserved fictional numbers (+1 202 555 0101 … 0108 → PT-1001 … PT-1008). No SMS is ever sent; codes go to the local operator only (console, staff-side panel). Patient screens reach data only through `PatientScope`. Family access needs a verified delegation. 597 `unittest` tests exist.
 
 **It does not have:**
 - an HTTP API;
-- real authentication (patients come from a dropdown, family members are matched by typed name, staff identity is a free-text string);
+- production patient sign-in (no SMS provider and no hospital identity source exist; production refuses demo settings and fails closed);
+- staff authentication (staff identity is a free-text string; the staff sections are unauthenticated and appear only on the local `ASKNONE_APP_SURFACE=all` surface, never in a patient session);
 - a background worker (SLA escalation runs on page render; other jobs run on a "Run scheduler tick" button);
 - any real hospital integration (system events are simulated);
-- a live-verified LLM layer (Claude is optional, off by default, `anthropic` is pinned, request shapes are tested against the real SDK over a mock transport, but it has never been run against the live API: use `scripts/llm_smoke.py`).
+- a production-ready LLM layer (Claude is optional, off by default, `anthropic` is pinned, request shapes are tested against the real SDK over a mock transport; `scripts/llm_smoke.py` passed 7/7 against the live API once, on 12 Dec 2026, with synthetic text only).
 
 The production backend in `BACKEND_ARCHITECTURE_AND_IMPLEMENTATION_PLAN.md` is a **proposal**: FastAPI, PostgreSQL, a Postgres job queue, SSE, adapters and Claude Sonnet. **None of it is built.**
 
@@ -57,7 +58,7 @@ The production backend in `BACKEND_ARCHITECTURE_AND_IMPLEMENTATION_PLAN.md` is a
 3. **Emergency first.** Danger signs get the emergency instruction immediately, **even while a human owns the conversation**. It is sent as a `system` message. Safety must be layered. The current keyword list is not clinically validated and is not enough on its own.
 4. **Only doctor-approved clinical content reaches families.** AI drafts stay hidden until a doctor approves them.
 5. **Provenance on every fact:** source plus verification status. An LLM inference is never stored as a verified fact. Patient memory holds administrative facts only. A lower-trust source never overwrites a higher-trust one.
-6. **Isolation.** A conversation is never used for another patient. Always reload the patient from storage. An unverified requester sees no record data and cannot write memory. Production adds hospital (tenant) isolation.
+6. **Isolation.** A conversation is never used for another patient. Always reload the patient from storage. An unverified requester sees no record data and cannot write memory. Patient identity comes only from the server-side session (`PatientScope`), never from the browser, a URL, a typed name or a model. Patient-facing UI must not call `Store` directly (static test). Never put demo OTP codes on a patient screen or in logs, except the demo console line. Production adds hospital (tenant) isolation.
 7. **Missing data is stated as missing** and routed to a person. Never invent waits, bills, rules or updates, and never claim an action happened when it has not.
 8. **HIS/EMR:** connect only through hospital-approved APIs, interface engines or standards (FHIR, HL7 v2, vendor APIs). **Never write to undocumented hospital tables.** Start read-only. Writes need hospital approval, idempotency and an audit trail.
 9. **MIMIC data never reaches an LLM.** Modules that can call Claude must not import `asknone_hospital.mimic`. MIMIC records are historical and internal: never show them to patients or families, and never present them as current status. The raw files and the imported DB stay out of git and Docker (`DATASETS.md`).
@@ -108,7 +109,7 @@ The production backend in `BACKEND_ARCHITECTURE_AND_IMPLEMENTATION_PLAN.md` is a
 ```powershell
 .\run_demo.bat                                            # create .venv, install requirements, start the app
 .venv\Scripts\python -m streamlit run app.py              # http://localhost:8501  (health: /_stcore/health)
-.venv\Scripts\python -m unittest discover -s tests -v     # full suite: 530 tests, ~265 s, no network
+.venv\Scripts\python -m unittest discover -s tests -v     # full suite: 597 tests, ~180-265 s, no network
 .venv\Scripts\python -I scripts\import_mimic.py --source data\external\src\mimic-iv-clinical-database-demo-2.2   # MIMIC import
 .venv\Scripts\python -I scripts\validate_mimic.py --source data\external\src\mimic-iv-clinical-database-demo-2.2   # real-data validation, counts only
 .venv\Scripts\python scripts\llm_smoke.py                 # LIVE Claude check, synthetic text, needs credentials
@@ -117,7 +118,8 @@ $env:ASKNONE_DB_PATH = "$PWD\scratch.db"                  # ALWAYS set before a 
 ```
 
 - **Opening the default DB migrates `data/asknone_demo.db` in place.** Tests use temporary DBs (`tests/helpers.py`). Manual runs must set `ASKNONE_DB_PATH`.
-- Optional browser smoke test: `tests/browser/browser_smoke.py <url> <outdir>`. Playwright is not a dependency.
+- Optional browser checks (Playwright is not a dependency): run the server with `ASKNONE_DEV_OTP_OUTBOX=<scratch file>`, then `tests/browser/patient_auth_smoke.py <url> <outbox> <outdir>` (12-step sign-in), `browser_smoke.py <url> <outdir> <outbox>`, `live_update_smoke.py <url> <outdir> <outbox>`.
+- Demo sign-in: type a demo number (+1 202 555 0101 … 0108). The code is printed to the server console and listed under "🔑 Demo sign-in codes (operator)" in the staff surface.
 - There are no backend, Alembic or PostgreSQL commands yet. Add them here once they exist **and have been run**.
 
 ## 8. Prototype conventions (until superseded; record any change in `DATABASE_DESIGN.md`)
@@ -127,6 +129,7 @@ $env:ASKNONE_DB_PATH = "$PWD\scratch.db"                  # ALWAYS set before a 
 - Conversation `owner_mode` is `AI` or `HUMAN`.
 - Message senders: `patient`, `assistant`, `human`, `system`.
 - All synthetic people are labelled "(demo)" or "(synthetic)". Keep that labelling.
+- Auth tables: `otp_challenges`, `auth_sessions`, `patient_delegations` (codes, phone numbers and tokens are stored only as HMACs or hashes). Demo phone numbers stay in the fictional 555-01XX range; never map an account to a MIMIC ID.
 
 ## 9. Documentation map
 
@@ -140,6 +143,7 @@ $env:ASKNONE_DB_PATH = "$PWD\scratch.db"                  # ALWAYS set before a 
 | `openapi/asknone-api-v1.yaml` | Draft v1 wire shapes (OpenAPI 3.1). Check with `openapi/check_contract.py` |
 | `DATASETS.md`, `DATA_DICTIONARY.md`, `MIMIC_IMPORT_GUIDE.md` | MIMIC-IV Demo: source, licence, rules, tables, import steps |
 | `SECURITY_AND_PRIVACY.md` | Current controls, gaps, production requirements, LLM data gate |
+| `PATIENT_AUTHENTICATION.md` | Patient sign-in: demo mode, OTP rules, sessions, delegations, `PatientScope`, configuration, known limits |
 | `SAFETY_AND_SCOPE.md` | Clinical and financial safety boundaries and routing behaviour |
 | `BACKEND_ARCHITECTURE_AND_IMPLEMENTATION_PLAN.md` | Full production proposal, hospital discovery checklist (§P), legal research (§K.10, re-verify) |
 | `PATIENT_JOURNEY.md`, `REQUIREMENTS_TRACEABILITY.md` | Journey and requirement mapping for the prototype |

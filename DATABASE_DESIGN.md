@@ -21,8 +21,13 @@
 | `clinical_content` | autoincrement id, seed_key, patient_id, kind, body, `status` (`DRAFT`/`APPROVED`/`REJECTED`), source, author, reviewed_by, reviewed_at, created_at | Only `APPROVED` content is ever patient-visible. |
 | `followups` | autoincrement id, patient_id, day, due_date, status, reported_text, updated_at; UNIQUE(patient_id, day) | Day 1/3/7/30. |
 | `prep_items` | (patient_id, item) PK, status, updated_by, updated_at | Pre-admission checklist. |
+| `otp_challenges` | `id` TEXT PK, `phone_hmac`, `code_hmac` (NULL for numbers with no account), has_account, `status` (`ACTIVE`/`SUPERSEDED`/`VERIFIED`/`LOCKED`/`EXPIRED`/`UNDELIVERED`), attempts, created_at, expires_at, closed_at, delivery_ref | Patient sign-in codes (ADR-007). **No raw code or phone number is stored**: both are HMAC-SHA256 with `ASKNONE_AUTH_SECRET`. Index on (phone_hmac, created_at) for cooldown and rate limits. |
+| `auth_sessions` | `token_hash` PK (SHA-256 of the token), `session_ref` UNIQUE (for audit), kind (`patient`/`attendant`), patient_id, delegation_id, created_at, last_seen_at, idle_expires_at, absolute_expires_at, ended_at, end_reason | Server-side patient sessions. The token itself is never stored. |
+| `patient_delegations` | autoincrement id, patient_id, attendant_phone (E.164), attendant_name, relationship, `permissions` JSON (`chat`, `view_record`), verified_by, verification_note, created_at, expires_at, revoked_at, revoked_by, revoke_reason | Verified family/attendant access. Created only through `auth/delegations.py`; revoking ends the attendant's sessions. The attendant phone is stored in clear because staff must see whom they verified; in production it belongs with the hospital's contact data. |
 
 Memory source ranks (`memory.py`): `patient_reported_llm < patient_reported < staff_entered < hospital_record`. A lower rank never overwrites a higher one.
+
+Patient phone numbers are **not** stored in `patients`: the identity resolver (built-in demo accounts, later the hospital source) maps numbers to patients.
 
 Limitations of this schema:
 - No tenant column.

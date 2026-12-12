@@ -8,15 +8,24 @@ from datetime import datetime, timezone
 
 from asknone_hospital import demo, llm_client, mimic
 from asknone_hospital.agent import handle_message
+from asknone_hospital.auth import runtime as auth_runtime, settings as auth_settings
+from asknone_hospital.auth.scope import AuthRequired, PatientScope
 from asknone_hospital.constants import JOURNEY_STAGES, STAGE_OWNERS, STAGE_METRICS, DEMO_NOTICE, DEMO_STAFF, OPEN_STATUSES
 from asknone_hospital.seed import STAGE_TASKS
 from asknone_hospital.storage import Store
 from asknone_hospital.workflow import run_all, raise_system_event
 from asknone_hospital.mimic import link as mimic_link
-from ui import components, concierge, landing, mimic_view, visitor_widget
+from ui import components, concierge, landing, mimic_view, patient_login, visitor_widget
 from ui.theme import inject_css
 
 st.set_page_config(page_title="Full screen Model website", page_icon="🏥", layout="wide")
+
+# Startup guard: a configuration that must not serve patients (e.g. production with the development OTP provider) serves nothing.
+_startup_problems = auth_settings.validate_startup()
+if _startup_problems:
+    st.error("AskNone refused to start: " + "; ".join(_startup_problems))
+    st.stop()
+SURFACE = auth_settings.app_surface()      # "all" (local: patient sign-in + internal staff sections) or "patient" (patient surface only)
 
 st.markdown("""
 <style>
@@ -51,7 +60,7 @@ except Exception as exc:  # database cannot be opened/migrated: show a clear mes
 
 
 def safe_send(patient, conv_id, text, role, speaker):
-    """Run the agent; a failure is shown to the user and never reported as success."""
+    """STAFF-side sends (MIMIC test-case scenarios): run the agent; a failure is shown and never reported as success."""
     try:
         return handle_message(store, patient, conv_id, text, role=role, speaker_name=speaker)
     except PermissionError as exc:
@@ -71,144 +80,195 @@ try:
 except Exception as exc:
     st.warning(f"SLA check failed: {exc}")
 
-# ---------- Header (slim brand bar; the demo notice stays visible on every tab) ----------
-patients = store.list_patients()
-patient_map = {f"{p['name']} · {p['id']} · {p['specialty']}": p["id"] for p in patients}
-
-
-def ensure_conversation(patient_id, role, speaker):
-    """Conversation to show for this patient in this browser session (a conversation never crosses patients).
-
-    Shared by the landing-page widget and the full-screen view, so expanding the widget keeps the same thread."""
-    conv_id = st.session_state.get("conversation_id")
-    conv = store.get_conversation(conv_id) if conv_id else None
-    if not conv or conv["patient_id"] != patient_id or st.session_state.get("conversation_patient_id") != patient_id:
-        conv_id = store.conversation_to_open(patient_id, role, speaker)   # fresh chat: earlier messages are not shown on reopen
-        st.session_state["conversation_id"] = conv_id
-        st.session_state["conversation_patient_id"] = patient_id
-        conv = store.get_conversation(conv_id)
-    return conv_id, conv
-
 
 def set_view(view):
     st.session_state["view"] = view
-    st.query_params["view"] = view
+    st.query_params["view"] = view      # only the view name: never a patient ID or a token
 
 
-# Three views of one app: the customer picker (first screen of every new load), the AskNone landing page, and the full-screen model
-# website. Switching is done in-session (not by a link) so the selected patient and the conversation carry over.
-if "view" not in st.session_state:
-    st.session_state["view"] = "select"      # a reload is a new session: always start at the picker
-    st.query_params.clear()
+# ---------- Patient authentication (asknone_hospital/auth, PATIENT_AUTHENTICATION.md) ----------
+# The session token lives only in this browser session's server-side state (Streamlit keeps session_state on the server, one per
+# websocket connection). It is never put in the URL, a cookie or browser storage, so a page reload starts a new session and the
+# patient signs in again. Every patient read and write below goes through PatientScope, which re-validates the token each time.
+auth, auth_error = auth_runtime.build(store)
+# Session keys that identify the patient or their conversation: cleared on sign-in, sign-out and expiry. (Widget display preferences
+# such as the detailed-view toggle hold no patient data and stay.)
+PATIENT_STATE_KEYS = ("auth_token", "conversation_id", "conversation_patient_id", "widget_open", "widget_journey", "_live_fp")
 
 
-def pick_patient(pid):
-    st.session_state["sel_patient_id"] = pid
+def clear_patient_state():
+    for k in PATIENT_STATE_KEYS:
+        st.session_state.pop(k, None)
+    patient_login.clear_login_state()
+
+
+_token = st.session_state.get("auth_token")
+_touch = not st.session_state.pop("_poll_rerun", False)      # a live-update poll is not user activity: it must not extend the session
+principal = auth.authenticate(_token, touch=_touch) if (auth and _token) else None
+if _token and principal is None:                             # logged out elsewhere, expired, or the delegation was revoked
+    clear_patient_state()
+    st.session_state["login_notice"] = "Your session has ended. Please sign in again."
+    st.session_state["view"] = "select"
+scope = PatientScope(auth, store, _token) if principal else None
+patient = scope.get_patient() if scope else None
+role = principal.role if principal else "patient"
+speaker = principal.display_name if principal else None
+staff_allowed = principal is None and SURFACE == "all"       # staff/internal sections never render inside a patient session
+
+
+def patient_send(_patient, conv_id, text, _role, _speaker):
+    """Patient-side sends: identity, role and verification come from the signed-in session (the arguments are ignored)."""
+    try:
+        return scope.send_message(conv_id, text)
+    except AuthRequired as exc:
+        st.error(str(exc))
+    except PermissionError as exc:
+        st.error(f"Blocked: {exc}")
+    except Exception as exc:
+        st.error(f"The message could not be processed: {exc}")
+    return None
+
+
+def ensure_conversation(*_ignored):
+    """The signed-in patient's conversation for this browser session (never another patient's: the scope checks ownership).
+
+    Shared by the landing-page widget and the full-screen view, so expanding the widget keeps the same thread."""
+    conv_id = st.session_state.get("conversation_id")
+    conv = None
+    if conv_id:
+        try:
+            conv = scope.get_conversation(conv_id)
+        except AuthRequired:
+            raise
+        except PermissionError:          # a stale or planted ID: refused (and audited) by the scope, then replaced
+            conv = None
+    if not conv:
+        conv_id = scope.conversation_to_open()     # fresh chat for idle threads; a thread with a live request is reopened
+        st.session_state["conversation_id"] = conv_id
+        st.session_state["conversation_patient_id"] = scope.patient_id
+        conv = scope.get_conversation(conv_id)
+    return conv_id, conv
+
+
+def signed_in(token):
+    clear_patient_state()
+    st.session_state["auth_token"] = token
+    set_view("landing")
+    st.rerun()
+
+
+def sign_out():
+    if auth and st.session_state.get("auth_token"):
+        auth.logout(st.session_state["auth_token"])
+    clear_patient_state()
+    st.session_state["login_notice"] = "You have signed out."
+    set_view("select")
+    st.rerun()
+
+
+def continue_as_visitor():
+    clear_patient_state()
     st.session_state["widget_open"] = False
     set_view("landing")
     st.rerun()
 
 
-def switch_customer():
-    st.session_state["sel_patient_id"] = None
-    st.session_state["widget_open"] = False
-    set_view("select")
-    st.rerun()
-
+# Three views of one app: sign-in (first screen of every new load), the AskNone landing page, and the full-screen model website.
+# Switching is done in-session (not by a link) so the signed-in session and the conversation carry over.
+if "view" not in st.session_state:
+    st.session_state["view"] = "select"      # a reload is a new session: always start at sign-in
+    st.query_params.clear()
+if st.session_state["view"] == "select" and principal is not None:
+    st.session_state["view"] = "landing"
 
 if st.session_state["view"] == "select":
-    landing.render_select(patient_map, pick_patient, lambda: pick_patient(None))
+    patient_login.render(auth, auth_error, signed_in, continue_as_visitor,
+                         on_staff=(lambda: (set_view("app"), st.rerun())) if SURFACE == "all" else None)
     st.stop()
 if st.session_state["view"] == "landing":
-    landing.render(store, patients, patient_map, ensure_conversation, safe_send, lambda: (set_view("app"), st.rerun()), switch_customer)
+    landing.render(scope, patient, ensure_conversation, patient_send, lambda: (set_view("app"), st.rerun()), sign_out,
+                   lambda: (set_view("select"), st.rerun()))
     st.stop()
 
 st.markdown(components.brand_bar(DEMO_NOTICE + (" Demo mode is on: hospital information such as visiting hours, parking, fees and "
                                                 "doctor timetables is invented." if demo.enabled() else "")), unsafe_allow_html=True)
 
 NAV = ["💬 Patient & family", "🧑‍⚕️ Staff console", "🧭 Patient journey", "📋 Audit & boundaries"]
+DEMO_CODES_NAV = "🔑 Demo sign-in codes (operator)"
+if auth_settings.otp_mode() == "demo":   # demo mode only; never in production (the startup guard refuses demo codes there)
+    NAV.append(DEMO_CODES_NAV)
 MIMIC_NAV = "🗂️ MIMIC test data (internal)"
 if mimic.enabled():   # only when ASKNONE_MIMIC_DB_PATH points at an imported database; the default app is unchanged
     NAV.append(MIMIC_NAV)
+NAV_SHOWN = NAV if staff_allowed else NAV[:1]
+if st.session_state.get("nav") not in NAV_SHOWN:             # a planted or stale section never renders: back to the patient chat
+    st.session_state["nav"] = NAV_SHOWN[0]
 
-
-# Re-seed the patient selector from the plain session key: widget keys that were not rendered (e.g. while on the landing page) are dropped.
-if st.session_state.get("sel_patient_id") and "patient_selector" not in st.session_state:
-    _label = next((k for k, v in patient_map.items() if v == st.session_state["sel_patient_id"]), None)
-    if _label:
-        st.session_state["patient_selector"] = _label
+# Staff and internal sections read every patient's data, so they need staff_allowed; the patient chat needs a patient session.
+patients = store.list_patients() if staff_allowed else []
+patient_map = {f"{p['name']} · {p['id']} · {p['specialty']}": p["id"] for p in patients}
 
 with st.sidebar:
     st.markdown("<div class='an-side-title'>Full screen Model website</div>", unsafe_allow_html=True)
     if st.button("← Hospital website", key="back_to_landing", width="stretch"):
         set_view("landing")
         st.rerun()
-    nav = st.radio("Navigate", NAV, key="nav", label_visibility="collapsed")   # the four former tabs, in the collapsible sidebar
+    nav = st.radio("Navigate", NAV_SHOWN, key="nav", label_visibility="collapsed")   # the four former tabs, in the collapsible sidebar
     st.markdown("---")
-    st.markdown("<div class='an-side-title'>Concierge</div><div class='an-side-label'>Synthetic patient</div>", unsafe_allow_html=True)
-    labels = list(patient_map.keys())
-    chosen = st.selectbox("Select a synthetic patient", labels, index=None, placeholder="Choose a patient…", key="patient_selector",
-                          label_visibility="collapsed")
-    patient_id = patient_map.get(chosen)
-    st.session_state["sel_patient_id"] = patient_id
-    patient = store.get_patient(patient_id) if patient_id else None
+    st.markdown("<div class='an-side-title'>Concierge</div>", unsafe_allow_html=True)
     if patient is None:
-        st.caption("No patient selected. Choose a synthetic patient to start a conversation.")
+        st.caption("Not signed in. Patients sign in with their registered mobile number to open their own conversation.")
+        if st.button("Sign in", key="sidebar_sign_in", type="primary", width="stretch"):
+            set_view("select")
+            st.rerun()
     else:
-        if st.session_state.get("_last_patient") != patient_id:   # never carry the previous patient's speaker identity over
-            st.session_state["_last_patient"] = patient_id
-            st.session_state["speaker_role"] = "Patient"
-            st.session_state["speaker_name"] = ""
+        who = (f"Signed in as {html.escape(principal.display_name or 'attendant')} (verified attendant)"
+               if principal.kind == "attendant" else "Signed in")
         st.markdown(f"<div class='an-side-card'><div class='n'>{html.escape(patient['name'])}</div>"
-                    f"<div class='s'>{html.escape(patient['id'])} · {html.escape(patient['specialty'])}</div>"
+                    f"<div class='s'>{html.escape(who)}</div>"
+                    + (f"<div class='s'><b>{html.escape(auth_settings.DEMO_NOTICE)}</b></div>" if auth_settings.is_demo() else "") +
+                    f"<div class='s'>{html.escape(patient['specialty'])}</div>"
                     f"<div class='s'>Stage {patient['stage']} of 8 · {html.escape(patient['stage_name'])}</div>"
                     f"<div class='s'>Accountable: {html.escape(patient['stage_owner'])}</div></div>", unsafe_allow_html=True)
-        st.markdown("<div class='an-side-label'>Who is writing?</div>", unsafe_allow_html=True)
-        role_label = st.radio("Speaking as", ["Patient", "Family member / attendant"], key="speaker_role", label_visibility="collapsed")
-        role = "family" if role_label.startswith("Family") else "patient"
-        speaker = None
-        if role == "family":
-            speaker = st.text_input("Your name (checked against the family contact on record)", key="speaker_name",
-                                    placeholder=f"e.g. {patient['family_contact']}").strip() or None
-            st.caption("Demo-only identity check. A name that does not match the contact on record gets no record details.")
         st.toggle("Detailed view (journey, memory, requests)", key="detailed_view")
         st.markdown("---")
         if st.button("＋ New conversation", width="stretch"):
-            new_id = store.new_conversation_with_context(patient_id, role, speaker)   # fresh view, same thread of context
-            st.session_state["conversation_id"] = new_id
-            st.session_state["conversation_patient_id"] = patient_id
+            st.session_state["conversation_id"] = scope.new_conversation_with_context()   # fresh view, same thread of context
+            st.session_state["conversation_patient_id"] = scope.patient_id
             st.rerun()
         st.caption("Conversation records persist locally so a handoff can retain its transcript. A new conversation resets the topic "
                    "but keeps what the patient already reported (insurance type, travel, documents) so they need not repeat it.")
+        if st.button("Sign out", key="sign_out", width="stretch"):
+            sign_out()
         st.markdown("---")
     st.caption("Demo records are fictional. No hospital HIS, EHR, insurer, call centre or messaging system is connected.")
 
-# Get/create conversation for selected patient (a conversation never crosses patients).
+# Conversation for the signed-in patient (a conversation never crosses patients).
 conv_id = None
 if patient is not None:
-    conv_id, conv = ensure_conversation(patient_id, role, speaker)
+    conv_id, conv = ensure_conversation()
 
-all_handoffs = store.list_handoffs()
-open_handoffs = [h for h in all_handoffs if h["status"] in OPEN_STATUSES]
-urgent_count = sum(1 for h in open_handoffs if h["priority"] == "URGENT")
-breached = sum(1 for h in open_handoffs if h.get("sla_breached"))
-
-# The four sections are chosen in the sidebar (nav); only the selected one is rendered.
+# The sections are chosen in the sidebar (nav); only the selected one is rendered.
 
 # ---------- Patient chat (patient/family concierge; presentation lives in ui/) ----------
 if nav == NAV[0]:
     if patient is None:
         visitor_widget.render()   # front door: contacting the hospital is the first thing a visitor sees
         st.markdown('<div class="an-empty an-welcome"><div class="h">Welcome to AskNone Hospital Concierge</div>'
-                    '<div class="p">Choose a synthetic patient in the sidebar to open their personal concierge conversation. '
-                    'The Staff console works without a patient.</div></div>', unsafe_allow_html=True)
+                    '<div class="p">Sign in with your registered mobile number to open your personal concierge conversation.'
+                    + (' The Staff console works without a patient session.' if staff_allowed else '') + '</div></div>',
+                    unsafe_allow_html=True)
     else:
         with st.container(key="concierge"):
-            concierge.render(store, patient, conv_id, role, speaker, safe_send,
+            concierge.render(scope, patient, conv_id, role, speaker, patient_send,
                              simple=not st.session_state.get("detailed_view", False))
 
 # ---------- Staff console ----------
-if nav == NAV[1]:
+if staff_allowed and nav == NAV[1]:
+    all_handoffs = store.list_handoffs()
+    open_handoffs = [h for h in all_handoffs if h["status"] in OPEN_STATUSES]
+    urgent_count = sum(1 for h in open_handoffs if h["priority"] == "URGENT")
+    breached = sum(1 for h in open_handoffs if h.get("sla_breached"))
     # Operational metrics (moved unchanged from above the tabs: hospital-wide counts are not shown to patients).
     m1, m2, m3, m4, m5 = st.columns(5)
     m1.metric("Synthetic patients", len(patients))
@@ -350,7 +410,7 @@ if nav == NAV[1]:
                       for r in rows if r["specialty"] == spec], hide_index=True, width="stretch")
 
 # ---------- Journey map ----------
-if nav == NAV[2]:
+if staff_allowed and nav == NAV[2]:
     st.subheader("Eight-stage patient journey")
     st.caption("The assistant coordinates routine work. Each stage has explicit human triggers and a named accountable role.")
     stage_cols = st.columns(4)
@@ -404,7 +464,7 @@ if nav == NAV[2]:
     st.caption("Once a loop is closed, the patient continues through the journey and AskNone watches for the next coordination trigger.")
 
 # ---------- Audit ----------
-if nav == NAV[3]:
+if staff_allowed and nav == NAV[3]:
     st.subheader("Audit trail and demo boundaries")
     st.caption("Local SQLite audit events. This is a demo record, not a hospital production audit system.")
     events = store.list_audit(100)
@@ -450,13 +510,29 @@ if nav == NAV[3]:
     st.dataframe([{"ID":p["id"],"Patient":p["name"],"Specialty":p["specialty"],"Stage":f"{p['stage']}/8 · {p['stage_name']}","Accountable role":p["stage_owner"]} for p in patients], width="stretch", hide_index=True)
 
 # ---------- MIMIC-IV demo test data (internal staff view; only when switched on) ----------
-if mimic.enabled() and nav == MIMIC_NAV:
-    def _open_case(pid):   # button on_click callback: runs before the next script run, so widget keys may be set here
-        st.session_state["nav"] = NAV[0]
-        st.session_state["sel_patient_id"] = pid
-        st.session_state.pop("patient_selector", None)
+if staff_allowed and mimic.enabled() and nav == MIMIC_NAV:
+    mimic_view.render(store, safe_send)   # test cases are driven from here (staff simulation); they have no patient sign-in
 
-    mimic_view.render(store, safe_send, _open_case)
+# ---------- Demo operator panel (internal surface only; demo OTP mode only) ----------
+if staff_allowed and DEMO_CODES_NAV in NAV and nav == DEMO_CODES_NAV:
+    from asknone_hospital.auth.identity import DEMO_ACCOUNTS
+    from asknone_hospital.auth.otp import demo_recent_codes
+    st.subheader("Demo sign-in codes (local demo operator)")
+    st.warning(f"**{auth_settings.DEMO_NOTICE}**. No SMS is sent in demo mode. The patient types the code into the normal sign-in "
+               "form; this panel only replaces the text message. It is never shown inside a patient session or on the "
+               "patient-only surface (ASKNONE_APP_SURFACE=patient). Codes are random, expire after 5 minutes and work once.")
+    st.markdown("**Preconfigured demo accounts** (fictional 555-01XX numbers, synthetic patients only)")
+    names = {p["id"]: p["name"] for p in store.list_patients()}
+    st.table([{"Demo number": a["phone"], "Patient": names.get(a["patient_id"], a["patient_id"])} for a in DEMO_ACCOUNTS])
+    codes = demo_recent_codes()
+    st.markdown("**Latest code per number** (not yet expired; only a code marked *waiting* can still sign in)")
+    if codes:
+        st.table([{"Demo number": c["phone"], "Code": c["code"], "Status": auth.code_status(c["phone"], c["code"]) if auth else "unknown",
+                   "Expires (UTC)": c["expires_at"].strftime("%H:%M:%S")} for c in codes])
+    else:
+        st.info("No unexpired codes. Ask for a code on the sign-in screen, then refresh this panel.")
+    if st.button("Refresh", key="demo_codes_refresh"):
+        st.rerun()
 
 # ---------- Live updates (polling) ----------
 # A staff reply, an ownership change or a new request written by ANOTHER browser session appears here without the user acting.
@@ -478,7 +554,9 @@ st.session_state["_live_fp"] = _live_fingerprint()      # what this run rendered
 
 @st.fragment(run_every=LIVE_SECONDS)
 def _live_watch():
-    if _live_fingerprint() != st.session_state.get("_live_fp"):
+    ended = principal is not None and auth.authenticate(_token, touch=False) is None    # expired or signed out elsewhere
+    if ended or _live_fingerprint() != st.session_state.get("_live_fp"):
+        st.session_state["_poll_rerun"] = True            # not user activity: the next run must not extend the session
         st.rerun()                                        # whole page: new messages, status line and queue are redrawn
 
 

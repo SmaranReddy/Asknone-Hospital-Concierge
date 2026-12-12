@@ -47,6 +47,15 @@ chmod +x run_demo.sh && ./run_demo.sh
 Open the printed URL (default `http://localhost:8501`). Health check: `http://localhost:8501/_stcore/health` returns `ok`.
 The Streamlit theme is pinned to dark in `.streamlit/config.toml` because the app's styling assumes it.
 
+### Patient sign-in (demo mode)
+
+Patients sign in with a mobile number and a one-time code (`PATIENT_AUTHENTICATION.md`, ADR-007). There is no patient picker.
+Outside production the app runs in **DEMO mode**: no SMS is sent, the 8 synthetic patients have reserved fictional numbers
+**+1 202 555 0101 … 0108** (PT-1001 … PT-1008), and each code goes only to the local operator, through the server console and
+the staff-side "🔑 Demo sign-in codes (operator)" panel. The patient still types it into the sign-in form. The UI shows
+"DEMO MODE — TEST IDENTITY, NOT HOSPITAL-VERIFIED". Production (`ASKNONE_ENV=production`) refuses demo settings, and it fails
+closed until an approved SMS provider and the hospital identity source exist.
+
 ### Database
 
 Created automatically at `data/asknone_demo.db`. Use another file with `ASKNONE_DB_PATH` (recommended for experiments, so the shipped demo database stays untouched):
@@ -74,7 +83,7 @@ Older databases are migrated in place on start-up (new columns/tables are added,
 
 ## AskNone landing page
 
-The first page after choosing a demo customer. It is AskNone's own product page (Poppins, the Ax logo, a looping video hero, mock customer brands, sample insights, mock quotes) with the AskNone chat window over the video. The hero video is `static/asknone-hero.webm` / `.mp4` (re-encoded from the supplied `.mov`, 23.976 fps, muted, looping); `enableStaticServing` in `.streamlit/config.toml` serves it. To re-encode a new clip: `ffmpeg -i in.mov -an -c:v libx264 -crf 22 -pix_fmt yuv420p -movflags +faststart static/asknone-hero.mp4` (and a `libvpx-vp9` `.webm`). All brands, quotes and figures on the page are fictional.
+The first page after signing in (or continuing as a visitor). It is AskNone's own product page (Poppins, the Ax logo, a looping video hero, mock customer brands, sample insights, mock quotes) with the AskNone chat window over the video. The hero video is `static/asknone-hero.webm` / `.mp4` (re-encoded from the supplied `.mov`, 23.976 fps, muted, looping); `enableStaticServing` in `.streamlit/config.toml` serves it. To re-encode a new clip: `ffmpeg -i in.mov -an -c:v libx264 -crf 22 -pix_fmt yuv420p -movflags +faststart static/asknone-hero.mp4` (and a `libvpx-vp9` `.webm`). All brands, quotes and figures on the page are fictional.
 
 ## Appointment booking (mock timetable)
 
@@ -136,11 +145,14 @@ python -m unittest discover -s tests -v        # 530 tests, ~265 s, no network
 python -m compileall -q asknone_hospital app.py tests
 ```
 
-Real-browser smoke test (optional; needs `pip install playwright` and the Chrome already installed; not a project dependency):
+Real-browser smoke tests (optional; need `pip install playwright` and the Chrome already installed; not a project dependency).
+The scripts read the demo codes from a local outbox file:
 
 ```bash
-ASKNONE_DB_PATH=./scratch.db streamlit run app.py --server.port 8765 --server.headless true &
-python tests/browser/browser_smoke.py http://localhost:8765 ./browser_shots
+ASKNONE_DB_PATH=./scratch.db ASKNONE_DEMO=0 ASKNONE_DEV_OTP_OUTBOX=./scratch_otp.jsonl streamlit run app.py --server.port 8765 --server.headless true &
+python tests/browser/patient_auth_smoke.py http://localhost:8765 ./scratch_otp.jsonl ./auth_shots   # 12-step sign-in check
+python tests/browser/browser_smoke.py http://localhost:8765 ./browser_shots ./scratch_otp.jsonl
+python tests/browser/live_update_smoke.py http://localhost:8765 ./live_shots ./scratch_otp.jsonl
 ```
 
 ## Suggested demonstration

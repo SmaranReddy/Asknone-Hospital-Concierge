@@ -82,13 +82,20 @@ class MimicUi(unittest.TestCase):
         self.at.button(key="case_create_MIMIC-E-0001").click().run()
         self.ok()
         self.assertIn("PT-ME0001", " ".join(s.value for s in self.at.success))
-        self.at.button(key="open_case_PT-ME0001").click().run()
+        # Changed in ADR-007: a test case has no patient sign-in, so it can no longer be opened as a patient chat from here
+        # (that put a staff-chosen identity into the patient chat). It is driven by the scenario sender, then by staff.
+        self.assertFalse([b for b in self.at.button if (b.key or "").startswith("open_case_")])
+        scen = self.at.selectbox(key="scen_PT-ME0001")
+        human = next(o for o in scen.options if "person" in o.lower() or "human" in o.lower())
+        scen.select(human).run()
+        self.at.button(key="scen_send_PT-ME0001").click().run()
         self.ok()
-        self.assertEqual(self.at.sidebar.radio(key="nav").value, "💬 Patient & family")
-        self.assertIn("PT-ME0001", self.at.sidebar.selectbox[0].value)
-        self.at.chat_input[0].set_value("I want to speak to a person please").run()
-        self.ok()
-        self.assertNotIn(mimic.BANNER, self.text())                    # the patient-facing chat shows no MIMIC records
+        self.assertIn("opened for staff", " ".join(s.value for s in self.at.success))
+        from asknone_hospital.storage import Store
+        conv = Store().conversation_to_open("PT-ME0001", "patient", None)
+        bodies = " ".join(m["body"] for m in Store().list_messages(conv))
+        self.assertNotIn(mimic.BANNER, bodies)                          # the coordination chat holds no MIMIC records
+        self.assertNotIn("ZZ Fixture Test", bodies)
 
 
 POLICY = {"version": 1, "identity": "unauthenticated-local-test", "staff": {
@@ -105,7 +112,9 @@ class DefaultAppUnchanged(unittest.TestCase):
             at.session_state["view"] = "app"
             at.run()
             self.assertFalse(at.exception)
-            self.assertEqual(len(at.sidebar.radio(key="nav").options), 4)
+            options = at.sidebar.radio(key="nav").options
+            self.assertNotIn("🗂️ MIMIC test data (internal)", options)
+            self.assertEqual(len(options), 5)                          # 4 sections + the demo sign-in codes panel (ADR-007)
 
 
 if __name__ == "__main__":

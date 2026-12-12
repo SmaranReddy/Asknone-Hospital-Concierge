@@ -1,6 +1,54 @@
 # Test Report
 
-## Current baseline (12 Dec 2026, branch `feat/mimic-data-validation`)
+## Current baseline (12 Dec 2026, branch `feat/patient-otp-auth`)
+
+| Check | Command | Result |
+|---|---|---|
+| Whole suite | `.venv\Scripts\python -m unittest discover -s tests` | **Ran 597 tests, OK** (530 earlier + 67 new), 178 s, no network |
+| Compile | `python -m compileall -q asknone_hospital app.py tests ui` | OK |
+| Patient sign-in, real browser | `tests/browser/patient_auth_smoke.py http://127.0.0.1:8766 <outbox> <shots>` (scratch DB, `ASKNONE_USE_LLM=0`) | **PASSED**, 12 steps |
+| Patient chat + staff takeover, real browser | `tests/browser/browser_smoke.py … <outbox>` (`ASKNONE_DEMO=0`) | **PASSED** (staff in a second browser session) |
+| Live updates across sessions, real browser | `tests/browser/live_update_smoke.py … <outbox>` | **PASSED** (the reload now signs in again and lands in the staff-owned thread) |
+| MIMIC, real browser | `mimic_view_smoke.py`, `mimic_access_smoke.py` against the real import | **PASSED** (6 and 11 steps) |
+
+**New tests (67):**
+- `test_patient_auth.py` (52):
+  - valid, wrong, malformed, expired and reused codes; lockout after 5 attempts; cooldown; superseded codes; hourly/daily limits; unknown numbers;
+  - E.164 normalisation; no raw code or number stored; audit without codes; concurrent verification (exactly one wins);
+  - demo accounts are fabricated; ambiguous, inactive and unknown accounts; registry validation; the demo provider refuses real-looking numbers; console output only when enabled;
+  - idle, absolute and poll-does-not-extend expiry; logout; forged tokens; tokens stored as hashes;
+  - patient A→B isolation through every scope method; no staff methods; direct-call impersonation;
+  - attendant with no delegation, chat-only, view_record, revoked and expired; a typed name verifies nothing; a patient who is also an attendant is ambiguous;
+  - continuity after login; takeover pauses the AI while the emergency answer still goes out;
+  - **no phone number, code or token in Claude request bodies** (real SDK, mock transport);
+  - production refusals and fail-closed behaviour; provider contract and delivery failure; operator-panel status.
+- `test_patient_auth_ui.py` (12, AppTest through the real screens):
+  - the sign-in screen has no picker and shows the demo notice; the code is never on screen;
+  - wrong code → lockout → resend disabled; an unknown number gets the same screen;
+  - **two demo patients cannot reach each other's conversations**, even with a planted conversation ID;
+  - a patient session never renders the staff console; logout plus replaying the old token; session expiry;
+  - the operator panel is staff-side only and shows waiting/used; production with demo OTP refuses to start; production without providers fails closed; the patient-only surface.
+- `test_patient_scope_static.py` (3): the patient UI calls only `PatientScope` methods and never imports storage, MIMIC or the agent; the auth package never imports MIMIC.
+
+**Existing tests changed (the old entry paths no longer exist; assertions kept):**
+- `test_ui_apptest.py`:
+  - patients are switched by signing out and in, instead of the sidebar picker;
+  - staff actions run in a separate staff AppTest session;
+  - the nav shows 1 option for a patient and 5 for staff;
+  - "family member with the wrong name" and "unverified family" now use an attendant whose delegation lacks `view_record`;
+  - "family contact sees the details" now uses a delegation with `view_record`.
+- `test_landing.py`: the customer picker became the sign-in form (renamed `test_every_new_load_starts_at_the_sign_in_screen`); the visitor uses "Sign in" instead of "switch customer".
+- `test_memory.py` (panel UI): each "browser session" signs in instead of picking from the sidebar.
+- `test_pain_points.py` PP06: the verified family member now has a delegation; added an assertion that the name alone gives `IDENTITY_VERIFICATION`.
+- `synthetic_scenarios.py` `family_update_verified`: runs with a recorded scenario delegation (`delegated: True`).
+- `test_mimic_ui.py`:
+  - a test case can no longer be opened as a patient chat; the test drives it with the scenario sender instead and checks that no MIMIC data is in the conversation;
+  - the default nav has 5 options (4 sections plus the demo codes panel) and still no MIMIC section.
+- Browser scripts: `browser_smoke.py` and `live_update_smoke.py` sign in through `demo_signin.py` and use a separate staff session; the MIMIC scripts' first-screen text changed; `mimic_view_smoke.py` uses the scenario sender.
+
+**Not tested:** a real SMS provider and a hospital identity source (neither exists); staff authentication (none); per-IP limits; multi-process session behaviour beyond SQLite.
+
+## Previous baseline (12 Dec 2026, branch `feat/mimic-data-validation`)
 
 | Check | Command | Result |
 |---|---|---|

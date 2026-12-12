@@ -22,7 +22,13 @@ There is no HTTP API today. The Streamlit UI (`app.py`, `ui/`) calls Python func
 
 | Call | Purpose |
 |---|---|
-| `agent.handle_message(store, patient, conversation_id, text, role=None, speaker_name=None, now=None)` | Process one patient or family message. Returns a dict `{reply, intent, handoff_id, status, notice, …}`. Raises `PermissionError` if the conversation belongs to another patient. |
+| `auth.runtime.build(store)` → `(PatientAuth, None)` or `(None, reason)` | Patient sign-in service from the environment (demo or provider OTP, demo or hospital identity). Fails closed with a reason (ADR-007, `PATIENT_AUTHENTICATION.md`). |
+| `PatientAuth.request_code(phone)` → `RequestOutcome(status, retry_after, phone)` | `status`: `sent` (also for unknown numbers: no enumeration), `invalid_phone`, `cooldown`, `rate_limited`, `unavailable` (delivery failed; nothing was sent). |
+| `PatientAuth.verify_code(phone, code)` → `VerifyOutcome(status, token, attempts_left)` | `ok` (with a session token), `invalid`, `expired`, `locked`, `invalid_phone`; after a correct code: `none`, `ambiguous`, `inactive`. |
+| `PatientAuth.authenticate(token, touch=True)` → `Principal` or `None` / `logout(token)` | Server-side session check (idle and absolute expiry, delegation still active) and sign-out. |
+| `PatientScope(auth, store, token)` | **The patient UI's only data access.** Methods mirror the read calls below (`get_patient`, `get_conversation`, `conversation_to_open`, `list_messages`, `get_memory`, `list_handoffs`, …) plus `send_message(conversation_id, text)`. Each re-authenticates, checks the ID against the session's patient, and raises `AuthRequired` or `AccessDenied` (audited). No staff methods. |
+| `auth.delegations.create_delegation(store, patient_id, attendant_phone, attendant_name, permissions, verified_by, …)` / `revoke_delegation` | Verified family/attendant access (`chat`, `view_record`). Revoking ends the attendant's sessions. |
+| `agent.handle_message(store, patient, conversation_id, text, role=None, speaker_name=None, delegation_id=None, now=None)` | Process one patient or family message. Returns a dict `{reply, intent, handoff_id, status, notice, …}`. Raises `PermissionError` if the conversation belongs to another patient. A `family` requester is verified only by an active delegation with `view_record` for this patient (`delegation_id`); `speaker_name` is display text only. Patient screens call it only through `PatientScope.send_message`. |
 | `Store.create_conversation(patient_id, role, speaker_name)` / `get_conversation` / `list_messages` | Conversations and transcript |
 | `Store.get_memory` / `remember` / `correct_memory(…, by)` / `forget_memory(…, by)` | Patient memory with provenance |
 | `Store.list_handoffs(statuses, patient_id)` / `get_handoff` | Staff queue |
@@ -31,7 +37,7 @@ There is no HTTP API today. The Streamlit UI (`app.py`, `ui/`) calls Python func
 | `Store.list_content` / `review_content(id, reviewer, action, edited_body)` | Doctor review of drafts |
 | `workflow.run_all(store, now)` / `raise_system_event(store, patient_id, kind, …)` | Scheduler tick; simulated hospital events |
 
-`handle_message` statuses include `EMPTY`, `URGENT_ESCALATION`, `HUMAN_ACTIVE`, `HANDOFF_PENDING` and handler-specific values (read `agent.py`). The prototype takes `role` and `speaker_name` as parameters; **the HTTP API does not**: sender identity always comes from the session.
+`handle_message` statuses include `EMPTY`, `URGENT_ESCALATION`, `HUMAN_ACTIVE`, `HANDOFF_PENDING` and handler-specific values (read `agent.py`). The prototype function takes `role`, `speaker_name` and `delegation_id` as parameters, but the patient UI never passes them itself: `PatientScope` fills them from the signed-in session. **The HTTP API takes none of them**: sender identity always comes from the session. The `Store` calls above are unscoped and are used only by staff screens, jobs and tests.
 
 ## 2. Conventions
 

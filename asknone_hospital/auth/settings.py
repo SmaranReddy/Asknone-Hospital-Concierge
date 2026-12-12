@@ -1,0 +1,129 @@
+"""Authentication settings and the startup guard.
+
+  ASKNONE_ENV             development (default) | production
+  ASKNONE_OTP_MODE        demo | provider               (production: must be provider; "development" is accepted as "demo")
+  ASKNONE_IDENTITY_MODE   demo | hospital               (production: must be hospital; "development" is accepted as "demo")
+  ASKNONE_DEMO_OTP_CONSOLE  1 (default) prints demo codes to the server console for the local operator; 0 turns that off
+  ASKNONE_APP_SURFACE     all | patient                 (production: must be patient; 'all' adds the unauthenticated staff sections)
+  ASKNONE_AUTH_SECRET     HMAC key for OTP and phone hashes (production: required, at least 32 characters)
+  ASKNONE_SESSION_IDLE_MINUTES (default 15) · ASKNONE_SESSION_ABSOLUTE_HOURS (default 8)
+
+`validate_startup()` returns the list of problems; app.py refuses to serve anything while the list is not empty.
+"""
+import os
+import secrets
+
+ENVIRONMENTS = ("development", "production")
+OTP_MODES = ("demo", "provider")
+IDENTITY_MODES = ("demo", "hospital")
+ALIASES = {"development": "demo"}
+DEMO_NOTICE = "DEMO MODE — TEST IDENTITY, NOT HOSPITAL-VERIFIED"
+SURFACES = ("all", "patient")
+MIN_SECRET_LENGTH = 32
+
+_PROCESS_SECRET = secrets.token_bytes(32)    # demo/development only: a restart invalidates every outstanding code
+
+
+class StartupError(RuntimeError):
+    pass
+
+
+def _env(env):
+    return env if env is not None else os.environ
+
+
+def _choice(env, name, allowed, default, aliases=None):
+    value = (_env(env).get(name) or "").strip().lower() or default
+    value = (aliases or {}).get(value, value)
+    if value not in allowed:
+        raise StartupError(f"{name}={value!r} is not one of {', '.join(allowed)}")
+    return value
+
+
+def environment(env=None) -> str:
+    return _choice(env, "ASKNONE_ENV", ENVIRONMENTS, "development")
+
+
+def is_production(env=None) -> bool:
+    return environment(env) == "production"
+
+
+def otp_mode(env=None) -> str:
+    """No silent default in production: the operator must name the mode."""
+    return _choice(env, "ASKNONE_OTP_MODE", OTP_MODES, "" if is_production(env) else "demo", ALIASES)
+
+
+def identity_mode(env=None) -> str:
+    return _choice(env, "ASKNONE_IDENTITY_MODE", IDENTITY_MODES, "" if is_production(env) else "demo", ALIASES)
+
+
+def app_surface(env=None) -> str:
+    return _choice(env, "ASKNONE_APP_SURFACE", SURFACES, "patient" if is_production(env) else "all")
+
+
+def auth_secret(env=None) -> bytes:
+    value = _env(env).get("ASKNONE_AUTH_SECRET") or ""
+    if value:
+        if len(value) < MIN_SECRET_LENGTH:
+            raise StartupError(f"ASKNONE_AUTH_SECRET must be at least {MIN_SECRET_LENGTH} characters")
+        return value.encode("utf-8")
+    if is_production(env):
+        raise StartupError("ASKNONE_AUTH_SECRET is required in production")
+    return _PROCESS_SECRET
+
+
+def _int(env, name, default, low, high) -> int:
+    raw = (_env(env).get(name) or "").strip()
+    try:
+        value = int(raw) if raw else default
+    except ValueError:
+        raise StartupError(f"{name} must be a whole number")
+    if not low <= value <= high:
+        raise StartupError(f"{name} must be between {low} and {high}")
+    return value
+
+
+def session_idle_minutes(env=None) -> int:
+    return _int(env, "ASKNONE_SESSION_IDLE_MINUTES", 15, 1, 120)
+
+
+def session_absolute_hours(env=None) -> int:
+    return _int(env, "ASKNONE_SESSION_ABSOLUTE_HOURS", 8, 1, 24)
+
+
+def validate_startup(env=None) -> list:
+    """Every reason this configuration must not serve patients. Empty list = may start."""
+    problems = []
+    checks = (environment, otp_mode, identity_mode, app_surface, auth_secret, session_idle_minutes, session_absolute_hours)
+    for check in checks:
+        try:
+            check(env)
+        except StartupError as exc:
+            problems.append(str(exc))
+    if problems:
+        return problems
+    if is_production(env):
+        if otp_mode(env) != "provider":
+            problems.append("production refuses ASKNONE_OTP_MODE=demo: codes would not be delivered by an approved SMS provider")
+        if identity_mode(env) != "hospital":
+            problems.append("production refuses ASKNONE_IDENTITY_MODE=demo: the fabricated demo accounts are not hospital-verified")
+        if app_surface(env) != "patient":
+            problems.append("production refuses ASKNONE_APP_SURFACE=all: the staff sections have no authentication")
+        if (_env(env).get("ASKNONE_DEV_OTP_OUTBOX") or "").strip():
+            problems.append("production refuses ASKNONE_DEV_OTP_OUTBOX: codes must never be written to a file")
+        if (_env(env).get("ASKNONE_DEMO_IDENTITY_FILE") or "").strip():
+            problems.append("production refuses ASKNONE_DEMO_IDENTITY_FILE: demo accounts are not hospital-verified")
+    return problems
+
+
+def is_demo(env=None) -> bool:
+    """True when sign-in uses demo codes or demo identities: DEMO_NOTICE must be on screen."""
+    try:
+        return otp_mode(env) == "demo" or identity_mode(env) == "demo"
+    except StartupError:
+        return False
+
+
+def demo_console_enabled(env=None) -> bool:
+    """Demo codes are printed to the server console for the local operator (never in demo mode's absence, never in production)."""
+    return otp_mode(env) == "demo" and (_env(env).get("ASKNONE_DEMO_OTP_CONSOLE") or "1").strip() != "0"

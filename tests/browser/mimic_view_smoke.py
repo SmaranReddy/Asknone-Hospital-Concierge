@@ -37,7 +37,7 @@ def main():
         errors = []
         page.on("pageerror", lambda e: errors.append(type(e).__name__))
         page.goto(URL)
-        expect(page.get_by_text("Who is visiting today?").first).to_be_visible(timeout=60000)
+        expect(page.get_by_text("Sign in to AskNone").first).to_be_visible(timeout=60000)
         page.get_by_role("button", name="Continue as a visitor").click()
         settle(page)
         page.locator(".st-key-widget_open_btn button").first.click()
@@ -78,15 +78,13 @@ def main():
         expect(page.get_by_text("Test case PT-ME").first).to_be_visible(timeout=20000)
         steps.append("coordination test case created")
 
-        page.get_by_role("button", name="Open the coordination chat for this test case").click()
+        # ADR-007: a test case has no patient sign-in, so it is not opened as a patient chat; the scenario sender drives it.
+        assert page.get_by_role("button", name="Open the coordination chat for this test case").count() == 0
+        pick(page, "Scenario", "I want to speak to a person please")
+        page.get_by_role("button", name="Send as the patient").click()
         settle(page)
-        assert page.get_by_text(BANNER).count() == 0, "MIMIC banner/records visible in the patient-facing chat"
-        box = page.get_by_test_id("stChatInputTextArea")
-        box.fill("I want to speak to a person please")
-        box.press("Enter")
-        settle(page)
-        expect(page.get_by_text("When someone accepts it").first).to_be_visible(timeout=20000)
-        steps.append("chat on the test case routes a fabricated request to staff")
+        expect(page.get_by_text("opened for staff").first).to_be_visible(timeout=20000)
+        steps.append("a fabricated scenario message on the test case routes a request to staff")
 
         page.get_by_text("🧑‍⚕️ Staff console").first.click()
         settle(page)

@@ -118,6 +118,34 @@ Record every significant technical decision here: what was decided, why, and wha
   - Until then the section stays on a local machine bound to 127.0.0.1.
   - Any code in the same Python process can still open the SQLite file. The boundary covers the service API, not the process.
 
+## ADR-007: Patient sign-in with one-time codes, verified delegations and a patient scope (demo mode first)
+
+- **Status:** Accepted (2026-12-12), branch `feat/patient-otp-auth`. Detail: `PATIENT_AUTHENTICATION.md`.
+- **Requirements:**
+  - Replace patient selection (a dropdown) and family "verification" by typed name with real authentication.
+  - Enforce it in the service layer, not only the UI.
+  - The product demo must work with no hospital phone numbers and no SMS provider, and it must not bypass authentication.
+  - Production must refuse demo configuration and fail closed without an approved SMS provider and hospital identity source.
+- **Options considered:**
+  - (a) Passwords. Rejected: patients and families will not keep hospital passwords, and the hospital already has their mobile numbers.
+  - (b) A third-party identity service (Auth0, Cognito, Firebase). Rejected for now: it adds infrastructure and a data processor, the backend does not exist yet, and SMS delivery and the hospital mobile source are still the real dependencies.
+  - (c) Chosen: phone plus one-time code, implemented in `asknone_hospital/auth`, built from three replaceable parts: an OTP provider, an identity resolver and a server-side session store in the existing SQLite.
+- **Decisions:**
+  - Codes come from `secrets`, are HMAC-hashed, last 5 minutes, work once, allow 5 attempts, have a 60-second resend cooldown and per-number hourly and daily limits. Verification is one `BEGIN IMMEDIATE` transaction.
+  - Answers are generic: registration is revealed only after a correct code. Unknown numbers get the same flow and the same counters.
+  - The identity resolver is separate from OTP. **Demo:** 8 built-in accounts on reserved fictional numbers (+1 202 555-0101 … 0108) mapped to the synthetic PT-1001 … PT-1008; never MIMIC. **Hospital:** an interface that raises until it is built.
+  - The OTP provider: **demo** never sends an SMS. It accepts fictional numbers only, and the code goes to the local operator through the console, a staff-side panel or an optional test file. **provider** wraps a registered `SmsAdapter`. The registry is empty, so this mode fails closed.
+  - `PatientScope` is the patient UI's only data access. It re-authenticates on every call, checks every ID against the session's patient, has no staff operations, and audits denials. Static and dynamic tests guard it.
+  - **Family verification by matching the typed name against `family_contact` is removed.** The agent treats a family requester as verified only with an active delegation for that patient that includes `view_record`. Tests that encoded name matching were changed to create a delegation, and each also asserts that the name alone no longer verifies.
+  - The patient surface no longer renders the staff console, the journey/audit views, MIMIC, or the staff memory-correction form. They appear only in sessions with no patient signed in, and only when `ASKNONE_APP_SURFACE=all`. Production requires `patient`.
+  - MIMIC "coordination test cases" can no longer be opened as a patient chat (that injected a staff-chosen identity into the patient chat). They are driven by the scenario sender and the staff console.
+  - `settings.validate_startup` lists every production refusal. `app.py` shows them and stops.
+- **Consequences:**
+  - A browser refresh means signing in again. The Streamlit session is not an HTTP-only cookie, and this is documented, not disguised. Conversations persist and reopen after sign-in.
+  - Staff are still unauthenticated (unchanged; now confined to the `all` surface).
+  - Delegations have a service API but no staff screen yet.
+  - Missing dependencies for production, all from the hospital or a vendor: an approved SMS gateway (with Indian DLT registration), the hospital source of registered mobile numbers and its API, the help-desk process for mismatches, the attendant-verification procedure, and staff SSO.
+
 ## ADR-004: Integration of the two branches; Streamlit stays the frontend for the demo
 
 - **Status:** Accepted for the working demo (2026-12-11). Revisit at the start of the pilot backend (ADR-002/003).

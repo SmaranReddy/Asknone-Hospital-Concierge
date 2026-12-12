@@ -11,6 +11,17 @@ The single source of truth for what exists. **Update it in the same change that 
 
 Last verified: **11 Dec 2026** on branch `integration/asknone-prototype` (merge of `feat/phase-1-api-contract` and `aahil/ui-ai-booking`), by reading the code and running the suite: `python -m unittest discover -s tests` → **Ran 462 tests, OK**. Also run on 11 Dec: app start + `/_stcore/health` = `ok`; real-Chrome `tests/browser/browser_smoke.py` **PASSED** and `tests/browser/live_update_smoke.py` **PASSED** (two browser sessions, reload) against scratch DBs; restart persistence checked; one launch configured only through `.env`. **Not** run: a live Anthropic API call (no credentials on the dev machine), a Docker build (daemon not running), `openapi/check_contract.py` (PyYAML not installed; contract unchanged).
 
+**12 Dec 2026, branch `feat/patient-otp-auth` (cut from `feat/mimic-data-validation` at `2bb9f61`):**
+- **Patient sign-in, DEMO mode only (ADR-007, `PATIENT_AUTHENTICATION.md`):**
+  - phone + one-time code + server-side session;
+  - 8 preconfigured demo accounts on reserved fictional numbers; no SMS is ever sent; codes go only to the local operator (console, staff-side panel);
+  - `PatientScope` service boundary; verified attendant delegations;
+  - production refuses demo configuration and fails closed.
+- **Tests:** full suite **Ran 597 tests, OK** (530 earlier + 67 new: `test_patient_auth.py` 52, `test_patient_auth_ui.py` 12, `test_patient_scope_static.py` 3). Existing tests that used the removed patient picker, the typed family name or the in-session staff console were migrated (listed in `TEST_REPORT.md`). Their assertions were kept, and the name-based cases now also assert that a name alone no longer verifies.
+- **Browser (real Chrome, scratch DBs, Claude off):** `patient_auth_smoke.py` **PASSED** (12 steps: sign-in, wrong code, chat, refresh, continuity, sign-out, the old conversation unreachable, a second patient isolated, operator panel staff-side only). `browser_smoke.py` and `live_update_smoke.py` **PASSED** after migrating to sign-in plus a separate staff session. `mimic_view_smoke.py` (6 steps) and `mimic_access_smoke.py` (11 steps) **PASSED** against the real import.
+- **Claude:** `scripts/llm_smoke.py` was run against the live API on this machine on 12 Dec 2026, with the user's own key: **7/7 call sites passed**, synthetic text only.
+- **Not built:** a production SMS adapter, the hospital identity resolver, staff authentication, a staff screen for delegations.
+
 **12 Dec 2026, branch `feat/mimic-data-validation` (cut from `feat/mimic-dataset-integration` at `2745647`):**
 - **Tests:** full suite **Ran 530 tests, OK** (494 earlier + 36 new in `tests/test_mimic_validation.py`). Two earlier assertions were deliberately changed for ADR-006: `test_mimic_ui` now expects lab values to be shown verbatim (the test was renamed from `..._no_values` to `..._lab_records_as_recorded`), and test-case creation no longer types a staff name.
 - **Real data:** `scripts/validate_mimic.py` gave **46/46 checks passed** (counts only), including a fresh re-import that produced an identical mapping and an unchanged DB SHA256.
@@ -26,7 +37,7 @@ Last verified: **11 Dec 2026** on branch `integration/asknone-prototype` (merge 
 
 | Capability | Status | Where / notes |
 |---|---|---|
-| Patient/family chat, staff console, journey map, audit view | Implemented | `app.py`, `ui/` (Streamlit; calls Python directly). Redesigned by Aahil: customer picker → AskNone landing page with chat widget → full-screen app with sidebar sections. Streamlit **is** the frontend: there is no separate JS app and no HTTP API (ADR-004). |
+| Patient/family chat, staff console, journey map, audit view | Implemented | `app.py`, `ui/` (Streamlit; calls Python directly). Redesigned by Aahil: landing page with chat widget → full-screen app with sidebar sections. The customer picker was replaced by patient sign-in (ADR-007). Staff sections render only in sessions with no patient signed in (`ASKNONE_APP_SURFACE=all`). Streamlit **is** the frontend: there is no separate JS app and no HTTP API (ADR-004). |
 | Front-door visitor chat (no patient record) | Implemented | `visitor.py`, `ui/visitor_widget.py`. Rules first (danger signs, clinical, injection), then Claude if on, screened; deterministic fallback. |
 | Appointment booking against a mock timetable | Simulated | `scheduling.py`: synthetic 7-day timetable, atomic booking only after the patient confirms. No real scheduling system. |
 | Demo mode (`ASKNONE_DEMO=1`) | Simulated | `demo.py`, `demo_data.py`: everyday questions answered from **invented** hospital data. The banner says so when on. Must be off outside demonstrations (ADR-004). |
@@ -45,9 +56,14 @@ Last verified: **11 Dec 2026** on branch `integration/asknone-prototype` (merge 
 | Doctor-approved content and review queue | Implemented (demo) | `clinical_content`. The approvers are synthetic. |
 | Audit log of writes | Implemented | `audit_events`. Reads are not audited, except MIMIC reads (allowed and denied, ADR-006). |
 | Patient isolation (cross-patient write blocked, other-patient queries refused) | Implemented (in code) | No tenant concept |
-| Family/attendant verification | Simulated | Typed name compared with `family_contact` |
-| Staff identity | Simulated | Free-text name. Owner checks are string comparisons. |
-| Claude integration | Partial, off by default | `ASKNONE_USE_LLM=1`. Six call sites, all through `llm_client.call` (fail closed, counted, content-free logging): reply wording (`llm_writer`, Sonnet 5.5), visitor answers (`visitor`, Sonnet 5.5), intent fallback / slot pick / demo topic pick / follow-up rewrite (`llm_router`, Haiku 5.5), fact extraction (`memory`, Haiku 5.5). `anthropic==0.125.0` pinned. Request shapes verified against the real SDK over a mock transport (`tests/test_llm_wire.py`); IDs checked against current Anthropic docs. **Never run against the live API**: run `scripts/llm_smoke.py` with credentials. Status visible in *Audit & boundaries*. |
+| Patient sign-in (phone + one-time code, server-side sessions) | Implemented (demo mode) | `asknone_hospital/auth/` (ADR-007, `PATIENT_AUTHENTICATION.md`). Covers: HMAC-stored codes; 5-min, single use, 5 attempts, 60-s cooldown, hourly/daily limits; generic answers; persistent challenges; 15-min idle / 8-h absolute sessions; logout; audit without codes. **Demo provider and demo accounts only. No SMS is sent.** |
+| Production SMS delivery | Missing (fails closed) | `SmsAdapter` interface; `SMS_ADAPTERS` is empty on purpose. Needs an approved gateway with Indian DLT registration. |
+| Hospital identity source (phone → patient) | Missing (fails closed) | `HospitalIdentityResolver` raises. Needs the HIS-registered mobile numbers and their API. |
+| Patient data boundary | Implemented | `auth/scope.PatientScope`: re-authenticates every call, ID ownership checks, no staff methods, denials audited. Static test: patient UI calls only scope methods. |
+| Family/attendant verification | Implemented (service), no staff UI | `auth/delegations.py`: explicit delegation (permissions, expiry, revocation, audit); the agent requires it for record details. Typed-name matching removed. Delegations are created in code only. |
+| Production configuration guard | Implemented | `auth/settings.validate_startup`: production refuses demo OTP or demo identities, `APP_SURFACE=all`, outbox or demo files, and a weak secret. The app stops with the reasons. |
+| Staff identity | Simulated | Free-text name. Owner checks are string comparisons. Staff sections are unauthenticated and are confined to the `all` surface. |
+| Claude integration | Partial, off by default | `ASKNONE_USE_LLM=1`. Six call sites, all through `llm_client.call` (fail closed, counted, content-free logging): reply wording (`llm_writer`, Sonnet 5.5), visitor answers (`visitor`, Sonnet 5.5), intent fallback / slot pick / demo topic pick / follow-up rewrite (`llm_router`, Haiku 5.5), fact extraction (`memory`, Haiku 5.5). `anthropic==0.125.0` pinned. Request shapes verified against the real SDK over a mock transport (`tests/test_llm_wire.py`); IDs checked against current Anthropic docs. Run against the live API once (12 Dec 2026, `scripts/llm_smoke.py`, synthetic text): 7/7 call sites passed. Tests never call the API. Phone numbers, codes and tokens never reach a request (tested). Status visible in *Audit & boundaries*. |
 | SQLite persistence + in-place migration | Implemented | `Store.init_db`, `_ensure_columns`, `_normalise_legacy`, `_migrate_reported` |
 | Live updates across sessions | Implemented (polling) | `app.py` fragment polls a SQLite fingerprint every 3 s and reruns only on change (new message, ownership change, request update). Full-screen view only; the landing-page widget does not poll. Production design is SSE. |
 | Reload / reconnection | Implemented | `Store.conversation_to_open` reopens a thread with a pending, staff-owned, returned or awaiting-confirmation request; idle threads open fresh (ADR-004). |
@@ -55,7 +71,7 @@ Last verified: **11 Dec 2026** on branch `integration/asknone-prototype` (merge 
 | MIMIC access control | Partial | `mimic/access.py` (ADR-006): server-side grants file (`ASKNONE_MIMIC_ACCESS_FILE`, strict, deny by default), per-patient or per-admission scope enforced on every service read, and allowed/denied reads audited (opaque IDs). **Identity is self-asserted**: there is no staff authentication, so the boundary works but anyone who can open the page can claim any listed identity. Needs hospital staff SSO (OIDC + MFA) and a real assignment source. |
 | MIMIC real-data validation | Implemented | `scripts/validate_mimic.py`: 46 counts-only checks over the real import (lookup, mapping, history including both discharge times, labs, orphans, authorization, isolation, re-import stability, DB unchanged) |
 | Synthetic coordination scenarios | Implemented | `synthetic_scenarios.py`: fabricated messages for the 9 coordination categories MIMIC lacks, routing enforced by tests. 2 phrasings documented as not understood (`KNOWN_GAPS`) |
-| Tests | Implemented | 530 `unittest` tests (incl. wire-level LLM tests and scenarios A-G with the model on), plus a manual Playwright smoke script |
+| Tests | Implemented | 597 `unittest` tests (incl. wire-level LLM tests, scenarios A-G with the model on, and patient sign-in), plus manual Playwright scripts in `tests/browser/` |
 | Deployment | Partial | `Dockerfile` (not yet built), `.env.example`, `asknone_hospital/config.py` (`.env` / Streamlit secrets → env). Streamlit binds all interfaces by default: a local run is reachable on the LAN. |
 
 ## Production backend (see `BACKEND_ARCHITECTURE_AND_IMPLEMENTATION_PLAN.md`)
@@ -103,8 +119,10 @@ Record new drift here as it is found.
 ## External dependencies (hospital-provided; blocking real use)
 
 - HIS/EMR vendor, interface type, sandbox credentials
-- Patient identifier and authoritative phone number
-- Attendant authorisation procedure
+- Patient identifier and authoritative phone number, and an API to look them up (blocks production sign-in)
+- Approved SMS gateway, sender ID and DLT template registration (blocks production sign-in)
+- Attendant authorisation procedure (who verifies an attendant, with what evidence, for how long)
+- Help-desk process for unknown, ambiguous or changed mobile numbers
 - Department and staff directory, on-duty roster, escalation matrix, SLA policies
 - Emergency protocol text
 - DPA and sub-processor approval (including Anthropic) and the data-residency decision

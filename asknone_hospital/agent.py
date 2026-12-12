@@ -18,6 +18,7 @@ from . import nlu, memory, llm_router, llm_writer, scheduling, tariff, demo
 from .nlu import normalize, classify_intent, detect_language, extract_slots, make_summary, fmt_due
 from .replies import say, sub, team_name, EMERGENCY_EN, EMERGENCY_HI, T
 from .storage import profile_for
+from .auth import delegations as _delegations
 
 # Intents that read patient-specific records: require a verified requester.
 RECORD_INTENTS = {"memory_note", "insurance", "cost", "afford", "waiting", "icu_update", "doctor_info", "plan_summary", "discharge",
@@ -47,13 +48,13 @@ COMPLAINT_DEPARTMENTS = [
 ]
 
 
-def _remember_from_message(store, patient, conv_id, text, role, speaker, now=None, use_llm=True):
+def _remember_from_message(store, patient, conv_id, text, verified, now=None, use_llm=True):
     """Turn explicit administrative statements into validated, provenance-tagged patient memory.
 
     Only verified requesters write memory (an unverified 'family member' must not alter the record). Deterministic extraction always runs;
     optional Claude candidates are validated and may only fill EMPTY slots, so an LLM guess can never overwrite a stated fact.
     """
-    if not _is_verified(patient, role, speaker):
+    if not verified:
         return {}
     facts = memory.extract_facts(text, extract_slots(text), nlu.requested_language(text))
     results = {k: store.remember(patient["id"], k, v, "patient_reported", conv_id, "patient", now=now) for k, v in facts.items()}
@@ -64,11 +65,22 @@ def _remember_from_message(store, patient, conv_id, text, role, speaker, now=Non
     return results
 
 
-def _is_verified(patient, role, speaker) -> bool:
-    """Demo-only identity check. Production would need OTP / ID verification against the registered contact."""
+def _is_verified(patient, role, speaker, delegation=None) -> bool:
+    """May this requester receive record details or change the record?
+
+    A patient: yes (patient-facing callers are authenticated by asknone_hospital.auth before they get here). A family member or
+    attendant: ONLY with an active, verified delegation for this patient that grants 'view_record' (ADR-007). A typed name, even
+    one that matches the family contact on record, verifies nothing: anyone can type a name.
+    """
     if role != "family":
         return True
-    return bool(speaker) and normalize(speaker) == normalize(patient.get("family_contact") or "\0")
+    return (bool(delegation) and delegation.get("patient_id") == patient.get("id") and _delegations.is_active(delegation)
+            and "view_record" in (delegation.get("permissions") or ()))
+
+
+def requester_verified(store, patient, role, delegation_id=None) -> bool:
+    """Server-side check: the delegation is loaded from the database, never taken from the caller."""
+    return _is_verified(patient, role, None, _delegations.get_delegation(store, delegation_id) if delegation_id else None)
 
 
 def _refpart(lang, ref) -> str:
@@ -91,10 +103,11 @@ def _money(v, lang) -> str:
 
 class Turn:
     """Everything a handler needs for one patient message."""
-    def __init__(self, store, patient, conv_id, text, role, speaker, lang, ctx, slots, now):
+    def __init__(self, store, patient, conv_id, text, role, speaker, lang, ctx, slots, now, verified=None):
         self.store, self.patient, self.conv_id, self.text = store, patient, conv_id, text
         self.t = normalize(text)
         self.role, self.speaker, self.lang, self.ctx, self.slots, self.now = role, speaker, lang, ctx, slots, now
+        self.verified = _is_verified(patient, role, speaker) if verified is None else verified
         self.handoff = None
         self.created = False
         self.ctx_updates = {}
@@ -139,10 +152,11 @@ def _refresh_summaries(store, patient, conv_id, role, speaker):
 
 
 def handle_message(store, patient, conversation_id: str, text: str, role: Optional[str] = None,
-                   speaker_name: Optional[str] = None, now: Optional[datetime] = None):
+                   speaker_name: Optional[str] = None, now: Optional[datetime] = None, delegation_id: Optional[int] = None):
     """Persist a patient/family message and return a deterministic coordination response.
 
-    This is not a clinical decision engine. It routes clinical and urgent topics to people.
+    This is not a clinical decision engine. It routes clinical and urgent topics to people. A family member is verified only by an
+    active delegation (delegation_id, re-read from the database here); the patient-facing UI passes it from the signed-in session.
     """
     conv = store.get_conversation(conversation_id)
     if conv is None:
@@ -173,7 +187,8 @@ def handle_message(store, patient, conversation_id: str, text: str, role: Option
         lang = "Hindi"  # a bare greeting follows the patient's recorded language preference
 
     conversation = store.get_conversation(conversation_id)
-    turn = Turn(store, patient, conversation_id, text, role, speaker, lang, ctx, {}, now)
+    verified = requester_verified(store, patient, role, delegation_id)
+    turn = Turn(store, patient, conversation_id, text, role, speaker, lang, ctx, {}, now, verified=verified)
     urgent = nlu.is_urgent_text(t) or nlu.is_deterioration_text(t)
 
     # ---- 1. Human owns the conversation: AI stays silent, except that a danger sign is NEVER left without an instruction.
@@ -188,7 +203,7 @@ def handle_message(store, patient, conversation_id: str, text: str, role: Option
             store.audit(patient["id"], conversation_id, h["id"], "system", "safety.urgent_during_human_active", {"message": text}, )
             _refresh_summaries(store, patient, conversation_id, role, speaker)
             return {"reply": notice, "intent": "urgent", "handoff_id": h["id"], "status": "URGENT_ESCALATION", "notice": None}
-        _remember_from_message(store, patient, conversation_id, text, role, speaker, now)
+        _remember_from_message(store, patient, conversation_id, text, verified, now)
         _refresh_summaries(store, patient, conversation_id, role, speaker)
         active = store.get_active_handoff_for_conversation(conversation_id)
         store.audit(patient["id"], conversation_id, active["id"] if active else None, "system",
@@ -217,7 +232,7 @@ def handle_message(store, patient, conversation_id: str, text: str, role: Option
     status, reply = _route(turn, intent)
     reply = _keep_offer(turn, status, reply)
     reply = _humanize(store, turn, status, reply)
-    _remember_from_message(store, patient, conversation_id, text, role, speaker, now, use_llm=not urgent)
+    _remember_from_message(store, patient, conversation_id, text, verified, now, use_llm=not urgent)
 
     # ---- persist outcome
     ctx_updates = dict(turn.ctx_updates)
@@ -433,13 +448,13 @@ def _route(turn: Turn, intent: str):
 
     # Demo mode: everyday questions are answered from mock data (it applies its own family-member check to record details).
     if demo.enabled():
-        got = demo.answer(turn, intent, _is_verified(patient, turn.role, turn.speaker))
+        got = demo.answer(turn, intent, turn.verified)
         if got:
             turn.ctx_updates["unknown_streak"] = None
             return got
 
     # Unverified family members do not receive record details.
-    if intent in RECORD_INTENTS and not _is_verified(patient, turn.role, turn.speaker):
+    if intent in RECORD_INTENTS and not turn.verified:
         h, _ = turn.open("identity_verification", intent)
         store.audit(patient["id"], turn.conv_id, h["id"], "system", "privacy.unverified_requester", {"speaker": turn.speaker})
         return "IDENTITY_VERIFICATION", say(lang, "privacy_verify", ack=turn.last_ack)
@@ -799,7 +814,7 @@ def _appointment(turn, intent):
     _slot_text(turn, lang)
     c = {**turn.ctx, **turn.ctx_updates}
     turn.ctx_updates["topic"] = "booking"
-    if not _is_verified(p, turn.role, turn.speaker):
+    if not turn.verified:
         turn.open("identity_verification", intent)
         return "IDENTITY_VERIFICATION", say(lang, "appt_verify", ack=turn.last_ack)
     bookings = store.patient_bookings(p["id"], turn.now)
@@ -905,7 +920,7 @@ def _slot_reply(turn, slot_id):
     if picked is not None:
         slot_id, is_yes = picked, True
     if is_yes:
-        if not _is_verified(p, turn.role, turn.speaker):
+        if not turn.verified:
             turn.open("identity_verification", "appointment")
             return "IDENTITY_VERIFICATION", say(lang, "appt_verify", ack=turn.last_ack)
         return _confirm_booking(turn, slot_id)

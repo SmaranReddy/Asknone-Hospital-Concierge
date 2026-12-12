@@ -149,6 +149,30 @@ class Store:
                 status TEXT NOT NULL DEFAULT 'free', patient_id TEXT REFERENCES patients(id), appointment_type TEXT,
                 booked_at TEXT, UNIQUE(doctor_id, start_at)
             );
+            -- Patient authentication (asknone_hospital/auth, PATIENT_AUTHENTICATION.md). No raw code, token or (in challenges)
+            -- phone number is stored: codes and phones are HMAC-SHA256 under ASKNONE_AUTH_SECRET, tokens are SHA-256.
+            CREATE TABLE IF NOT EXISTS otp_challenges (
+                id TEXT PRIMARY KEY, phone_hmac TEXT NOT NULL, code_hmac TEXT, has_account INTEGER NOT NULL,
+                status TEXT NOT NULL DEFAULT 'ACTIVE', attempts INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL,
+                expires_at TEXT NOT NULL, closed_at TEXT, delivery_ref TEXT
+            );
+            CREATE TABLE IF NOT EXISTS auth_sessions (
+                token_hash TEXT PRIMARY KEY, session_ref TEXT NOT NULL UNIQUE, kind TEXT NOT NULL,
+                patient_id TEXT NOT NULL REFERENCES patients(id), delegation_id INTEGER REFERENCES patient_delegations(id),
+                created_at TEXT NOT NULL, last_seen_at TEXT NOT NULL, idle_expires_at TEXT NOT NULL,
+                absolute_expires_at TEXT NOT NULL, ended_at TEXT, end_reason TEXT
+            );
+            -- Verified attendant access. Created only through auth/delegations.create_delegation after the hospital verifies the
+            -- relationship (in this prototype: tests and the synthetic scenario runner, fabricated data); never from anything a
+            -- family member types.
+            CREATE TABLE IF NOT EXISTS patient_delegations (
+                id INTEGER PRIMARY KEY AUTOINCREMENT, patient_id TEXT NOT NULL REFERENCES patients(id),
+                attendant_phone TEXT NOT NULL, attendant_name TEXT NOT NULL, relationship TEXT, permissions TEXT NOT NULL,
+                verified_by TEXT NOT NULL, verification_note TEXT, created_at TEXT NOT NULL, expires_at TEXT,
+                revoked_at TEXT, revoked_by TEXT, revoke_reason TEXT
+            );
+            CREATE INDEX IF NOT EXISTS idx_otp_phone ON otp_challenges(phone_hmac, created_at);
+            CREATE INDEX IF NOT EXISTS idx_delegations_phone ON patient_delegations(attendant_phone);
             CREATE INDEX IF NOT EXISTS idx_slots_lookup ON slots(status, start_at);
             CREATE INDEX IF NOT EXISTS idx_messages_conversation ON messages(conversation_id, id);
             CREATE INDEX IF NOT EXISTS idx_handoffs_status ON handoffs(status, priority, created_at);

@@ -32,7 +32,7 @@ def settle(page):
 def open_section(ctx):
     page = ctx.new_page()
     page.goto(URL)
-    expect(page.get_by_text("Who is visiting today?").first).to_be_visible(timeout=60000)
+    expect(page.get_by_text("Sign in to AskNone").first).to_be_visible(timeout=60000)
     page.get_by_role("button", name="Continue as a visitor").click()
     settle(page)
     page.locator(".st-key-widget_open_btn button").first.click()

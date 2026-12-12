@@ -20,3 +20,8 @@ data/mimic*
 data/*.sqlite
 data/*.sqlite-*
 *.zip
+
+# Patient sign-in (demo/development): local identity files, OTP outbox files and auth secrets never go into git
+data/*identity*.json
+data/*otp*.jsonl
+*.otp-outbox.jsonl

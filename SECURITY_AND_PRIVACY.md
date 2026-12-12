@@ -8,7 +8,17 @@
   - `handle_message` rejects a conversation used with a different patient. This is audited as `privacy.cross_patient_write_blocked`.
   - Each request reloads the patient from the DB.
   - Questions about other patients are refused.
-- **Unverified "family members"** get no record details and cannot write memory.
+- **Patient sign-in (ADR-007, `PATIENT_AUTHENTICATION.md`), DEMO mode only:**
+  - Phone plus one-time code. Codes are 6 random digits from `secrets`, stored as an HMAC, compared in constant time, valid 5 minutes, single use, 5 attempts, 60-second resend cooldown, 5 per hour and 10 per day per number.
+  - Generic answers: a number's registration is revealed only after a correct code.
+  - Server-side sessions: random token stored as SHA-256, 15-minute idle and 8-hour absolute expiry, server-side logout.
+  - Persistent challenge state, so a restart cannot revive a used or expired code. Audit records never hold a code, a full number or a token.
+  - Patients map to numbers through a separate identity resolver. Demo: 8 fabricated accounts on reserved fictional numbers, never MIMIC IDs.
+  - **Demo mode never sends an SMS.** Codes go only to the local demo operator (server console, staff-side panel). The UI shows "DEMO MODE — TEST IDENTITY, NOT HOSPITAL-VERIFIED".
+- **Service-layer patient scope:** the patient UI reaches data only through `PatientScope`. It re-authenticates on every call, checks every ID against the session's patient, has no staff operations, and audits denials as `privacy.patient_scope_denied`. Static and dynamic tests enforce it.
+- **Family/attendant access only through a verified delegation:** patient, attendant phone, permissions, expiry, revocation and audit. A typed name verifies nothing. Without `view_record`, an attendant gets no record details and cannot write memory.
+- **Production refuses demo configuration:** demo OTP, demo identities, the combined staff/patient surface, an OTP outbox file, or a missing or weak secret. With valid settings it still fails closed, because no SMS adapter or hospital identity resolver exists.
+- **Claude never receives phone numbers, codes or tokens** (tested on the real request bodies over a mock transport).
 - **Memory contains administrative facts only.** It uses fixed vocabularies and validated short values. Clinical words are rejected. Every fact carries its source and status.
 - **Write auditing:** handoff transitions, memory changes, safety, privacy and content-review events are all audited.
 - **Prompt-injection text is logged** and cannot change behaviour, because replies are templates.
@@ -16,11 +26,14 @@
 
 ## 2. Known gaps (prototype)
 
-- No authentication:
-  - patients are chosen from a dropdown;
-  - a family member is "verified" by typing a matching name;
-  - staff identity is free text, and owner checks are string comparisons.
-- No tenant (hospital) isolation, RBAC, encryption at rest, secret management, read auditing, retention or deletion policy, consent records, rate limiting or TLS.
+- **Patient sign-in exists only in demo mode.** There is no approved SMS provider and no hospital identity source. Both fail closed, and the demo accounts are test identities.
+- **Streamlit session ≠ HTTP-only cookie.** The token sits in server-side `st.session_state`. It is never in a URL or browser storage, but a refresh means signing in again, and there is no CSRF or cookie hardening layer because there is no HTTP API.
+- Rate limits are per number only; there are no per-IP or per-device limits.
+- No staff screen yet to record or revoke attendant delegations.
+- **No staff authentication:**
+  - staff identity is free text, and owner checks are string comparisons;
+  - the staff console, MIMIC section and demo operator panel exist only on the `ASKNONE_APP_SURFACE=all` surface (local demo), never inside a patient session. Production must use `patient`.
+- No tenant (hospital) isolation, RBAC, encryption at rest, secret management, general read auditing (only patient-scope denials and MIMIC reads are audited), retention or deletion policy, consent records or TLS.
 - The safety vocabulary and the Hindi templates have not been clinically or natively reviewed.
 - **MIMIC-IV Demo test data** (`DATASETS.md`):
   - It is de-identified, open-access and historical. It is kept in a separate read-only SQLite file, excluded from git and Docker, and never sent to an LLM (enforced by tests).

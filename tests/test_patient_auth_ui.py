@@ -1,0 +1,246 @@
+"""Patient sign-in through the real screens (Streamlit AppTest, headless; the real-browser check is tests/browser/patient_auth_smoke.py).
+
+Two preconfigured demo accounts (fabricated numbers) sign in through the normal form with codes from the in-process demo outbox,
+and must never see each other's conversations.
+"""
+import os
+import tempfile
+import unittest
+from unittest import mock
+
+from streamlit.testing.v1 import AppTest
+
+import tests.apptest_compat  # noqa: F401
+from asknone_hospital.auth import otp
+from asknone_hospital.auth.settings import DEMO_NOTICE
+from asknone_hospital.storage import Store
+from tests.auth_helpers import PHONES
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+APP = os.path.join(ROOT, "app.py")
+STAFF_NAV = "🧑‍⚕️ Staff console"
+
+
+class SignInUi(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.env = mock.patch.dict(os.environ, {"ASKNONE_DB_PATH": os.path.join(self.tmp.name, "ui.db")})
+        self.env.start()
+        otp.dev_clear()
+
+    def tearDown(self):
+        self.env.stop()
+        otp.dev_clear()
+        self.tmp.cleanup()
+
+    # ---------------------------------------------------------------- helpers
+    def app(self):
+        at = AppTest.from_file(APP, default_timeout=60)
+        at.run()
+        self.ok(at)
+        return at
+
+    def ok(self, at):
+        self.assertFalse(at.exception, [e.value for e in at.exception])
+
+    @staticmethod
+    def page(at) -> str:
+        parts = [m.value for m in at.markdown] + [c.value for c in at.caption] + [e.value for e in at.error]
+        parts += [i.value for i in at.info] + [w.value for w in at.warning] + [s.value for s in at.success]
+        parts += [t.value or "" for t in at.text_input] + [b.label for b in at.button]
+        return "\n".join(parts)
+
+    def code_input(self, at):
+        return [t for t in at.text_input if (t.key or "").startswith("login_code_")][0]
+
+    def request(self, at, phone):
+        at.text_input(key="login_phone_input").set_value(phone)
+        at.button(key="login_send").click().run()
+        self.ok(at)
+
+    def verify(self, at, code):
+        self.code_input(at).set_value(code)
+        at.button(key="login_verify").click().run()
+        self.ok(at)
+
+    def sign_in(self, at, patient_id):
+        phone = PHONES[patient_id]
+        self.request(at, phone)
+        self.verify(at, otp.dev_last_code(phone))
+        self.assertEqual(at.session_state["view"], "landing")
+        return at
+
+    def open_chat(self, at):
+        at.session_state["view"] = "app"
+        at.run()
+        self.ok(at)
+
+    def chat(self, at, text):
+        at.chat_input[0].set_value(text).run()
+        self.ok(at)
+
+    @staticmethod
+    def bodies(at) -> str:
+        return "\n".join(md.value for m in at.chat_message for md in m.markdown)
+
+    # ---------------------------------------------------------------- tests
+    def test_first_screen_is_sign_in_with_the_demo_notice_and_no_patient_picker(self):
+        at = self.app()
+        self.assertEqual(at.session_state["view"], "select")
+        self.assertIn(DEMO_NOTICE, self.page(at))
+        self.assertEqual(len(at.selectbox), 0)
+        self.assertEqual([t.key for t in at.text_input], ["login_phone_input"])
+
+    def test_valid_login_reaches_the_patients_own_chat_and_the_code_is_never_on_screen(self):
+        at = self.app()
+        self.request(at, "+1 (202) 555-0101")
+        code = otp.dev_last_code(PHONES["PT-1001"])
+        self.assertIsNotNone(code)
+        self.assertNotIn(code, self.page(at))                                   # shown only to the operator, never to the patient
+        self.assertIn("If this number is registered", self.page(at))
+        self.verify(at, code)
+        self.assertIn("signed in as <b>Aditi Menon</b>", self.page(at))
+        self.assertIn(DEMO_NOTICE, self.page(at))
+        self.open_chat(at)
+        self.chat(at, "What is my insurance status?")
+        self.assertIn("can't confirm coverage", self.bodies(at))
+        self.assertIn(DEMO_NOTICE, self.page(at))                               # also on the signed-in chat screen
+
+    def test_wrong_code_then_lockout_then_resend_cooldown(self):
+        at = self.app()
+        self.request(at, PHONES["PT-1001"])
+        right = otp.dev_last_code(PHONES["PT-1001"])
+        wrong = "000000" if right != "000000" else "111111"
+        self.verify(at, wrong)
+        self.assertIn("not right", self.page(at))
+        self.assertIn("4 attempts left", self.page(at))
+        self.assertNotIn("auth_token", at.session_state)
+        for _ in range(4):
+            self.verify(at, wrong)
+        self.assertIn("Too many incorrect attempts", self.page(at))
+        self.verify(at, right)                                                  # the right code no longer works either
+        self.assertNotIn("auth_token", at.session_state)
+        self.assertTrue(at.button(key="login_resend").disabled)                 # 60-second cooldown
+
+    def test_unknown_number_sees_the_same_screen_and_cannot_sign_in(self):
+        at = self.app()
+        self.request(at, "+12025550199")
+        self.assertIn("If this number is registered", self.page(at))
+        self.assertIsNone(otp.dev_last_code("+12025550199"))
+        self.verify(at, "123456")
+        self.assertNotIn("auth_token", at.session_state)
+
+    def test_two_demo_patients_cannot_reach_each_others_conversations(self):
+        a = self.sign_in(self.app(), "PT-1001")
+        self.open_chat(a)
+        self.chat(a, "SECRET-ALPHA I'd like to talk to a human")
+        conv_a = a.session_state["conversation_id"]
+        b = self.sign_in(self.app(), "PT-1002")
+        self.open_chat(b)
+        self.assertNotIn("SECRET-ALPHA", self.bodies(b))
+        self.assertIn("Kabir", self.page(b))
+        self.assertNotIn("Aditi", self.page(b))
+        b.session_state["conversation_id"] = conv_a                             # B plants A's conversation ID in the session
+        b.run()
+        self.ok(b)
+        self.assertNotIn("SECRET-ALPHA", self.bodies(b))
+        self.assertNotEqual(b.session_state["conversation_id"], conv_a)         # refused and replaced by B's own
+        self.chat(b, "hello from B")
+        store = Store()
+        self.assertNotIn("hello from B", " ".join(m["body"] for m in store.list_messages(conv_a)))
+        self.assertTrue([e for e in store.list_audit(500) if e["event_type"] == "privacy.patient_scope_denied"])
+        a.run()
+        self.assertIn("SECRET-ALPHA", self.bodies(a))                           # A's thread is intact, in A's session only
+
+    def test_a_patient_session_never_renders_the_staff_console(self):
+        at = self.sign_in(self.app(), "PT-1001")
+        at.session_state["view"] = "app"
+        at.session_state["nav"] = STAFF_NAV                                    # planted
+        at.run()
+        self.ok(at)
+        self.assertEqual(at.sidebar.radio(key="nav").options, ["💬 Patient & family"])
+        self.assertEqual(len(at.metric), 0)
+        self.assertNotIn("Hospital staff console", self.page(at))
+
+    def test_logout_and_the_old_conversation_is_gone(self):
+        at = self.sign_in(self.app(), "PT-1001")
+        self.open_chat(at)
+        self.chat(at, "SECRET-OMEGA what is my insurance status?")
+        old_token = at.session_state["auth_token"]
+        at.button(key="sign_out").click().run()
+        self.ok(at)
+        self.assertEqual(at.session_state["view"], "select")
+        self.assertNotIn("auth_token", at.session_state)
+        self.assertIn("You have signed out", self.page(at))
+        at.session_state["auth_token"] = old_token                              # replaying the old token
+        at.session_state["view"] = "app"
+        at.run()
+        self.ok(at)
+        self.assertNotIn("SECRET-OMEGA", self.bodies(at))
+        self.assertEqual(at.session_state["view"], "select")
+        self.assertIn("session has ended", self.page(at))
+
+    def test_session_expiry_returns_to_sign_in(self):
+        at = self.sign_in(self.app(), "PT-1001")
+        self.open_chat(at)
+        with Store().connect() as con:
+            con.execute("UPDATE auth_sessions SET idle_expires_at='2000-01-01T00:00:00+00:00'")
+        at.run()
+        self.ok(at)
+        self.assertEqual(at.session_state["view"], "select")
+        self.assertIn("session has ended", self.page(at))
+        self.assertEqual(len(at.chat_input), 0)
+
+    def test_the_demo_operator_panel_is_staff_side_only(self):
+        a = self.app()
+        self.request(a, PHONES["PT-1003"])
+        code = otp.dev_last_code(PHONES["PT-1003"])
+        staff = AppTest.from_file(APP, default_timeout=60)
+        staff.session_state["view"] = "app"
+        staff.session_state["nav"] = "🔑 Demo sign-in codes (operator)"
+        staff.run()
+        self.ok(staff)
+        tables = " ".join(str(t.value) for t in staff.table)
+        self.assertIn(code, tables)
+        self.assertIn(DEMO_NOTICE, self.page(staff))
+        self.assertEqual(list(staff.table[-1].value["Status"]), ["waiting"])
+        self.verify(a, code)                                                    # the patient still types it into the form
+        staff.run()
+        self.assertEqual(list(staff.table[-1].value["Status"]), ["used"])       # the panel never offers a used code as usable
+        self.open_chat(a)
+        self.assertNotIn("🔑 Demo sign-in codes (operator)", a.sidebar.radio(key="nav").options)
+
+
+class Surfaces(unittest.TestCase):
+    def run_app(self, env, **state):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, {"ASKNONE_DB_PATH": os.path.join(tmp, "s.db"), **env}):
+            at = AppTest.from_file(APP, default_timeout=60)
+            for k, v in state.items():
+                at.session_state[k] = v
+            at.run()
+            return at
+
+    def test_production_with_demo_otp_refuses_to_start(self):
+        at = self.run_app({"ASKNONE_ENV": "production", "ASKNONE_OTP_MODE": "demo", "ASKNONE_IDENTITY_MODE": "demo",
+                           "ASKNONE_AUTH_SECRET": "s" * 40})
+        self.assertFalse(at.exception)
+        self.assertTrue(any("refused to start" in e.value for e in at.error))
+        self.assertEqual(len(at.text_input) + len(at.chat_input) + len(at.button), 0)
+
+    def test_production_configuration_without_providers_fails_closed(self):
+        at = self.run_app({"ASKNONE_ENV": "production", "ASKNONE_OTP_MODE": "provider", "ASKNONE_IDENTITY_MODE": "hospital",
+                           "ASKNONE_AUTH_SECRET": "s" * 40})
+        self.assertFalse(at.exception)
+        self.assertTrue(any("not available" in e.value for e in at.error))
+        self.assertEqual([t.key for t in at.text_input], [])                    # no sign-in form
+        self.assertFalse([b for b in at.button if b.key == "open_staff_console"])
+
+    def test_patient_only_surface_has_no_staff_sections(self):
+        at = self.run_app({"ASKNONE_APP_SURFACE": "patient"}, view="app", nav=STAFF_NAV)
+        self.assertFalse(at.exception)
+        self.assertEqual(at.sidebar.radio(key="nav").options, ["💬 Patient & family"])
+        self.assertEqual(len(at.metric), 0)
+
+
+if __name__ == "__main__":
+    unittest.main()

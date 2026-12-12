@@ -21,7 +21,7 @@ from asknone_hospital.mimic.reader import MimicReader, MimicUnavailable
 LAB_PAGE = 100
 # Session keys owned by this section. All are cleared when the staff identity starts or ends, so nothing selected under one
 # identity survives into another.
-KEY_PREFIXES = ("mimic_", "case_stage_", "case_create_", "scen_", "open_case_")
+KEY_PREFIXES = ("mimic_", "case_stage_", "case_create_", "scen_")
 IDENTITY_KEY = "mimic_staff_id"
 MISSING = "not recorded"
 
@@ -133,7 +133,7 @@ def _identity(policy):
     return None
 
 
-def render(store, safe_send, open_case):
+def render(store, safe_send):
     st.warning("**" + mimic.BANNER + "**", icon="⚠️")
     try:
         reader = MimicReader()
@@ -162,10 +162,10 @@ def render(store, safe_send, open_case):
         clear_section_state()
         st.error(str(exc))
         return
-    _records(store, scoped, safe_send, open_case)
+    _records(store, scoped, safe_send)
 
 
-def _records(store, scoped, safe_send, open_case):
+def _records(store, scoped, safe_send):
     patients = scoped.list_patients()
     by_id = {p["test_patient_id"]: p for p in patients}
     s = scoped.scope_summary()
@@ -310,7 +310,7 @@ def _records(store, scoped, safe_send, open_case):
         _table([{"Table": f["table_name"], "File": f["rel_path"], "Rows": f["row_count"], "Checksum": f["checksum_status"],
                  "SHA256": f["sha256"][:16] + "…"} for f in info["files"]])
 
-    _coordination_case(store, scoped, tpid, teid, safe_send, open_case)
+    _coordination_case(store, scoped, tpid, teid, safe_send)
 
 
 def _unlinked(scoped, tpid):
@@ -327,7 +327,7 @@ def _unlinked(scoped, tpid):
                key=f"mimic_unlinked_lab_{tpid}", empty="None recorded.")
 
 
-def _coordination_case(store, scoped, tpid, teid, safe_send, open_case):
+def _coordination_case(store, scoped, tpid, teid, safe_send):
     st.markdown("---")
     st.markdown("#### Coordination test case for this encounter")
     st.caption("Connects this historical encounter to AskNone's normal conversation and request workflow. The test case holds no "
@@ -339,9 +339,10 @@ def _coordination_case(store, scoped, tpid, teid, safe_send, open_case):
         p = store.get_patient(pid)
         st.success(f"Test case **{pid}** ({p['name']}) · stage {p['stage']} of 8 · created by {existing['created_by']} "
                    f"{existing['created_at'][:16].replace('T', ' ')} UTC")
-        st.button("Open the coordination chat for this test case", key=f"open_case_{pid}", type="primary",
-                  on_click=open_case, args=(pid,))
-        with st.expander("Send a synthetic scenario message to this test case"):
+        st.caption("Test cases have no patient sign-in (they have no registered mobile number), so they are driven from here: "
+                   "send a synthetic scenario message as the test patient, then continue in the Staff console. "
+                   "The patient-facing chat is only reachable by a signed-in patient.")
+        with st.expander("Send a synthetic scenario message to this test case", expanded=True):
             st.caption(scen.LABEL)
             opts = {f"{s['category']} · {s['steps'][0]['text']}": s for s in scen.SCENARIOS if not s.get("role")}
             choice = st.selectbox("Scenario", list(opts), index=None, key=f"scen_{pid}", placeholder="Choose a synthetic scenario…")
@@ -350,7 +351,7 @@ def _coordination_case(store, scoped, tpid, teid, safe_send, open_case):
                 res = safe_send(p, conv_id, opts[choice]["steps"][0]["text"], "patient", None)
                 if res:
                     st.success("Sent. " + (f"Request {res['handoff_id']} opened for staff. " if res.get("handoff_id") else "")
-                               + "Open the coordination chat or the Staff console to continue.")
+                               + "Continue in the Staff console.")
     else:
         stage = st.selectbox("Journey stage for this test scenario (chosen by you, not taken from the historical record)",
                              list(range(1, 9)), index=None, format_func=lambda n: f"{n} · {JOURNEY_STAGES[n - 1]}",
