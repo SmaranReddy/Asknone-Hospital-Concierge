@@ -496,29 +496,42 @@ CHAT_SCROLL_NUDGE = ("<script>(function () { var w; try { w = window.parent; voi
                      " if (!w.__anChatScroll) { try { w.eval(" + __import__("json").dumps(CHAT_SCROLLER) + "); } catch (e) {} } })();</script>")
 
 
-def render(store, patients, patient_map, ensure_conversation, send, go_fullscreen, switch_customer) -> None:
+# ?embed=true&widget=1: the chat window fills the iframe edge to edge; the host page owns open/close, so minimise and full screen go.
+EMBED_CSS = """<style>
+.st-key-model-widget { right:0 !important; bottom:0 !important; left:0 !important; top:0 !important; width:100vw !important; height:100vh !important;
+  min-height:0 !important; max-height:none !important; border-radius:0 !important; box-shadow:none !important; animation:none !important; }
+.st-key-model-widget:has(.st-key-an-split-chat) { --wh:100vh; }
+.st-key-widget_expand, .st-key-widget_close { display:none !important; }
+</style>"""
+
+
+def render(store, patients, patient_map, ensure_conversation, send, go_fullscreen, switch_customer, embed: bool = False) -> None:
     st.markdown(f"<style>@import url('https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700&display=swap'); {CSS}</style>", unsafe_allow_html=True)
     patient = store.get_patient(st.session_state["sel_patient_id"]) if st.session_state.get("sel_patient_id") else None
-    with st.container(key="demo-bar"):
-        c1, c2 = st.columns([5, 1], vertical_alignment="center")
-        who = (f"Demo only · signed in as <b>{html.escape(patient['name'])}</b> ({html.escape(patient['id'])})" if patient
-               else "Demo only · browsing as a visitor")
-        c1.markdown(f"<div class='an-lp-signed'>{who}</div>", unsafe_allow_html=True)
-        if c2.button("Switch customer", key="switch_customer", width="stretch"):
-            switch_customer()
-    top, rest = _lp_html(first_name(patient) if patient else "", patient["name"] if patient else "")
     is_open = st.session_state.get("widget_open", False)
-    with st.container(key="lp-top"):          # nav + video hero; the collapsed chat card sits over the video and scrolls with it
-        st.markdown(top, unsafe_allow_html=True)
-        components.html(VIDEO_NUDGE, height=0)        # makes sure the hero video autoplays (muted) in strict browsers
-        if not is_open:
-            with st.container(key="model-widget-collapsed"):
-                label = f"**Hey {html.escape(first_name(patient))}!**" if patient else "**Hey there!**"
-                if st.button(label, key="widget_open_btn"):
-                    st.session_state["widget_open"] = True
-                    st.rerun()
-                st.markdown(tips_html(widget_lines(store, patient), f"Hey {first_name(patient)}!" if patient else "Hey there!"), unsafe_allow_html=True)       # rotating suggestions + speaking visualizer overlay
-    st.markdown(rest, unsafe_allow_html=True)
+    if embed:       # inside the company site's iframe: the chat window fills the frame; no hero, demo bar, expand or minimise
+        st.markdown(EMBED_CSS, unsafe_allow_html=True)
+        is_open = True
+    else:
+        with st.container(key="demo-bar"):
+            c1, c2 = st.columns([5, 1], vertical_alignment="center")
+            who = (f"Demo only · signed in as <b>{html.escape(patient['name'])}</b> ({html.escape(patient['id'])})" if patient
+                   else "Demo only · browsing as a visitor")
+            c1.markdown(f"<div class='an-lp-signed'>{who}</div>", unsafe_allow_html=True)
+            if c2.button("Switch customer", key="switch_customer", width="stretch"):
+                switch_customer()
+        top, rest = _lp_html(first_name(patient) if patient else "", patient["name"] if patient else "")
+        with st.container(key="lp-top"):          # nav + video hero; the collapsed chat card sits over the video and scrolls with it
+            st.markdown(top, unsafe_allow_html=True)
+            components.html(VIDEO_NUDGE, height=0)        # makes sure the hero video autoplays (muted) in strict browsers
+            if not is_open:
+                with st.container(key="model-widget-collapsed"):
+                    label = f"**Hey {html.escape(first_name(patient))}!**" if patient else "**Hey there!**"
+                    if st.button(label, key="widget_open_btn"):
+                        st.session_state["widget_open"] = True
+                        st.rerun()
+                    st.markdown(tips_html(widget_lines(store, patient), f"Hey {first_name(patient)}!" if patient else "Hey there!"), unsafe_allow_html=True)       # rotating suggestions + speaking visualizer overlay
+        st.markdown(rest, unsafe_allow_html=True)
     if not is_open:
         return
 
