@@ -52,12 +52,12 @@ class PatientIdentityResolver(ABC):
     name = "abstract"
 
     @abstractmethod
-    def resolve(self, phone_e164: str) -> Resolution:
-        """Map a normalised, verified number to exactly one account, or say why not."""
+    def resolve(self, phone_e164: str, now=None) -> Resolution:
+        """Map a normalised, verified number to exactly one account, or say why not. `now` is the caller's clock (delegation expiry)."""
 
-    def is_known(self, phone_e164: str) -> bool:
+    def is_known(self, phone_e164: str, now=None) -> bool:
         """True if the number is in the identity source at all (even if inactive or ambiguous). Decides whether a code is sent."""
-        return self.resolve(phone_e164).status != "none"
+        return self.resolve(phone_e164, now).status != "none"
 
 
 class DemoRegistryResolver(PatientIdentityResolver):
@@ -103,9 +103,9 @@ class DemoRegistryResolver(PatientIdentityResolver):
             entries.append({"phone": phone, "patient_id": pid, "status": status})
         return entries
 
-    def resolve(self, phone_e164: str) -> Resolution:
+    def resolve(self, phone_e164: str, now=None) -> Resolution:
         own = [e for e in self.entries if e["phone"] == phone_e164]
-        delegated = delegations.active_delegations_for_phone(self.store, phone_e164)
+        delegated = delegations.active_delegations_for_phone(self.store, phone_e164, now)
         if not own and not delegated:
             return Resolution("none")
         if len(own) + len(delegated) > 1:          # one number, several accounts: never guess which one is meant
@@ -128,7 +128,7 @@ class HospitalIdentityResolver(PatientIdentityResolver):
     def __init__(self, *_args, **_kwargs):
         raise IdentityConfigError("ASKNONE_IDENTITY_MODE=hospital, but no hospital-approved identity source is connected")
 
-    def resolve(self, phone_e164: str) -> Resolution:          # pragma: no cover - unreachable until a source is connected
+    def resolve(self, phone_e164: str, now=None) -> Resolution:          # pragma: no cover - unreachable until a source is connected
         raise IdentityConfigError("not connected")
 
 

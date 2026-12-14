@@ -101,7 +101,7 @@ class PatientAuth:
             return RequestOutcome("invalid_phone")
         ph = self._mac("phone", phone)
         now = self.now()
-        known = self.resolver.is_known(phone)            # decided before the transaction: the resolver may read the database
+        known = self.resolver.is_known(phone, self.now())            # decided before the transaction: the resolver may read the database
         with self.store.connect() as con:
             rows = con.execute("SELECT created_at FROM otp_challenges WHERE phone_hmac=? AND created_at>=? ORDER BY created_at DESC",
                                (ph, _iso(now - timedelta(days=1)))).fetchall()
@@ -203,7 +203,7 @@ class PatientAuth:
         if outcome.status != "ok":
             self._audit(None, "auth.otp_failed", {"challenge": ref, "phone": mask_phone(phone), "reason": outcome.status})
             return outcome
-        res = self.resolver.resolve(phone)           # resolved again now: the mapping may have changed since the code was sent
+        res = self.resolver.resolve(phone, self.now())           # resolved again now: the mapping may have changed since the code was sent
         if not res.may_sign_in:
             self._audit(res.patient_id, "auth.no_account", {"challenge": ref, "phone": mask_phone(phone), "reason": res.status})
             return VerifyOutcome(res.status)
