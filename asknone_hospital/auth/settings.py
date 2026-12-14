@@ -7,6 +7,9 @@
   ASKNONE_APP_SURFACE     all | patient                 (production: must be patient; 'all' adds the unauthenticated staff sections)
   ASKNONE_AUTH_SECRET     HMAC key for OTP and phone hashes (production: required, at least 32 characters)
   ASKNONE_SESSION_IDLE_MINUTES (default 15) · ASKNONE_SESSION_ABSOLUTE_HOURS (default 8)
+  ASKNONE_STAFF_AUTH      off | demo | oidc             (default: demo in development, off in production; production refuses demo;
+                          oidc is not built, so it is refused everywhere. ADR-009)
+  ASKNONE_STAFF_DIRECTORY path to the staff directory (default: config/hospitals/<hospital-id>/staff_directory.json)
   ASKNONE_HOSPITAL_CONFIG path to the hospital manifest (default: the bundled demo manifest; production: must be 'approved'
                           and must not serve any data domain from the synthetic prototype_record adapter). ADR-008.
 
@@ -21,6 +24,7 @@ IDENTITY_MODES = ("demo", "hospital")
 ALIASES = {"development": "demo"}
 DEMO_NOTICE = "DEMO MODE — TEST IDENTITY, NOT HOSPITAL-VERIFIED"
 SURFACES = ("all", "patient")
+STAFF_AUTH_MODES = ("off", "demo", "oidc")
 MIN_SECRET_LENGTH = 32
 
 _PROCESS_SECRET = secrets.token_bytes(32)    # demo/development only: a restart invalidates every outstanding code
@@ -96,7 +100,8 @@ def session_absolute_hours(env=None) -> int:
 def validate_startup(env=None) -> list:
     """Every reason this configuration must not serve patients. Empty list = may start."""
     problems = []
-    checks = (environment, otp_mode, identity_mode, app_surface, auth_secret, session_idle_minutes, session_absolute_hours)
+    checks = (environment, otp_mode, identity_mode, app_surface, auth_secret, session_idle_minutes, session_absolute_hours,
+              staff_auth_mode)
     for check in checks:
         try:
             check(env)
@@ -117,11 +122,24 @@ def validate_startup(env=None) -> list:
             problems.append("production refuses ASKNONE_DEV_OTP_OUTBOX: codes must never be written to a file")
         if (_env(env).get("ASKNONE_DEMO_IDENTITY_FILE") or "").strip():
             problems.append("production refuses ASKNONE_DEMO_IDENTITY_FILE: demo accounts are not hospital-verified")
+        if staff_auth_mode(env) == "demo":
+            problems.append("production refuses ASKNONE_STAFF_AUTH=demo: fabricated staff accounts are not hospital-verified")
         if (_env(env).get("ASKNONE_DEMO_OPERATOR_KEY") or "").strip():
             problems.append("production refuses ASKNONE_DEMO_OPERATOR_KEY: there is no demo code panel in production")
         from .. import hospital_config
         problems += [f"production refuses {p}" for p in hospital_config.production_blockers(manifest)]
     return problems
+
+
+def staff_auth_mode(env=None) -> str:
+    """How staff sign in (ADR-009). 'oidc' is the planned hospital identity-provider route: it is not built or tested, so it is
+    refused rather than half-working."""
+    default = "off" if is_production(env) else "demo"
+    mode = _choice(env, "ASKNONE_STAFF_AUTH", STAFF_AUTH_MODES, default)
+    if mode == "oidc":
+        raise StartupError("ASKNONE_STAFF_AUTH=oidc: no hospital identity-provider integration is built or tested in this build "
+                           "(ADR-009); staff sign-in cannot be offered")
+    return mode
 
 
 def _manifest(env=None):

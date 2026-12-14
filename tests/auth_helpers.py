@@ -50,3 +50,14 @@ def otp_sign_in(at, patient_id):
     at.button(key="login_verify").click().run()
     assert not at.exception, [e.value for e in at.exception]
     return at
+
+
+SUPERVISOR = "ST-012"            # Rahul Verma (demo): supervisor of the demo hospital (any team, scheduler, audit)
+
+
+def mint_staff_token(staff_id=SUPERVISOR, db_path=None) -> str:
+    """A REAL staff session (ADR-009) in the test database, as a successful staff code verification creates."""
+    from asknone_hospital.staff import runtime as staff_runtime
+    staff_auth, err = staff_runtime.build(Store(db_path))
+    assert staff_auth is not None, err
+    return staff_auth._issue_session(staff_id)

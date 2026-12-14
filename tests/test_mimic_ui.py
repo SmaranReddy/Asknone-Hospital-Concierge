@@ -8,6 +8,8 @@ from unittest import mock
 
 from streamlit.testing.v1 import AppTest
 
+from tests.auth_helpers import mint_staff_token
+
 import tests.apptest_compat  # noqa: F401
 from asknone_hospital import mimic
 from asknone_hospital.mimic import importer
@@ -32,6 +34,7 @@ class MimicUi(unittest.TestCase):
         self.addCleanup(env.stop)
         self.at = AppTest.from_file(str(ROOT / "app.py"), default_timeout=60)
         self.at.session_state["view"] = "app"
+        self.at.session_state["staff_token"] = mint_staff_token()     # internal section: a verified supervisor session (ADR-009)
         self.at.run()
         self.ok()
 

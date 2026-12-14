@@ -14,9 +14,10 @@ from asknone_hospital.auth.scope import AuthRequired, PatientScope
 from asknone_hospital.constants import JOURNEY_STAGES, STAGE_METRICS, DEMO_NOTICE, OPEN_STATUSES
 from asknone_hospital.seed import STAGE_TASKS
 from asknone_hospital.storage import Store
-from asknone_hospital.workflow import run_all, raise_system_event
+from asknone_hospital.staff import runtime as staff_runtime
+from asknone_hospital.staff.scope import StaffAuthRequired, StaffForbidden, StaffScope
 from asknone_hospital.mimic import link as mimic_link
-from ui import components, concierge, landing, mimic_view, patient_login, visitor_widget
+from ui import components, concierge, landing, mimic_view, patient_login, staff_login, visitor_widget
 from ui.theme import inject_css
 
 st.set_page_config(page_title="Full screen Model website", page_icon="🏥", layout="wide")
@@ -117,6 +118,30 @@ role = principal.role if principal else "patient"
 speaker = principal.display_name if principal else None
 staff_allowed = principal is None and SURFACE == "all"       # staff/internal sections never render inside a patient session
 
+# ---------- Staff authentication (asknone_hospital/staff, ADR-009) ----------
+# Staff sections need a verified staff session. Every staff read and action goes through StaffScope, which re-validates the
+# session, checks role and assignment, acts with the authenticated identity and audits. Never a typed name.
+staff_auth, staff_auth_error = staff_runtime.build(store) if staff_allowed else (None, "not on this surface")
+staff = None
+if staff_allowed and st.session_state.get("staff_token"):
+    try:
+        staff = StaffScope(staff_auth, store, st.session_state["staff_token"])
+    except StaffAuthRequired:
+        st.session_state.pop("staff_token", None)
+        st.session_state["staff_login_notice"] = "Your staff session has ended. Please sign in again."
+
+
+def staff_signed_in(token):
+    st.session_state["staff_token"] = token
+    st.rerun()
+
+
+def staff_sign_out():
+    if staff:
+        staff.logout()
+    st.session_state.pop("staff_token", None)
+    st.rerun()
+
 
 def patient_send(_patient, conv_id, text, _role, _speaker):
     """Patient-side sends: identity, role and verification come from the signed-in session (the arguments are ignored)."""
@@ -206,8 +231,8 @@ NAV_SHOWN = NAV if staff_allowed else NAV[:1]
 if st.session_state.get("nav") not in NAV_SHOWN:             # a planted or stale section never renders: back to the patient chat
     st.session_state["nav"] = NAV_SHOWN[0]
 
-# Staff and internal sections read every patient's data, so they need staff_allowed; the patient chat needs a patient session.
-patients = store.list_patients() if staff_allowed else []
+# Staff and internal sections read patient data, so they need a staff session (StaffScope filters what this person may see).
+patients = staff.list_patients() if staff else []
 patient_map = {f"{p['name']} · {p['id']} · {p['specialty']}": p["id"] for p in patients}
 
 with st.sidebar:
@@ -243,6 +268,10 @@ with st.sidebar:
         if st.button("Sign out", key="sign_out", width="stretch"):
             sign_out()
         st.markdown("---")
+    if staff:
+        st.markdown(staff_login.badge(staff.principal), unsafe_allow_html=True)
+        if st.button("Staff sign out", key="staff_sign_out", width="stretch"):
+            staff_sign_out()
     st.caption("Demo records are fictional. No hospital HIS, EHR, insurer, call centre or messaging system is connected.")
 
 # Conversation for the signed-in patient (a conversation never crosses patients).
@@ -265,15 +294,19 @@ if nav == NAV[0]:
             concierge.render(scope, patient, conv_id, role, speaker, patient_send,
                              simple=not st.session_state.get("detailed_view", False))
 
+STAFF_SECTIONS = [n for n in NAV[1:] if n != DEMO_CODES_NAV]
+if staff_allowed and staff is None and nav in STAFF_SECTIONS:
+    staff_login.render(staff_auth, staff_auth_error, staff_signed_in)
+
 # ---------- Staff console ----------
-if staff_allowed and nav == NAV[1]:
-    all_handoffs = store.list_handoffs()
+if staff and nav == NAV[1]:
+    all_handoffs = staff.list_handoffs()
     open_handoffs = [h for h in all_handoffs if h["status"] in OPEN_STATUSES]
     urgent_count = sum(1 for h in open_handoffs if h["priority"] == "URGENT")
     breached = sum(1 for h in open_handoffs if h.get("sla_breached"))
     # Operational metrics (moved unchanged from above the tabs: hospital-wide counts are not shown to patients).
     m1, m2, m3, m4, m5 = st.columns(5)
-    m1.metric("Synthetic patients", len(patients))
+    m1.metric("Patients you can see", len(patients))
     m2.metric("Journey stages", 8)
     m3.metric("Open requests", len(open_handoffs))
     m4.metric("Urgent escalations", urgent_count)
@@ -282,32 +315,33 @@ if staff_allowed and nav == NAV[1]:
     st.subheader("Hospital staff console")
     st.caption("Review escalations, accept conversation ownership, reply in the same thread, return control to the AI or resolve. "
                "Accepting is what pauses the AI; approving a draft never does.")
-    with st.expander("Scheduler tick (demo clock) · simulated hospital-system events"):
-        tick_col, event_col = st.columns(2)
-        with tick_col:
-            st.markdown("**Run SLA escalation and follow-up check-ins**")
-            tick_date = st.date_input("Demo date", value=datetime.now(timezone.utc).date(), key="tick_date")
-            tick_time = st.time_input("Demo time (UTC)", value=datetime.now(timezone.utc).time().replace(microsecond=0), key="tick_time")
-            if st.button("Run scheduler tick", key="run_tick"):
-                try:
-                    res = run_all(store, datetime.combine(tick_date, tick_time, tzinfo=timezone.utc))
-                    st.success(f"Escalated: {res['escalated'] or 'none'} · check-ins prompted: {res['prompted'] or 'none'} · missed: {res['missed'] or 'none'} · bill overruns: {res['bill_overruns'] or 'none'}")
-                except Exception as exc:
-                    st.error(f"Scheduler tick failed: {exc}")
-        with event_col:
-            st.markdown("**Simulate a hospital-system event** (no real lab/HIS is connected)")
-            ev_patient = st.selectbox("Patient", list(patient_map.keys()), key="ev_patient")
-            ev_kind = st.selectbox("Event", ["critical_result", "abnormal_preop_result", "icu_transfer", "delay_exceeded", "missed_followup", "bill_overrun"], key="ev_kind")
-            ev_detail = st.text_input("Detail (not interpreted by the assistant)", key="ev_detail")
-            ev_min = st.number_input("Delay minutes (delay events only)", min_value=0, value=60, key="ev_min")
-            if st.button("Raise event", key="raise_event"):
-                try:
-                    out = raise_system_event(store, patient_map[ev_patient], ev_kind, ev_detail, minutes=int(ev_min))
-                    st.success("No escalation needed (delay is under the threshold)." if out is None else f"Handoff {out[0]['id']} {'created' if out[1] else 'already open'}.")
-                except Exception as exc:
-                    st.error(f"Event failed: {exc}")
+    if staff.can("scheduler.run") or staff.can("events.simulate"):
+        with st.expander("Scheduler tick (demo clock) · simulated hospital-system events"):
+            tick_col, event_col = st.columns(2)
+            with tick_col:
+                st.markdown("**Run SLA escalation and follow-up check-ins**")
+                tick_date = st.date_input("Demo date", value=datetime.now(timezone.utc).date(), key="tick_date")
+                tick_time = st.time_input("Demo time (UTC)", value=datetime.now(timezone.utc).time().replace(microsecond=0), key="tick_time")
+                if st.button("Run scheduler tick", key="run_tick"):
+                    try:
+                        res = staff.run_scheduler(datetime.combine(tick_date, tick_time, tzinfo=timezone.utc))
+                        st.success(f"Escalated: {res['escalated'] or 'none'} · check-ins prompted: {res['prompted'] or 'none'} · missed: {res['missed'] or 'none'} · bill overruns: {res['bill_overruns'] or 'none'}")
+                    except Exception as exc:
+                        st.error(f"Scheduler tick failed: {exc}")
+            with event_col:
+                st.markdown("**Simulate a hospital-system event** (no real lab/HIS is connected)")
+                ev_patient = st.selectbox("Patient", list(patient_map.keys()), key="ev_patient")
+                ev_kind = st.selectbox("Event", ["critical_result", "abnormal_preop_result", "icu_transfer", "delay_exceeded", "missed_followup", "bill_overrun"], key="ev_kind")
+                ev_detail = st.text_input("Detail (not interpreted by the assistant)", key="ev_detail")
+                ev_min = st.number_input("Delay minutes (delay events only)", min_value=0, value=60, key="ev_min")
+                if st.button("Raise event", key="raise_event"):
+                    try:
+                        out = staff.raise_system_event(patient_map[ev_patient], ev_kind, ev_detail, minutes=int(ev_min))
+                        st.success("No escalation needed (delay is under the threshold)." if out is None else f"Handoff {out[0]['id']} {'created' if out[1] else 'already open'}.")
+                    except Exception as exc:
+                        st.error(f"Event failed: {exc}")
 
-    active_handoffs = store.list_handoffs(list(OPEN_STATUSES))
+    active_handoffs = staff.list_handoffs(list(OPEN_STATUSES))
     case_links = {l["patient_id"]: l for l in mimic_link.list_links(store)}
     if not active_handoffs:
         st.success("No open requests. Trigger one from the patient conversation to demonstrate the workflow.")
@@ -332,70 +366,78 @@ if staff_allowed and nav == NAV[1]:
                     st.markdown(f"**{who}** · {fmt_ts(item['created_at'])}: {item['body']}")
             with st.expander("Ownership and audit history"):
                 st.dataframe([{"Time": e["created_at"], "Actor": e["actor"], "Event": e["event_type"], "Details": e["details"]}
-                              for e in reversed(store.list_audit(200, handoff_id=h["id"]))], hide_index=True, width="stretch")
+                              for e in reversed(staff.handoff_audit(h["id"]))], hide_index=True, width="stretch")
             st.caption(f"Created {h['created_at']} · Reference {h['id']} · patient {p['id']}")
             if p["id"] in case_links:
                 st.caption(f"Internal test case linked to MIMIC-IV demo test encounter {case_links[p['id']]['test_encounter_id']} "
                            "(historical record: see the MIMIC test data section; no MIMIC data is held in this request).")
 
-            if h["status"] in ("PENDING", "RETURNED_TO_AI"):
-                reviewer = st.text_input("Your name", value="Demo coordinator", key=f"reviewer_{h['id']}")
+            mine = staff.is_owner(h)
+            if h["status"] in ("PENDING", "RETURNED_TO_AI") and staff.can_accept(h):
                 if st.button("Accept and take over" if h["status"] == "PENDING" else "Take over again", key=f"accept_{h['id']}", type="primary"):
-                    if store.accept_handoff(h["id"], reviewer.strip()):
+                    if staff.accept(h["id"]):
                         st.rerun()
                     else:
-                        st.error(store.last_error or "Could not accept.")
+                        st.error(staff.last_error or "Could not accept.")
             if h["status"] == "HUMAN_ACTIVE":
-                reviewer = h["accepted_by"]
-                st.success(f"Conversation owned by {reviewer}. AI is paused.")
+                st.success(f"Conversation owned by {h['accepted_by']}{' (you)' if mine else ''}. AI is paused.")
+            if h["status"] == "HUMAN_ACTIVE" and mine:
                 with st.form(key=f"reply_form_{h['id']}", clear_on_submit=True):
                     reply = st.text_area("Reply to patient in the same conversation", height=90)
                     sent = st.form_submit_button("Send human reply")
                 if sent:
-                    if store.human_reply(h["id"], reviewer, reply):
+                    if staff.reply(h["id"], reply):
                         st.rerun()
                     else:
-                        st.warning(store.last_error or "Reply not sent.")
-            if h["status"] in ("HUMAN_ACTIVE", "RETURNED_TO_AI"):
+                        st.warning(staff.last_error or "Reply not sent.")
+            if h["status"] in ("HUMAN_ACTIVE", "RETURNED_TO_AI") and mine:
                 note = st.text_input("Resolution / handoff note", key=f"note_{h['id']}")
                 ca, cb = st.columns(2)
                 if ca.button("Resolve (patient is asked to confirm)", key=f"resolve_{h['id']}"):
-                    if store.resolve_handoff(h["id"], h["accepted_by"], note):
+                    if staff.resolve(h["id"], note):
                         st.rerun()
                     else:
-                        st.error(store.last_error or "Could not resolve.")
+                        st.error(staff.last_error or "Could not resolve.")
                 if h["status"] == "HUMAN_ACTIVE" and cb.button("Return control to AI (issue stays open)", key=f"return_{h['id']}"):
-                    if store.return_to_ai(h["id"], h["accepted_by"], note):
+                    if staff.return_to_ai(h["id"], note):
                         st.rerun()
                     else:
-                        st.error(store.last_error or "Could not return control.")
+                        st.error(staff.last_error or "Could not return control.")
             ra, rb, rc = st.columns([2, 1, 1])
             new_team = ra.selectbox("Reassign to", sorted(store.hospital.teams.keys()), key=f"reassign_to_{h['id']}")
             if rb.button("Reassign", key=f"reassign_{h['id']}"):
-                if store.reassign_handoff(h["id"], new_team, "staff console"):
+                try:
+                    ok = staff.reassign(h["id"], new_team)
+                except StaffForbidden as exc:
+                    ok = False
+                    staff.last_error = str(exc)
+                if ok:
                     st.rerun()
                 else:
-                    st.error(store.last_error or "Could not reassign.")
+                    st.error(staff.last_error or "Could not reassign.")
 
     st.markdown("### Doctor review queue (AI drafts)")
     st.caption("Only APPROVED content is ever shown to patients or families. Reviewing a draft does not change who owns a conversation.")
-    drafts = store.list_content(status="DRAFT")
-    if not drafts:
+    drafts = staff.list_drafts() if staff.can("content.review") else None
+    if drafts is None:
+        st.info("Only a signed-in doctor can review clinical drafts.")
+        drafts = []
+    elif not drafts:
         st.info("No drafts awaiting doctor review.")
     for d in drafts:
         with st.expander(f"Draft #{d['id']} · {d['kind'].replace('_',' ')} · {d['patient_id']}"):
             st.text(d["body"])
-            doctor = st.text_input("Reviewing doctor", value="Dr. Demo (synthetic)", key=f"doc_{d['id']}")
+            st.caption(f"Reviewing as {staff.principal.label}")
             edited = st.text_area("Edit before approving (optional)", key=f"edit_{d['id']}", height=80)
             c1, c2, c3 = st.columns(3)
             if c1.button("Approve", key=f"approve_{d['id']}"):
-                st.rerun() if store.review_content(d["id"], doctor, "approve") else st.error(store.last_error)
+                st.rerun() if staff.review_content(d["id"], "approve") else st.error(staff.last_error)
             if c2.button("Approve with edit", key=f"approve_edit_{d['id']}"):
-                st.rerun() if store.review_content(d["id"], doctor, "edit", edited) else st.error(store.last_error)
+                st.rerun() if staff.review_content(d["id"], "edit", edited) else st.error(staff.last_error)
             if c3.button("Reject", key=f"reject_{d['id']}"):
-                st.rerun() if store.review_content(d["id"], doctor, "reject") else st.error(store.last_error)
+                st.rerun() if staff.review_content(d["id"], "reject") else st.error(staff.last_error)
 
-    closed = [h for h in store.list_handoffs(["RESOLVED"])][:10]
+    closed = [h for h in staff.list_handoffs(["RESOLVED"])][:10]
     if closed:
         st.markdown("### Recently resolved")
         st.dataframe([{"Ref": h["id"], "Patient": h["patient"]["name"], "Type": h["handoff_type"].replace("_", " "),
@@ -403,7 +445,7 @@ if staff_allowed and nav == NAV[1]:
                        "Patient confirmed": fmt_ts(h["confirmed_at"]) or "awaiting"} for h in closed], hide_index=True, width="stretch")
 
     with st.expander("Doctor schedule, next 7 days (mock timetable)"):
-        rows = store.list_schedule()
+        rows = staff.list_schedule()
         free = sum(1 for r in rows if r["status"] == "free")
         st.caption(f"{len(rows)} slots, {free} free. Times are hospital local time (IST). Demo doctors only.")
         spec = st.selectbox("Department", sorted({r["specialty"] for r in rows}), key="sched_dept")
@@ -412,7 +454,7 @@ if staff_allowed and nav == NAV[1]:
                       for r in rows if r["specialty"] == spec], hide_index=True, width="stretch")
 
 # ---------- Journey map ----------
-if staff_allowed and nav == NAV[2]:
+if staff and nav == NAV[2]:
     st.subheader("Eight-stage patient journey")
     st.caption("The assistant coordinates routine work. Each stage has explicit human triggers and a named accountable role.")
     stage_cols = st.columns(4)
@@ -466,10 +508,12 @@ if staff_allowed and nav == NAV[2]:
     st.caption("Once a loop is closed, the patient continues through the journey and AskNone watches for the next coordination trigger.")
 
 # ---------- Audit ----------
-if staff_allowed and nav == NAV[3]:
+if staff and nav == NAV[3]:
     st.subheader("Audit trail and demo boundaries")
     st.caption("Local SQLite audit events. This is a demo record, not a hospital production audit system.")
-    events = store.list_audit(100)
+    events = staff.list_audit(100) if staff.can("audit.view") else []
+    if not staff.can("audit.view"):
+        st.info("The audit trail needs the supervisor or auditor role.")
     if events:
         st.dataframe([{"Time":e["created_at"],"Patient":e["patient_id"],"Actor":e["actor"],"Event":e["event_type"],"Details":e["details"]} for e in events], width="stretch", hide_index=True)
     else:
@@ -512,7 +556,7 @@ if staff_allowed and nav == NAV[3]:
     st.dataframe([{"ID":p["id"],"Patient":p["name"],"Specialty":p["specialty"],"Stage":f"{p['stage']}/8 · {p['stage_name']}","Accountable role":p["stage_owner"]} for p in patients], width="stretch", hide_index=True)
 
 # ---------- MIMIC-IV demo test data (internal staff view; only when switched on) ----------
-if staff_allowed and mimic.enabled() and nav == MIMIC_NAV:
+if staff and mimic.enabled() and nav == MIMIC_NAV and staff.can("patient.view_all"):
     mimic_view.render(store, safe_send)   # test cases are driven from here (staff simulation); they have no patient sign-in
 
 # ---------- Demo operator panel (internal surface only; demo OTP mode only) ----------

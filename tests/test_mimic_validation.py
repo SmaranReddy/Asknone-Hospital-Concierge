@@ -496,8 +496,10 @@ class UiAccess(unittest.TestCase):
         self.addCleanup(p.stop)
 
     def app(self, staff=None):
+        from tests.auth_helpers import mint_staff_token
         at = AppTest.from_file(str(ROOT / "app.py"), default_timeout=60)
         at.session_state["view"] = "app"
+        at.session_state["staff_token"] = mint_staff_token()     # the internal section needs a verified staff session (ADR-009)
         at.run()
         nav = at.sidebar.radio(key="nav")
         nav.set_value(nav.options[-1]).run()

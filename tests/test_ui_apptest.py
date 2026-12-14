@@ -7,7 +7,7 @@ from pathlib import Path
 from streamlit.testing.v1 import AppTest
 
 import tests.apptest_compat  # noqa: F401  (Streamlit 1.50 AppTest segmented_control bug)
-from tests.auth_helpers import PATIENTS, sign_in
+from tests.auth_helpers import PATIENTS, mint_staff_token, sign_in
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -64,6 +64,7 @@ class UiAppTest(unittest.TestCase):
             self.staff = AppTest.from_file(str(ROOT / "app.py"), default_timeout=60)
             self.staff.session_state["view"] = "app"
             self.staff.session_state["nav"] = "🧑‍⚕️ Staff console"
+            self.staff.session_state["staff_token"] = mint_staff_token()     # a verified supervisor session (ADR-009)
         self.staff.run()
         self.assertFalse(self.staff.exception, [e.value for e in self.staff.exception])
         return self.staff
@@ -101,6 +102,7 @@ class UiAppTest(unittest.TestCase):
         staff = AppTest.from_file(str(ROOT / "app.py"), default_timeout=60)
         staff.session_state["view"] = "app"
         staff.session_state["nav"] = "🧑‍⚕️ Staff console"
+        staff.session_state["staff_token"] = mint_staff_token()
         staff.run()
         self.assertFalse(staff.exception)
         self.assertEqual(len(staff.metric), 5)
@@ -235,12 +237,12 @@ class UiAppTest(unittest.TestCase):
         self.assertTrue([b for b in self.at.button if (b.key or "").startswith("chip_")])        # AI still active: suggestions offered
         self.staff_click("accept_")
         md = self.markdown()
-        self.assertIn("Demo coordinator has joined the conversation", md)
+        self.assertIn("Rahul Verma (demo) has joined the conversation", md)      # the signed-in staff member (ADR-009), not a typed name
         self.assertIn("AskNone is paused", md)
         self.assertFalse([b for b in self.at.button if (b.key or "").startswith("chip_")])       # a person owns it: no AI suggestions
         self.staff_reply("Hello from the desk.")
         self.assertIn("Hello from the desk.", self.bodies())
-        self.assertIn("<b>Demo coordinator</b>", self.bodies())                                   # staff author shown on the message
+        self.assertIn("<b>Rahul Verma (demo)</b>", self.bodies())                                   # staff author shown on the message
         self.staff_click("return_")
         self.assertIn("back with AskNone", self.markdown())
         self.assertIn("AI coordination active", self.markdown())

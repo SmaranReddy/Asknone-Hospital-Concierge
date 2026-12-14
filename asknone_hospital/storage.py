@@ -179,6 +179,18 @@ class Store:
             );
             -- Which hospital this database belongs to, and which manifest it last ran with (ADR-008). One database = one hospital.
             CREATE TABLE IF NOT EXISTS deployment_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL);
+            -- Staff identity (asknone_hospital/staff, ADR-009). Codes and tokens are stored only as HMACs / hashes.
+            CREATE TABLE IF NOT EXISTS staff_accounts (
+                staff_id TEXT PRIMARY KEY, hospital_id TEXT NOT NULL, display_name TEXT NOT NULL, roles_json TEXT NOT NULL,
+                teams_json TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 1, source TEXT NOT NULL, updated_at TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS staff_challenges (
+                id TEXT PRIMARY KEY, staff_key TEXT NOT NULL, code_hmac TEXT, attempts INTEGER NOT NULL DEFAULT 0,
+                status TEXT NOT NULL, created_at TEXT NOT NULL, expires_at TEXT NOT NULL, closed_at TEXT);
+            CREATE TABLE IF NOT EXISTS staff_sessions (
+                token_hash TEXT PRIMARY KEY, session_ref TEXT NOT NULL UNIQUE, staff_id TEXT NOT NULL REFERENCES staff_accounts(staff_id),
+                provider TEXT NOT NULL, created_at TEXT NOT NULL, last_seen_at TEXT NOT NULL, idle_expires_at TEXT NOT NULL,
+                absolute_expires_at TEXT NOT NULL, ended_at TEXT, end_reason TEXT);
+            CREATE INDEX IF NOT EXISTS idx_staff_challenges ON staff_challenges(staff_key, created_at);
             CREATE INDEX IF NOT EXISTS idx_otp_phone ON otp_challenges(phone_hmac, created_at);
             CREATE INDEX IF NOT EXISTS idx_delegations_phone ON patient_delegations(attendant_phone);
             CREATE INDEX IF NOT EXISTS idx_slots_lookup ON slots(status, start_at);
@@ -196,6 +208,7 @@ class Store:
                 "confirmed_at": "TEXT", "reopened_count": "INTEGER DEFAULT 0", "context_json": "TEXT",
                 "records_json": "TEXT", "original_assigned_to": "TEXT", "accepted_at": "TEXT",
                 "first_response_at": "TEXT", "sla_breached": "INTEGER DEFAULT 0",
+                "accepted_by_id": "TEXT",          # authenticated staff id of the owner (ADR-009); NULL for legacy/name-only accepts
             })
             self._normalise_legacy(con)
             self._migrate_reported(con)
@@ -695,7 +708,8 @@ class Store:
         person = row["accepted_by"] or row["assigned_person"]
         return f"{row['assigned_to']} ({person})" if person and person != row["assigned_to"] else row["assigned_to"]
 
-    def accept_handoff(self, handoff_id: str, reviewer: str, now: Optional[datetime] = None) -> bool:
+    def accept_handoff(self, handoff_id: str, reviewer: str, now: Optional[datetime] = None, *, reviewer_id: Optional[str] = None) -> bool:
+        """Atomic accept. `reviewer_id` is the authenticated staff id (StaffScope); it makes ownership checks id-based."""
         reviewer = (reviewer or "").strip()
         if not reviewer:
             self.last_error = "A reviewer name is required."
@@ -708,8 +722,9 @@ class Store:
                 return False
             res_sla = self.hospital.profile(row["handoff_type"])[3]
             due = _iso((now or datetime.now(timezone.utc)) + timedelta(minutes=res_sla)) if res_sla else None
-            cur = con.execute("""UPDATE handoffs SET status='HUMAN_ACTIVE', accepted_by=?, accepted_at=?, due_at=?, due_kind='RESOLVE',
-                updated_at=? WHERE id=? AND status IN ('PENDING','RETURNED_TO_AI')""", (reviewer, now_s, due, now_s, handoff_id))
+            cur = con.execute("""UPDATE handoffs SET status='HUMAN_ACTIVE', accepted_by=?, accepted_by_id=?, accepted_at=?, due_at=?,
+                due_kind='RESOLVE', updated_at=? WHERE id=? AND status IN ('PENDING','RETURNED_TO_AI')""",
+                              (reviewer, reviewer_id, now_s, due, now_s, handoff_id))
             if cur.rowcount != 1:
                 self.last_error = f"Handoff is {row['status']}; only PENDING (or RETURNED_TO_AI) handoffs can be accepted."
                 return False
@@ -727,7 +742,15 @@ class Store:
         con.execute("UPDATE handoffs SET transcript_json=?, updated_at=? WHERE id=?",
                     (json.dumps(self._messages(con, conversation_id), ensure_ascii=False), utcnow(), handoff_id))
 
-    def human_reply(self, handoff_id: str, reviewer: str, body: str, now: Optional[datetime] = None) -> bool:
+    @staticmethod
+    def _not_owner(row, reviewer, reviewer_id) -> bool:
+        """Ownership: by staff id when the caller is authenticated (or the handoff was accepted by one), else by name (legacy)."""
+        if reviewer_id is not None or row["accepted_by_id"] is not None:
+            return row["accepted_by_id"] != reviewer_id
+        return row["accepted_by"] != reviewer
+
+    def human_reply(self, handoff_id: str, reviewer: str, body: str, now: Optional[datetime] = None, *,
+                    reviewer_id: Optional[str] = None) -> bool:
         body = (body or "").strip()
         if not body:
             self.last_error = "Reply is empty."
@@ -737,7 +760,7 @@ class Store:
             if not row or row["status"] != "HUMAN_ACTIVE":
                 self.last_error = "Handoff is not HUMAN_ACTIVE; accept it first."
                 return False
-            if row["accepted_by"] != reviewer:
+            if self._not_owner(row, reviewer, reviewer_id):
                 self.last_error = f"This handoff is owned by {row['accepted_by']}; reassign it before replying."
                 return False
             last = con.execute("SELECT sender, body FROM messages WHERE conversation_id=? ORDER BY id DESC LIMIT 1",
@@ -753,12 +776,13 @@ class Store:
             self._snapshot(con, handoff_id, row["conversation_id"])
             return True
 
-    def return_to_ai(self, handoff_id: str, reviewer: str, note: str = "", now: Optional[datetime] = None) -> bool:
+    def return_to_ai(self, handoff_id: str, reviewer: str, note: str = "", now: Optional[datetime] = None, *,
+                     reviewer_id: Optional[str] = None) -> bool:
         """Staff explicitly hands the conversation back to the AI. The issue stays OPEN (RETURNED_TO_AI) and owned."""
         now_s = _iso(now)
         with self.connect() as con:
             row = con.execute("SELECT * FROM handoffs WHERE id=?", (handoff_id,)).fetchone()
-            if not row or row["status"] != "HUMAN_ACTIVE" or row["accepted_by"] != reviewer:
+            if not row or row["status"] != "HUMAN_ACTIVE" or self._not_owner(row, reviewer, reviewer_id):
                 self.last_error = "Only the owning staff member can return an active handoff to the AI."
                 return False
             cur = con.execute("UPDATE handoffs SET status='RETURNED_TO_AI', reviewer_note=?, updated_at=? WHERE id=? AND status='HUMAN_ACTIVE'",
@@ -773,11 +797,12 @@ class Store:
             self._snapshot(con, handoff_id, row["conversation_id"])
             return True
 
-    def resolve_handoff(self, handoff_id: str, reviewer: str, note: str = "", now: Optional[datetime] = None) -> bool:
+    def resolve_handoff(self, handoff_id: str, reviewer: str, note: str = "", now: Optional[datetime] = None, *,
+                        reviewer_id: Optional[str] = None) -> bool:
         now_s = _iso(now)
         with self.connect() as con:
             row = con.execute("SELECT * FROM handoffs WHERE id=?", (handoff_id,)).fetchone()
-            if not row or row["status"] not in ("HUMAN_ACTIVE", "RETURNED_TO_AI") or row["accepted_by"] != reviewer:
+            if not row or row["status"] not in ("HUMAN_ACTIVE", "RETURNED_TO_AI") or self._not_owner(row, reviewer, reviewer_id):
                 self.last_error = "Only the owning staff member can resolve an accepted handoff."
                 return False
             cur = con.execute("""UPDATE handoffs SET status='RESOLVED', reviewer_note=?, resolved_at=?, resolved_by=?, due_at=NULL,
@@ -825,7 +850,7 @@ class Store:
                 return False
             sla = self.hospital.profile(row["handoff_type"])[2] or 60
             due = _iso((now or datetime.now(timezone.utc)) + timedelta(minutes=sla))
-            con.execute("""UPDATE handoffs SET status='PENDING', accepted_by=NULL, resolved_at=NULL, resolved_by=NULL, confirmed_at=NULL,
+            con.execute("""UPDATE handoffs SET status='PENDING', accepted_by=NULL, accepted_by_id=NULL, resolved_at=NULL, resolved_by=NULL, confirmed_at=NULL,
                 priority='HIGH', due_at=?, due_kind='ACCEPT', reopened_count=COALESCE(reopened_count,0)+1, updated_at=? WHERE id=?""",
                         (due, now_s, handoff_id))
             self._clear_awaiting(con, row["conversation_id"], handoff_id)
@@ -858,7 +883,8 @@ class Store:
                 return False
             sla = self.hospital.profile(row["handoff_type"])[2]
             due = _iso((now or datetime.now(timezone.utc)) + timedelta(minutes=sla)) if sla else None
-            con.execute("""UPDATE handoffs SET assigned_to=?, assigned_person=?, status='PENDING', accepted_by=NULL, due_at=?, due_kind='ACCEPT',
+            con.execute("""UPDATE handoffs SET assigned_to=?, assigned_person=?, status='PENDING', accepted_by=NULL, accepted_by_id=NULL,
+                due_at=?, due_kind='ACCEPT',
                 updated_at=? WHERE id=?""", (new_assignee, self.hospital.contact_for(new_assignee), due, now_s, handoff_id))
             self._restore_ai_if_free(con, row["conversation_id"], now_s)
             lang = self._ctx_lang(con, row["conversation_id"])
