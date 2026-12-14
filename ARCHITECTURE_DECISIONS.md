@@ -229,4 +229,5 @@ Record every significant technical decision here: what was decided, why, and wha
     - The visitor chat's prompt facts are still demo-specific apart from directions.
     - New Hindi strings are unreviewed.
     - Tenant isolation is a per-database guard, not row-level; row-level isolation belongs to the PostgreSQL backend.
+    - The governed view is applied in the turn pipeline, the workflow jobs, `PatientScope.get_patient` (all patient screens) and demo-mode answers. Staff-only screens still show the raw synthetic record (G13).
   - **One pre-existing defect fixed on the way** (separate commit): delegation expiry in identity resolution used the wall clock instead of the auth service's clock, which made `test_expired_delegation_ends_the_session` fail once the real date passed its fixed clock.

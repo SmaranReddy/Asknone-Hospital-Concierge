@@ -24,7 +24,7 @@ Last verified: **14 Dec 2026** (see the first dated entry below); earlier: **11 
 - **Production guard** for unapproved manifests and synthetic adapters.
 - **Release gate** (`scripts/release_gate.py`): 12 conformance checks.
 - **A second, fictional hospital** (`tests/fixtures/hospital_b`) runs on the same core with no code change.
-- **Tests:** full suite **Ran 646 tests, OK** (477 s; 600 earlier + 46 new: `test_hospital_manifest.py` 20, `test_data_ports.py` 19, `test_release_gate.py` 6, `test_patient_auth_ui.py` +1). Two existing production-configuration tests now point at the approved fixture manifest; their assertions are unchanged (`TEST_REPORT.md`). Also run: `compileall` OK; `streamlit run app.py` on a scratch DB answered `/_stcore/health` = `ok` (server start only; rendering is covered by the AppTest tests). **Not** run: the real-browser scripts, `simulation/run.py`, a live Claude call, a Docker build.
+- **Tests:** full suite **Ran 648 tests, OK** (600 earlier + 48 new: `test_hospital_manifest.py` 20, `test_data_ports.py` 21, `test_release_gate.py` 6, `test_patient_auth_ui.py` +1). Two existing production-configuration tests now point at the approved fixture manifest; their assertions are unchanged (`TEST_REPORT.md`). Also run: `compileall` OK; `streamlit run app.py` on a scratch DB answered `/_stcore/health` = `ok` (server start only; rendering is covered by the AppTest tests). **Not** run: the real-browser scripts, `simulation/run.py`, a live Claude call, a Docker build.
 - **Release gate run:** demo manifest **PASSED** for development and **BLOCKED** for production (by design: approval `demo`, synthetic adapters). Hospital B **PASSED** for production.
 - **Not done:** see ADR-008 "Consequences" and the new gaps G9–G12 below.
 
@@ -92,7 +92,7 @@ Last verified: **14 Dec 2026** (see the first dated entry below); earlier: **11 
 | MIMIC access control | Partial | `mimic/access.py` (ADR-006): server-side grants file (`ASKNONE_MIMIC_ACCESS_FILE`, strict, deny by default), per-patient or per-admission scope enforced on every service read, and allowed/denied reads audited (opaque IDs). **Identity is self-asserted**: there is no staff authentication, so the boundary works but anyone who can open the page can claim any listed identity. Needs hospital staff SSO (OIDC + MFA) and a real assignment source. |
 | MIMIC real-data validation | Implemented | `scripts/validate_mimic.py`: 46 counts-only checks over the real import (lookup, mapping, history including both discharge times, labs, orphans, authorization, isolation, re-import stability, DB unchanged) |
 | Synthetic coordination scenarios | Implemented | `synthetic_scenarios.py`: fabricated messages for the 9 coordination categories MIMIC lacks, routing enforced by tests. 2 phrasings documented as not understood (`KNOWN_GAPS`) |
-| Tests | Implemented | 646 `unittest` tests (incl. wire-level LLM tests, scenarios A-G with the model on, and patient sign-in), plus manual Playwright scripts in `tests/browser/` |
+| Tests | Implemented | 648 `unittest` tests (incl. wire-level LLM tests, scenarios A-G with the model on, and patient sign-in), plus manual Playwright scripts in `tests/browser/` |
 | Deployment | Partial | `Dockerfile` (not yet built), `.env.example`, `asknone_hospital/config.py` (`.env` / Streamlit secrets → env). Streamlit binds all interfaces by default: a local run is reachable on the LAN. |
 
 ## Production backend (see `BACKEND_ARCHITECTURE_AND_IMPLEMENTATION_PLAN.md`)
@@ -129,6 +129,7 @@ Last verified: **14 Dec 2026** (see the first dated entry below); earlier: **11 
 | G10 | Only insurance and billing go through ports. Other record fields are read straight from the synthetic record, with no provenance or freshness. |
 | G11 | "Cached value with its age stated" (architecture plan §3) is not offered: a stale value is treated as unavailable, because no reviewed English/Hindi wording exists for ages. |
 | G12 | The visitor chat's prompt facts are demo-specific (only directions come from the manifest). |
+| G13 | Staff-only screens (the *Patient records* section and the staff console in `app.py`) show the raw synthetic record, not the governed view, and the patient side panel labels record rows `hospital_record` although they come from `prototype_record`. Patient screens (`PatientScope.get_patient`) and demo-mode answers are governed (tested). |
 
 ## Documentation drift
 

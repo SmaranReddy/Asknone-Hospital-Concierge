@@ -67,8 +67,11 @@ class PatientScope:
 
     # ------------------------------------------------------------------ patient record
     def get_patient(self, patient_id=None):
+        """The patient's record as this hospital's data ports allow it (ADR-008): fields of an unavailable, stale or staff-entered
+        domain are blanked, so no patient screen shows a value the assistant says it cannot see."""
+        from .. import ports
         p = self._own_patient(patient_id)
-        return self._store.get_patient(p.patient_id)
+        return ports.governed_view(self._store.get_patient(p.patient_id), self._store.hospital)
 
     def get_memory(self, patient_id=None) -> dict:
         p = self._own_patient(patient_id)

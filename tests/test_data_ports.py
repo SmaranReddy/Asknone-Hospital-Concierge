@@ -221,6 +221,36 @@ class SecondHospital(_Db):
         self.assertIsNone(ports.governed_view(after, self.hospital)["running_bill_inr"])
         self.assertNotIn("running_bill", json.dumps(self.store.get_memory(PID)))
 
+    def test_patient_screens_see_only_what_the_ports_provide(self):
+        """PatientScope is the patient UI's only data access: its record must be the governed view (no side-panel leak)."""
+        from asknone_hospital.auth import runtime
+        from asknone_hospital.auth.scope import PatientScope
+        auth, err = runtime.build(self.store, {})
+        self.assertIsNotNone(auth, err)
+        scope = PatientScope(auth, self.store, auth._issue_session(PID, "patient", None))
+        seen = scope.get_patient()
+        self.assertIsNotNone(self.store.get_patient(PID)["insurance_status"])
+        for domain, spec in ports.DOMAIN_FIELDS.items():
+            for col in spec["columns"]:
+                self.assertIsNone(seen[col], col)
+            for key in spec["facts"]:
+                self.assertNotIn(key, seen["facts"])
+        self.assertEqual(seen["data_domains"]["insurance"]["status"], ports.UNAVAILABLE)
+
+    def test_demo_mode_never_fills_an_unavailable_domain_with_invented_figures(self):
+        from unittest import mock
+        with mock.patch.dict(os.environ, {"ASKNONE_DEMO": "1"}):
+            for text, status in (("What is the status of my insurance?", "DATA_UNAVAILABLE"),
+                                 ("Which insurance documents are still missing?", None),
+                                 ("How much is my bill so far?", "DATA_STAFF_TASK"),
+                                 ("Why is my bill higher than the estimate?", "DATA_STAFF_TASK")):
+                r, _ = self.send(text)
+                if status:
+                    self.assertEqual(r["status"], status, text)
+                self.assertNotIn("₹", r["reply"] or "", text)
+                self.assertNotIn("Ext. 2104", r["reply"] or "", text)            # the demo-mode invented billing answer
+                self.assertNotIn("Ext. 2106", r["reply"] or "", text)            # the demo-mode invented insurance answer
+
     def test_escalation_chain_sla_threshold_and_followups_follow_the_manifest(self):
         r, _ = self.send("I want to talk to a human")
         self.store.escalate_overdue(T0 + timedelta(days=2))

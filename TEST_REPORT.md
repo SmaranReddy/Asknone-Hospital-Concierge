@@ -5,7 +5,7 @@
 | Check | Command | Result |
 |---|---|---|
 | Baseline before any change (`604e14d`) | `.venv\Scripts\python -m unittest discover -s tests` | **Ran 600, FAILED (failures=1)**: `test_expired_delegation_ends_the_session`. Cause: a clock bug in identity resolution, exposed once the real date passed the test's fixed clock. Fixed in `1ed3274`; after the fix the 70 auth tests pass. |
-| Whole suite | same | **Ran 646 tests, OK**, 477 s, no network |
+| Whole suite | same | **Ran 648 tests, OK**, no network (see the final run in `IMPLEMENTATION_STATUS.md`) |
 | Compile | `python -m compileall -q asknone_hospital app.py ui tests scripts` | OK |
 | Release gate, demo manifest | `python scripts/release_gate.py` | **PASSED** (development) |
 | Release gate, demo manifest, production | `python scripts/release_gate.py --target production` | **BLOCKED** by design (approval `demo`, synthetic adapters), exit 1 |
@@ -13,7 +13,7 @@
 | App start | `streamlit run app.py` (scratch DB) + `/_stcore/health` | `ok` (server start only) |
 | Not run this time | real-browser scripts, `simulation/run.py`, live Claude, Docker build | n/a |
 
-**New tests (46):**
+**New tests (48):**
 - `test_hospital_manifest.py` (20):
   - **parity** of the demo manifest with a frozen snapshot of the old `constants.py` literals (`tests/fixtures/legacy_constants_snapshot.json`), including the old symptom-by-stage rule;
   - the compatibility names are read-only;
@@ -21,7 +21,8 @@
   - all problems reported at once; unreadable and malformed files;
   - env-var selection, fingerprint, immutability;
   - the **production guard** (demo refused, draft refused, approved fixture accepted, an invalid manifest stops development too).
-- `test_data_ports.py` (19):
+- `test_data_ports.py` (21):
+  - the patient UI's `PatientScope.get_patient` returns the governed view, and demo mode never fills an unavailable domain with invented figures. Both tests were confirmed to fail on the pre-fix code;
   - every adapter passes the port contract, and the contract catches four kinds of broken adapter;
   - fail-closed `read_domain`; freshness (stale, undated);
   - `governed_view` never mutates the stored record, and the demo view equals the record;

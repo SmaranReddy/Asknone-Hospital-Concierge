@@ -10,7 +10,7 @@ Patterns cover English, Hindi and Hinglish; they were widened from the failures 
 import os
 import re
 
-from . import llm_router, scheduling, tariff
+from . import llm_router, ports, scheduling, tariff
 from .demo_data import HOSPITAL, PATIENT
 from .replies import say
 
@@ -193,6 +193,8 @@ def _my_appointment(turn):
 
 def _bill(turn):
     p, lang, f = turn.patient, turn.lang, turn.patient["facts"]
+    if ports.domain_status(p, "billing") != ports.AVAILABLE:
+        return None              # never fill a domain this hospital cannot provide with invented figures: the core states and routes it
     mock = PATIENT.get(p["id"], {})
     estimate = p.get("estimate_inr") if p.get("estimate_inr") is not None else mock.get("estimate")
     bill = p.get("running_bill_inr") if p.get("running_bill_inr") is not None else mock.get("bill")
@@ -216,6 +218,8 @@ def _bill(turn):
 
 
 def _insurance(turn):
+    if ports.domain_status(turn.patient, "insurance") != ports.AVAILABLE:
+        return None              # see _bill
     p, mock = turn.patient, PATIENT.get(turn.patient["id"], {})
     status = mock.get("insurance") or f"{p.get('insurance_status')}. {p.get('insurance_detail') or ''}".strip()
     parts = [f"**Insurance:** {status}"]

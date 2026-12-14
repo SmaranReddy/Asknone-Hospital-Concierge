@@ -48,7 +48,7 @@ There is **one Streamlit prototype process** (`app.py`, `ui/`) that calls the Py
 - A database is bound to one hospital id. `scripts/release_gate.py` checks a manifest.
 - Production refuses an unapproved manifest or synthetic adapters.
 
-646 `unittest` tests exist.
+648 `unittest` tests exist.
 
 **It does not have:**
 - an HTTP API;
@@ -118,7 +118,7 @@ The production backend in `BACKEND_ARCHITECTURE_AND_IMPLEMENTATION_PLAN.md` is a
 ```powershell
 .\run_demo.bat                                            # create .venv, install requirements, start the app
 .venv\Scripts\python -m streamlit run app.py              # http://localhost:8501  (health: /_stcore/health)
-.venv\Scripts\python -m unittest discover -s tests -v     # full suite: 646 tests, ~480-540 s, no network
+.venv\Scripts\python -m unittest discover -s tests -v     # full suite: 648 tests, ~480-540 s, no network
 .venv\Scripts\python -I scripts\import_mimic.py --source data\external\src\mimic-iv-clinical-database-demo-2.2   # MIMIC import
 .venv\Scripts\python -I scripts\validate_mimic.py --source data\external\src\mimic-iv-clinical-database-demo-2.2   # real-data validation, counts only
 .venv\Scripts\python scripts\llm_smoke.py                 # LIVE Claude check, synthetic text, needs credentials
