@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import Optional
 
 from .constants import JOURNEY_STAGES, OPEN_STATUSES
-from . import hospital_config, roster
+from . import hospital_config, observability, roster
 from .replies import say, team_name
 from . import memory as mem
 from . import scheduling
@@ -959,6 +959,10 @@ class Store:
         con.execute("INSERT INTO audit_events(patient_id,conversation_id,handoff_id,actor,event_type,details,created_at) VALUES(?,?,?,?,?,?,?)",
                     (patient_id, conversation_id, handoff_id, actor, event_type,
                      json.dumps(details, ensure_ascii=False) if not isinstance(details, str) else details, _iso(now)))
+        # Structured operational event: ids, event type and a few allow-listed scalars only, never the details text (ADR-013).
+        d = details if isinstance(details, dict) else {}
+        observability.event(event_type, hospital_id=self.hospital.hospital_id, handoff_id=handoff_id,
+                            **{k: d[k] for k in ("team", "priority", "level", "assignment_basis", "status") if k in d})
 
     def audit(self, patient_id, conversation_id, handoff_id, actor, event_type, details):
         with self.connect() as con:

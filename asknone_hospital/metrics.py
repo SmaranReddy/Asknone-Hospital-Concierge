@@ -1,0 +1,103 @@
+"""Operational outcome metrics from the coordination record itself (ADR-013).
+
+Computed from `handoffs` and `audit_events`, the same rows the workflow writes, so the numbers cannot drift from what actually
+happened. Measures whether loops close (the PDF's promise), not chatbot volume: there is deliberately no message count.
+
+Privacy: the report holds counts, durations, team names and staff ids only. It never reads message text, transcripts, summaries,
+audit `details` text or patient names. One database serves one hospital (ADR-008), so a report never mixes tenants; it is
+labelled with the hospital id and configuration fingerprint it was computed under.
+"""
+import json
+from collections import Counter
+from datetime import datetime, timezone
+from statistics import median
+from typing import Optional
+
+OPEN = ("PENDING", "HUMAN_ACTIVE", "RETURNED_TO_AI")
+
+
+def _dt(s):
+    try:
+        d = datetime.fromisoformat(s)
+        return d if d.tzinfo else d.replace(tzinfo=timezone.utc)
+    except (TypeError, ValueError):
+        return None
+
+
+def _minutes(a, b):
+    a, b = _dt(a), _dt(b)
+    return (b - a).total_seconds() / 60 if a and b and b >= a else None
+
+
+def _summary(values) -> dict:
+    v = sorted(x for x in values if x is not None)
+    if not v:
+        return {"n": 0, "median_min": None, "p90_min": None}
+    return {"n": len(v), "median_min": round(median(v), 1), "p90_min": round(v[min(len(v) - 1, int(0.9 * len(v)))], 1)}
+
+
+def _rate(num, den):
+    return round(num / den, 3) if den else None
+
+
+def operational(store, now: Optional[datetime] = None, since: Optional[datetime] = None) -> dict:
+    now = now or datetime.now(timezone.utc)
+    cols = ("id, handoff_type, priority, status, assigned_to, accepted_by_id, created_at, accepted_at, first_response_at, "
+            "resolved_at, confirmed_at, due_at, escalation_level, sla_breached, reopened_count, assignment_basis")
+    with store.connect(write=False) as con:
+        rows = [dict(r) for r in con.execute(f"SELECT {cols} FROM handoffs").fetchall()]
+        events = Counter(r["event_type"] for r in con.execute(
+            "SELECT event_type FROM audit_events" + (" WHERE created_at >= ?" if since else ""),
+            ((since.isoformat(timespec="seconds"),) if since else ())).fetchall())
+    if since:
+        rows = [r for r in rows if (_dt(r["created_at"]) or now) >= since]
+    resolved = [r for r in rows if r["resolved_at"]]
+    open_ = [r for r in rows if r["status"] in OPEN]
+    overdue = [r for r in open_ if r["due_at"] and (_dt(r["due_at"]) or now) < now]
+    by_type = Counter(r["handoff_type"] for r in rows)
+    return {
+        "hospital_id": store.hospital.hospital_id,
+        "config_fingerprint": store.hospital.fingerprint[:16],
+        "computed_at": now.isoformat(timespec="seconds"),
+        "since": since.isoformat(timespec="seconds") if since else None,
+        "requests": {"created": len(rows), "open": len(open_), "overdue_open": len(overdue),
+                     "urgent_open": sum(1 for r in open_ if r["priority"] == "URGENT")},
+        "time_to_accept": _summary(_minutes(r["created_at"], r["accepted_at"]) for r in rows),
+        "time_to_first_staff_reply": _summary(_minutes(r["created_at"], r["first_response_at"]) for r in rows),
+        "time_to_resolve": _summary(_minutes(r["created_at"], r["resolved_at"]) for r in resolved),
+        "loop_closure": {
+            "resolved": len(resolved),
+            "family_confirmed": sum(1 for r in resolved if r["confirmed_at"]),
+            "confirmation_rate": _rate(sum(1 for r in resolved if r["confirmed_at"]), len(resolved)),
+            "reopened": sum(1 for r in rows if (r["reopened_count"] or 0) > 0),
+            "reopen_rate": _rate(sum(1 for r in rows if (r["reopened_count"] or 0) > 0), len(resolved)),
+        },
+        "escalation": {
+            "sla_breached": sum(1 for r in rows if r["sla_breached"]),
+            "breach_rate": _rate(sum(1 for r in rows if r["sla_breached"]), len(rows)),
+            "escalated_up_chain": sum(1 for r in rows if (r["escalation_level"] or 0) > 0),
+            "reassigned_within_team": events["handoff.reassigned_within_team"],
+            "unstaffed_on_creation": events["handoff.unstaffed"],
+        },
+        "repeat_requests_suppressed": events["handoff.duplicate_suppressed"],   # the family asked again about an open issue
+        "data_unavailable_requests": {t.replace("_information_request", ""): n for t, n in sorted(by_type.items())
+                                      if t.endswith("_information_request")},
+        "workload": {
+            "open_by_team": dict(Counter(r["assigned_to"] for r in open_).most_common()),
+            "accepted_by_staff": dict(Counter(r["accepted_by_id"] for r in rows if r["accepted_by_id"]).most_common()),
+            "assignment_basis": dict(Counter(r["assignment_basis"] or "unknown" for r in rows).most_common()),
+        },
+        "requests_by_type": dict(by_type.most_common()),
+        "security": {"staff_denied": events["staff.denied"], "patient_scope_denied": events["privacy.patient_scope_denied"],
+                     "config_changes": events["config.registry_activated"] + events["config.activated"]},
+    }
+
+
+def adapter_health() -> dict:
+    """Per adapter and domain: how reads ended since this process started (ports.HEALTH). Not persisted."""
+    from . import ports
+    return {f"{a}/{d}": dict(c) for (a, d), c in sorted(ports.HEALTH.items())}
+
+
+def to_json(report: dict) -> str:
+    return json.dumps(report, indent=2, sort_keys=True)

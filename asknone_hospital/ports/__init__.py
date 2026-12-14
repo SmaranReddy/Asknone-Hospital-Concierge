@@ -16,6 +16,8 @@ Failure is closed: an adapter that raises, returns the wrong shape, or reports f
 When a domain has a freshness limit, a value older than the limit (or with no observation time) is stale and is not used.
 """
 import logging
+import threading
+from collections import Counter
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Optional
@@ -114,8 +116,22 @@ def _owned(result: DomainResult, domain: str) -> bool:
     return all(isinstance(f, Fact) and f.domain == domain and f.field in allowed and f.source and f.verification for f in result.facts)
 
 
+# Integration health, per (adapter, domain): how reads ended in THIS process (ADR-013). Counts only, never values; not
+# persisted (a multi-process deployment needs a metrics backend). "failed" = the adapter raised or returned an invalid result.
+HEALTH: dict = {}
+_HEALTH_LOCK = threading.Lock()
+
+
 def read_domain(policy, record: dict, now: Optional[datetime] = None, adapters=None) -> DomainResult:
     """Read one domain through its configured adapter. Never raises: any failure is reported as UNAVAILABLE."""
+    result = _read_domain(policy, record, now, adapters)
+    outcome = "failed" if result.reason.startswith(("adapter error", "adapter returned", "adapter not available")) else result.status
+    with _HEALTH_LOCK:
+        HEALTH.setdefault((policy.adapter, policy.name), Counter())[outcome] += 1
+    return result
+
+
+def _read_domain(policy, record: dict, now: Optional[datetime] = None, adapters=None) -> DomainResult:
     adapters = ADAPTERS if adapters is None else adapters
     domain = policy.name
     adapter = adapters.get(policy.adapter)

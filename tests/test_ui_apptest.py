@@ -106,7 +106,7 @@ class UiAppTest(unittest.TestCase):
         staff.run()
         self.assertFalse(staff.exception)
         self.assertEqual(len(staff.metric), 5)
-        self.assertEqual(len(staff.sidebar.radio(key="nav").options), 7)      # six sections (roster, configuration) + the demo codes panel
+        self.assertEqual(len(staff.sidebar.radio(key="nav").options), 8)      # seven sections (roster, operations, configuration) + the demo codes panel
 
     def test_patient_chat_round_trip_english_and_hindi(self):
         self.chat("What is my insurance status?")

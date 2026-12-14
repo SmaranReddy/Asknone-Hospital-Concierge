@@ -209,6 +209,16 @@ class StaffScope:
         self._act(p, True, f"event.simulated:{kind}", out[0]["id"] if out else None, patient_id)
         return out
 
+    # ------------------------------------------------------------------ operational metrics (ADR-013)
+    def ops_report(self, now=None, since=None) -> dict:
+        """Outcome metrics for this hospital: counts, durations, teams and staff ids only (no patient text)."""
+        from .. import metrics
+        p = self.require("ops.view")
+        report = metrics.operational(self._store, now, since)
+        report["adapter_health"] = metrics.adapter_health()
+        self._act(p, True, "ops.viewed_report")
+        return report
+
     # ------------------------------------------------------------------ roster (ADR-012)
     def roster_coverage(self, now=None) -> list:
         from .. import roster

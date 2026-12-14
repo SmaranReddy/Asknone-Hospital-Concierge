@@ -17,7 +17,7 @@ from asknone_hospital.storage import Store
 from asknone_hospital.staff import runtime as staff_runtime
 from asknone_hospital.staff.scope import StaffAuthRequired, StaffForbidden, StaffScope
 from asknone_hospital.mimic import link as mimic_link
-from ui import components, concierge, config_admin, roster_admin, landing, mimic_view, patient_login, staff_login, visitor_widget
+from ui import components, concierge, config_admin, ops_dashboard, roster_admin, landing, mimic_view, patient_login, staff_login, visitor_widget
 from ui.theme import inject_css
 
 st.set_page_config(page_title="Full screen Model website", page_icon="🏥", layout="wide")
@@ -234,7 +234,8 @@ st.markdown(components.brand_bar(DEMO_NOTICE + (" Demo mode is on: hospital info
 NAV = ["💬 Patient & family", "🧑‍⚕️ Staff console", "🧭 Patient journey", "📋 Audit & boundaries"]
 CONFIG_NAV = "⚙️ Hospital configuration"
 ROSTER_NAV = "🗓️ Roster"
-NAV += [ROSTER_NAV, CONFIG_NAV]
+OPS_NAV = "📈 Operations"
+NAV += [ROSTER_NAV, OPS_NAV, CONFIG_NAV]
 DEMO_CODES_NAV = "🔑 Demo sign-in codes (operator)"
 if auth_settings.otp_mode() == "demo":   # demo mode only; never in production (the startup guard refuses demo codes there)
     NAV.append(DEMO_CODES_NAV)
@@ -575,6 +576,13 @@ if staff and nav == ROSTER_NAV:
         roster_admin.render(staff, staff_auth)
     else:
         st.info("The roster needs the supervisor or auditor role.")
+
+# ---------- Operations metrics (ADR-013) ----------
+if staff and nav == OPS_NAV:
+    if staff.can("ops.view"):
+        ops_dashboard.render(staff)
+    else:
+        st.info("Operations metrics need the supervisor or auditor role.")
 
 # ---------- Hospital configuration governance (ADR-010) ----------
 if staff and nav == CONFIG_NAV:
