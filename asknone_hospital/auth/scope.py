@@ -71,7 +71,7 @@ class PatientScope:
         domain are blanked, so no patient screen shows a value the assistant says it cannot see."""
         from .. import ports
         p = self._own_patient(patient_id)
-        return ports.governed_view(self._store.get_patient(p.patient_id), self._store.hospital)
+        return ports.governed_view(self._store.get_patient(p.patient_id), self._store.hospital, self._auth.now())   # the auth clock, not the wall clock
 
     def get_memory(self, patient_id=None) -> dict:
         p = self._own_patient(patient_id)

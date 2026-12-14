@@ -847,6 +847,9 @@ class Store:
         if not new_assignee:
             self.last_error = "New assignee is required."
             return False
+        if new_assignee not in self.hospital.teams:       # an undefined team has no contact, no roster and no one accountable
+            self.last_error = f"{new_assignee!r} is not a team of {self.hospital.hospital_id}."
+            return False
         now_s = _iso(now)
         with self.connect() as con:
             row = con.execute("SELECT * FROM handoffs WHERE id=?", (handoff_id,)).fetchone()

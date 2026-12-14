@@ -121,7 +121,8 @@ def read_domain(policy, record: dict, now: Optional[datetime] = None, adapters=N
     except Exception as exc:                                     # never let an integration failure become a guess or a crash
         log.warning("adapter %s failed for domain %s: %s", policy.adapter, domain, exc.__class__.__name__)
         return DomainResult(domain, policy.adapter, UNAVAILABLE, reason=f"adapter error ({exc.__class__.__name__})")
-    if not isinstance(result, DomainResult) or result.domain != domain or result.status not in STATUSES or not _owned(result, domain):
+    if (not isinstance(result, DomainResult) or result.domain != domain or result.adapter != policy.adapter
+            or result.status not in STATUSES or not _owned(result, domain)):
         log.warning("adapter %s returned an invalid result for domain %s", policy.adapter, domain)
         return DomainResult(domain, policy.adapter, UNAVAILABLE, reason="adapter returned an invalid result")
     if result.status != AVAILABLE and result.facts:
@@ -166,5 +167,6 @@ def governed_view(patient: dict, hospital, now: Optional[datetime] = None, adapt
 
 
 def domain_status(patient: dict, domain: str) -> str:
-    """Status of a domain in a governed view. A record that was never governed counts as AVAILABLE (raw prototype record)."""
-    return ((patient.get("data_domains") or {}).get(domain) or {}).get("status", AVAILABLE)
+    """Status of a domain in a governed view. Fails closed: a record that was never governed (no `data_domains`), or a domain the
+    view does not describe, is UNAVAILABLE, so a caller that forgot `governed_view` can never present raw values as current."""
+    return ((patient.get("data_domains") or {}).get(domain) or {}).get("status", UNAVAILABLE)

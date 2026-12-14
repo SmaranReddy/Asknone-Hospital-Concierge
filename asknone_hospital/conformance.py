@@ -168,6 +168,34 @@ def _domain_check(domain):
     return check
 
 
+def _patient_scope_governed(h, w):
+    """Every patient screen reads through PatientScope: it must show only what the ports provide (the 5929d7a leak)."""
+    from .auth import runtime
+    from .auth.scope import PatientScope
+    auth, err = runtime.build(w.store, {})
+    _expect(auth is not None, f"demo sign-in unavailable for the check: {err}")
+    seen = PatientScope(auth, w.store, auth._issue_session(PATIENT, "patient", None)).get_patient()
+    leaks = []
+    for domain, spec in ports.DOMAIN_FIELDS.items():
+        if h.domain(domain).adapter == "prototype_record":
+            continue
+        leaks += [c for c in spec["columns"] if seen.get(c) is not None] + [k for k in spec["facts"] if k in seen.get("facts", {})]
+    _expect(not leaks, f"the patient scope exposes fields of non-available domains: {leaks}")
+    return "patient scope returns the governed view"
+
+
+def _demo_mode_does_not_invent(h, w):
+    """Demo mode has its own canned answers: they must not fill a domain the hospital cannot provide (the 5929d7a leak)."""
+    from unittest import mock
+    with mock.patch.dict(os.environ, {"ASKNONE_DEMO": "1"}):
+        for domain, question in DOMAIN_QUESTIONS.items():
+            if h.domain(domain).adapter == "prototype_record":
+                continue
+            r, _ = w.send(question)
+            _expect(r["status"] in ("DATA_UNAVAILABLE", "DATA_STAFF_TASK"), f"{domain} in demo mode answered as {r['status']}")
+    return "demo mode defers to the data ports"
+
+
 def _adapter_contracts(h, w):
     bad = {name: contract_problems(a) for name, a in ports.ADAPTERS.items()}
     bad = {k: v for k, v in bad.items() if v}
@@ -193,6 +221,8 @@ CHECKS = [
     ("accept_reply_resolve_confirm", _accept_reply_resolve_confirm),
     ("overdue_escalates_along_chain", _overdue_escalates),
     ("cross_patient_write_blocked", _cross_patient_blocked),
+    ("patient_scope_governed", _patient_scope_governed),
+    ("demo_mode_does_not_invent", _demo_mode_does_not_invent),
 ] + [(f"data_domain_{d}", _domain_check(d)) for d in ports.DOMAIN_FIELDS]
 
 

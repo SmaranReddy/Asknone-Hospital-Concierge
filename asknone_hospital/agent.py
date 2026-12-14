@@ -1067,7 +1067,8 @@ def _logistics(what_key, hkey):
 def _bed(turn, intent):
     f, lang = turn.patient["facts"], turn.lang
     turn.open("bed_coordination", intent)
-    dep = _money(f["deposit_inr"], lang) if f.get("deposit_inr") is not None else say(lang, "note_none")
+    # The deposit belongs to the billing domain: when this hospital cannot provide billing, say so; never "none recorded".
+    dep = _status_text(turn, "billing", _money(f["deposit_inr"], lang) if f.get("deposit_inr") is not None else None)
     return "BED_COORDINATION", say(lang, "bed", note=f.get("bed_note") or say(lang, "note_none"), deposit=dep, ack=turn.last_ack)
 
 

@@ -21,7 +21,7 @@ import hashlib
 import json
 import os
 import re
-from datetime import date
+from datetime import datetime
 from pathlib import Path
 from types import MappingProxyType
 
@@ -240,7 +240,7 @@ def validate(raw) -> list:
             if not _text(ap["approved_by"]):
                 p.append("approval.approved_by is required when status is 'approved'")
             try:
-                date.fromisoformat(str(ap["approved_at"])[:10])
+                datetime.fromisoformat(str(ap["approved_at"]))           # a whole ISO date or date-time, not just a valid prefix
             except ValueError:
                 p.append("approval.approved_at must be an ISO date when status is 'approved'")
     langs = raw["languages"]
