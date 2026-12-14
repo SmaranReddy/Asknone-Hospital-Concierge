@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import Optional
 
 from .constants import JOURNEY_STAGES, OPEN_STATUSES
-from . import hospital_config
+from . import hospital_config, roster
 from .replies import say, team_name
 from . import memory as mem
 from . import scheduling
@@ -209,7 +209,10 @@ class Store:
                 "records_json": "TEXT", "original_assigned_to": "TEXT", "accepted_at": "TEXT",
                 "first_response_at": "TEXT", "sla_breached": "INTEGER DEFAULT 0",
                 "accepted_by_id": "TEXT",          # authenticated staff id of the owner (ADR-009); NULL for legacy/name-only accepts
+                # Roster assignment (ADR-012): the person chosen, why, and who was already tried for this request.
+                "assigned_staff_id": "TEXT", "assignment_basis": "TEXT", "tried_staff_json": "TEXT",
             })
+            roster.ensure_schema(con)
             self._normalise_legacy(con)
             self._migrate_reported(con)
 
@@ -615,22 +618,31 @@ class Store:
             hid = "HN-" + uuid.uuid4().hex[:8].upper()
             now_s = _iso(now)
             sla = sla_minutes if sla_minutes is not None else self.hospital.profile(handoff_type)[2]
-            due = _iso((now or datetime.now(timezone.utc)) + timedelta(minutes=sla)) if sla else None
-            person = self.hospital.contact_for(assigned_to)
+            at = now or datetime.now(timezone.utc)
+            due = _iso(at + timedelta(minutes=sla)) if sla else None
+            a = roster.assign(con, self.hospital, assigned_to, at)
+            person = a.person
+            if a.basis == "nobody_on_duty" and priority == "URGENT":
+                due = _iso(at)              # nobody on duty for an urgent request: due now, so the escalation chain is reached at once
             transcript = self._messages(con, conversation_id)
             con.execute("""INSERT INTO handoffs
                 (id,patient_id,conversation_id,handoff_type,priority,status,assigned_to,summary,transcript_json,latest_request,
                  created_at,updated_at,stage,reason,next_step,due_at,due_kind,escalation_level,assigned_person,context_json,
-                 records_json,original_assigned_to)
-                 VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                 records_json,original_assigned_to,assigned_staff_id,assignment_basis,tried_staff_json)
+                 VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                         (hid, patient["id"], conversation_id, handoff_type, priority, "PENDING", assigned_to, summary,
                          json.dumps(transcript, ensure_ascii=False), latest_request, now_s, now_s, patient["stage"], reason,
                          next_step, due, "ACCEPT", 0, person, json.dumps(context or {}, ensure_ascii=False),
-                         json.dumps(records or {}, ensure_ascii=False), assigned_to))
+                         json.dumps(records or {}, ensure_ascii=False), assigned_to, a.staff_id, a.basis,
+                         json.dumps([a.staff_id] if a.staff_id else [])))
             self._audit(con, patient["id"], conversation_id, hid, "AI assistant", "handoff.created",
                         {"type": handoff_type, "priority": priority, "assigned_to": assigned_to, "accountable_person": person,
                          "due_at": due, "reason": reason, "hospital_id": self.hospital.hospital_id,
+                         "assignment_basis": a.basis, "assigned_staff_id": a.staff_id,
                          "config_version": self.hospital.config_version, "config_fingerprint": self.hospital.fingerprint[:16]}, now)
+            if a.basis == "nobody_on_duty":
+                self._audit(con, patient["id"], conversation_id, hid, "system", "handoff.unstaffed",
+                            {"team": assigned_to, "priority": priority, "due_at": due}, now)
             return self._handoff_dict(con, con.execute("SELECT * FROM handoffs WHERE id=?", (hid,)).fetchone()), True
 
     def refresh_handoff(self, handoff_id: str, summary: Optional[str] = None):
@@ -883,9 +895,10 @@ class Store:
                 return False
             sla = self.hospital.profile(row["handoff_type"])[2]
             due = _iso((now or datetime.now(timezone.utc)) + timedelta(minutes=sla)) if sla else None
-            con.execute("""UPDATE handoffs SET assigned_to=?, assigned_person=?, status='PENDING', accepted_by=NULL, accepted_by_id=NULL,
-                due_at=?, due_kind='ACCEPT',
-                updated_at=? WHERE id=?""", (new_assignee, self.hospital.contact_for(new_assignee), due, now_s, handoff_id))
+            a = roster.assign(con, self.hospital, new_assignee, now or datetime.now(timezone.utc))
+            con.execute("""UPDATE handoffs SET assigned_to=?, assigned_person=?, assigned_staff_id=?, assignment_basis=?, tried_staff_json=?,
+                status='PENDING', accepted_by=NULL, accepted_by_id=NULL, due_at=?, due_kind='ACCEPT', updated_at=? WHERE id=?""",
+                        (new_assignee, a.person, a.staff_id, a.basis, json.dumps([a.staff_id] if a.staff_id else []), due, now_s, handoff_id))
             self._restore_ai_if_free(con, row["conversation_id"], now_s)
             lang = self._ctx_lang(con, row["conversation_id"])
             self._append(con, row["conversation_id"], "system", say(lang, "reassigned", ref=handoff_id, team=team_name(lang, new_assignee)))
@@ -908,16 +921,33 @@ class Store:
                 self._audit(con, row["patient_id"], row["conversation_id"], row["id"], "system", "handoff.sla_breached",
                             {"due_at": row["due_at"], "due_kind": row["due_kind"], "status": row["status"],
                              "owner": row["accepted_by"] or row["assigned_to"]}, now)
+                at = now or datetime.now(timezone.utc)
+                tried = json.loads(row["tried_staff_json"] or "[]")
+                if row["status"] == "PENDING" and row["assignment_basis"] == "roster":
+                    # A missed accept goes to the next on-duty member of the SAME team first (backup), then up the chain.
+                    nxt = roster.assign(con, self.hospital, row["assigned_to"], at, exclude=tried)
+                    if nxt.basis == "roster":
+                        con.execute("""UPDATE handoffs SET assigned_person=?, assigned_staff_id=?, tried_staff_json=?, sla_breached=1,
+                            due_at=?, updated_at=? WHERE id=?""", (nxt.person, nxt.staff_id, json.dumps(tried + [nxt.staff_id]), due,
+                                                                    now_s, row["id"]))
+                        self._audit(con, row["patient_id"], row["conversation_id"], row["id"], "system", "handoff.reassigned_within_team",
+                                    {"team": row["assigned_to"], "from_staff_id": row["assigned_staff_id"], "to_staff_id": nxt.staff_id}, now)
+                        done.append(row["id"])
+                        continue
                 chain = self.hospital.escalation_chain
                 if level < len(chain):
                     target = chain[level]
-                    con.execute("""UPDATE handoffs SET assigned_to=?, assigned_person=?, escalation_level=?, sla_breached=1, due_at=?,
+                    a = roster.assign(con, self.hospital, target, at)
+                    con.execute("""UPDATE handoffs SET assigned_to=?, assigned_person=?, assigned_staff_id=?, assignment_basis=?,
+                        tried_staff_json=?, escalation_level=?, sla_breached=1, due_at=?,
                         priority=CASE WHEN priority='NORMAL' THEN 'HIGH' ELSE priority END, updated_at=? WHERE id=?""",
-                                (target, self.hospital.contact_for(target), level + 1, due, now_s, row["id"]))
+                                (target, a.person, a.staff_id, a.basis, json.dumps([a.staff_id] if a.staff_id else []), level + 1, due,
+                                 now_s, row["id"]))
                     lang = self._ctx_lang(con, row["conversation_id"])
                     self._append(con, row["conversation_id"], "system", say(lang, "escalated", ref=row["id"], team=team_name(lang, target)))
                     self._audit(con, row["patient_id"], row["conversation_id"], row["id"], "system", "handoff.escalated",
-                                {"from": row["assigned_to"], "to": target, "level": level + 1}, now)
+                                {"from": row["assigned_to"], "to": target, "level": level + 1, "assignment_basis": a.basis,
+                                 "assigned_staff_id": a.staff_id}, now)
                     self._snapshot(con, row["id"], row["conversation_id"])
                 else:
                     con.execute("UPDATE handoffs SET sla_breached=1, due_at=?, updated_at=? WHERE id=?", (due, now_s, row["id"]))

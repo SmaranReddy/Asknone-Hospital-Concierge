@@ -17,7 +17,7 @@ from asknone_hospital.storage import Store
 from asknone_hospital.staff import runtime as staff_runtime
 from asknone_hospital.staff.scope import StaffAuthRequired, StaffForbidden, StaffScope
 from asknone_hospital.mimic import link as mimic_link
-from ui import components, concierge, config_admin, landing, mimic_view, patient_login, staff_login, visitor_widget
+from ui import components, concierge, config_admin, roster_admin, landing, mimic_view, patient_login, staff_login, visitor_widget
 from ui.theme import inject_css
 
 st.set_page_config(page_title="Full screen Model website", page_icon="🏥", layout="wide")
@@ -233,7 +233,8 @@ st.markdown(components.brand_bar(DEMO_NOTICE + (" Demo mode is on: hospital info
 
 NAV = ["💬 Patient & family", "🧑‍⚕️ Staff console", "🧭 Patient journey", "📋 Audit & boundaries"]
 CONFIG_NAV = "⚙️ Hospital configuration"
-NAV.append(CONFIG_NAV)
+ROSTER_NAV = "🗓️ Roster"
+NAV += [ROSTER_NAV, CONFIG_NAV]
 DEMO_CODES_NAV = "🔑 Demo sign-in codes (operator)"
 if auth_settings.otp_mode() == "demo":   # demo mode only; never in production (the startup guard refuses demo codes there)
     NAV.append(DEMO_CODES_NAV)
@@ -567,6 +568,13 @@ if staff and nav == NAV[3]:
             st.caption(f"Last problem ({llm['last_error_at']} UTC): {llm['last_error']}")
     st.markdown("### Patient records")
     st.dataframe([{"ID":p["id"],"Patient":p["name"],"Specialty":p["specialty"],"Stage":f"{p['stage']}/8 · {p['stage_name']}","Accountable role":p["stage_owner"]} for p in patients], width="stretch", hide_index=True)
+
+# ---------- Roster (ADR-012) ----------
+if staff and nav == ROSTER_NAV:
+    if staff.can("roster.manage") or staff.can("ops.view"):
+        roster_admin.render(staff, staff_auth)
+    else:
+        st.info("The roster needs the supervisor or auditor role.")
 
 # ---------- Hospital configuration governance (ADR-010) ----------
 if staff and nav == CONFIG_NAV:

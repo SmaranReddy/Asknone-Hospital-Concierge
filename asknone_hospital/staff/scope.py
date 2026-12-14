@@ -209,5 +209,40 @@ class StaffScope:
         self._act(p, True, f"event.simulated:{kind}", out[0]["id"] if out else None, patient_id)
         return out
 
+    # ------------------------------------------------------------------ roster (ADR-012)
+    def roster_coverage(self, now=None) -> list:
+        from .. import roster
+        p = self.principal
+        if not (p.can("roster.manage") or p.can("ops.view")):
+            self._deny(p, "view the roster")
+        with self._store.connect(write=False) as con:
+            return roster.coverage(con, self._store.hospital, now or datetime.now(timezone.utc))
+
+    def roster_shifts(self, now=None, hours: int = 24) -> list:
+        from .. import roster
+        p = self.principal
+        if not (p.can("roster.manage") or p.can("ops.view")):
+            self._deny(p, "view the roster")
+        return roster.list_shifts(self._store, now or datetime.now(timezone.utc), hours)
+
+    def add_shift(self, staff_id, team, starts, ends, role="primary") -> int:
+        from .. import roster
+        return roster.add_shift(self._store, self, staff_id, team, starts, ends, role)
+
+    def cancel_shift(self, shift_id, reason) -> bool:
+        from .. import roster
+        return roster.cancel_shift(self._store, self, shift_id, reason)
+
+    def seed_demo_roster(self, day=None) -> int:
+        """Fabricated demo shifts (development only)."""
+        from .. import roster
+        from ..auth import settings
+        p = self.require("roster.manage")
+        if settings.is_production() or self._auth.provider != "demo":
+            self._deny(p, "seed demo shifts outside a demo")
+        n = roster.seed_demo_roster(self._store, day or datetime.now(timezone.utc))
+        self._act(p, True, f"roster.demo_seeded:{n}")
+        return n
+
     def logout(self) -> bool:
         return self._auth.logout(self._token)

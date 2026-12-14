@@ -117,7 +117,7 @@ class DefaultAppUnchanged(unittest.TestCase):
             self.assertFalse(at.exception)
             options = at.sidebar.radio(key="nav").options
             self.assertNotIn("🗂️ MIMIC test data (internal)", options)
-            self.assertEqual(len(options), 6)                          # 5 sections (configuration: ADR-010) + the demo sign-in codes panel
+            self.assertEqual(len(options), 7)                          # 6 sections (roster, configuration) + the demo sign-in codes panel
 
 
 if __name__ == "__main__":
