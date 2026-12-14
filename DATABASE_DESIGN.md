@@ -26,6 +26,20 @@
 | `patient_delegations` | autoincrement id, patient_id, attendant_phone (E.164), attendant_name, relationship, `permissions` JSON (`chat`, `view_record`), verified_by, verification_note, created_at, expires_at, revoked_at, revoked_by, revoke_reason | Verified family/attendant access. Created only through `auth/delegations.py`; revoking ends the attendant's sessions. The attendant phone is stored in clear because staff must see whom they verified; in production it belongs with the hospital's contact data. |
 | `deployment_meta` | `key` TEXT PK, value, updated_at | Added 14 Dec 2026 (ADR-008), additive (`CREATE TABLE IF NOT EXISTS`). Keys: `hospital_id` (set on first open; a different hospital's manifest is then refused with `TenantMismatch`), `config_fingerprint`, `config_version`. Each change of fingerprint is audited as `config.activated`. A per-database tenant guard, not row-level isolation. |
 
+Added 14 Dec 2026 on `feat/platform-hardening`, all additive (`CREATE TABLE IF NOT EXISTS` / `_ensure_columns`):
+
+| Table / column | Key columns | Notes |
+|---|---|---|
+| `staff_accounts` | `staff_id` PK, hospital_id, display_name, roles_json, teams_json, active, source, updated_at | Synced from the staff directory file (ADR-009). |
+| `staff_challenges` | id, staff_key, `code_hmac`, attempts, status, created_at, expires_at, closed_at | One-time codes stored only as HMACs. |
+| `staff_sessions` | `token_hash` PK, `session_ref` UNIQUE, staff_id, provider, created_at, last_seen_at, idle_expires_at, absolute_expires_at, ended_at, end_reason | 30 min idle, 12 h absolute. |
+| `handoffs.accepted_by_id` | staff id of the owner | Owner checks compare this, not the display name. |
+| `handoffs.assigned_staff_id`, `assignment_basis`, `tried_staff_json` | roster assignment (ADR-012) | basis: `roster` / `configured_contact` / `nobody_on_duty`. |
+| `roster_shifts` | id, hospital_id, staff_id, team, starts_at, ends_at (UTC), role `primary`/`backup`, source, created_by, cancelled_at/by/reason | Cancel, never delete. |
+| `config_versions` | `fingerprint` PK (SHA-256 of canonical content), hospital_id, config_version, content_json, status, proposed_by(_label), proposed_at, proposal_note, gate_passed, gate_report_json, changed_sections_json, base_fingerprint, decided_at | Content immutable (ADR-010). |
+| `config_approvals` | id, fingerprint, staff_id, staff_label, provider, decision, note, decided_at | Approver ≠ proposer. |
+| `config_activations` | id, fingerprint, hospital_id, staff_id, staff_label, provider, reason, previous_fingerprint, activated_at | Latest row = active version; rollback appends a row. |
+
 Memory source ranks (`memory.py`): `patient_reported_llm < patient_reported < staff_entered < hospital_record`. A lower rank never overwrites a higher one.
 
 Patient phone numbers are **not** stored in `patients`: the identity resolver (built-in demo accounts, later the hospital source) maps numbers to patients.

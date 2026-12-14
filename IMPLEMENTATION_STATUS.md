@@ -11,6 +11,16 @@ The single source of truth for what exists. **Update it in the same change that 
 
 Last verified: **14 Dec 2026** (see the first dated entry below); earlier: **11 Dec 2026** on branch `integration/asknone-prototype` (merge of `feat/phase-1-api-contract` and `aahil/ui-ai-booking`), by reading the code and running the suite: `python -m unittest discover -s tests` → **Ran 462 tests, OK**. Also run on 11 Dec: app start + `/_stcore/health` = `ok`; real-Chrome `tests/browser/browser_smoke.py` **PASSED** and `tests/browser/live_update_smoke.py` **PASSED** (two browser sessions, reload) against scratch DBs; restart persistence checked; one launch configured only through `.env`. **Not** run: a live Anthropic API call (no credentials on the dev machine), a Docker build (daemon not running), `openapi/check_contract.py` (PyYAML not installed; contract unchanged).
 
+**14 Dec 2026, branch `feat/platform-hardening` (cut from `feat/platform-manifest-ports` at `5929d7a`; ADR-009 to ADR-014):**
+- **Independent review of the four earlier commits** (`PLATFORM_EVOLUTION_PLAN.md` §9). Eight real defects fixed in `8cc5e5a`: `domain_status` failed open; the patient scope used the wall clock; a blanked deposit read as "none"; reassignment accepted an undefined team; a malformed `approved_at` passed; the release gate missed two leak paths; plus a guard on adapters that report as another adapter. ADR-008's "Accepted" was self-recorded; its approval model is superseded by ADR-010.
+- **Staff sign-in and `StaffScope`** (ADR-009, demo provider): fabricated directory, one-time codes to the local operator, hashed server-side sessions, role → permission in code, team scoping, owner checks by authenticated `staff_id`, denials and actions audited, sensitive staff reads audited. Typed staff names are gone from the console. Production: staff surfaces off until an identity provider is built.
+- **Configuration registry** (ADR-010): versions bound to a SHA-256 of their content, approval by a second authenticated person, activation and rollback, tamper check at startup; production refuses file mode and demo-provider approvals.
+- **Data ports for every hospital-sourced field** (ADR-011): visit, diagnostics, inpatient, discharge added to insurance and billing. Demo mode no longer invents values for unavailable domains.
+- **Roster** (ADR-012): shifts, on-duty primary then backup, unstaffed handling, backup-before-chain, all audited.
+- **Operations** (ADR-013): outcome metrics without patient text, adapter health, allow-listed JSON events, a background worker (`scripts/worker.py`).
+- **Backend decision** (ADR-014): FastAPI + PostgreSQL as the target, build deferred behind explicit triggers.
+- **Tests:** full suite **Ran 712 tests, OK** at `3df694d` (648 + 64 new: review fixes 8, staff auth 20, registry 11 + 1 production UI test, data-port domains 8, roster 10, metrics/worker 7). Release gate: demo **PASSED** (development), hospital B **PASSED** (production eligibility; at runtime production also needs a registry activation by real staff).
+
 **14 Dec 2026, branch `feat/platform-manifest-ports` (cut from `feat/patient-otp-auth` at `604e14d`; ADR-008, `PLATFORM_EVOLUTION_PLAN.md`):**
 - **Baseline before any change:** `Ran 600 tests`, **FAILED (failures=1)**: `test_patient_auth.Delegations.test_expired_delegation_ends_the_session`.
   - Cause: identity resolution checked delegation expiry on the wall clock, not the auth service's clock, so the test's fixed 12-Dec clock stopped matching once the real date passed it.
@@ -66,15 +76,18 @@ Last verified: **14 Dec 2026** (see the first dated entry below); earlier: **11 
 | Clinical, consent, medication, financial and insurance boundaries | Implemented (rules) | See `SAFETY_AND_SCOPE.md` |
 | Prompt-injection logging | Implemented | Logged only. Replies are templates, so behaviour cannot be hijacked. |
 | Handoff state machine (accept → reply → return/resolve → confirm/reopen, reassign, de-duplicate) | Implemented | `storage.py`. Atomic within one SQLite file (`BEGIN IMMEDIATE` + conditional `UPDATE`). |
-| SLA due times and escalation chain | Partial | `storage.escalate_overdue` runs on every UI render, not in the background |
+| SLA due times and escalation chain | Implemented | `storage.escalate_overdue`, now roster-aware (backup before chain, ADR-012). Runs on page render **and** in `scripts/worker.py` (timer or `--once`); not yet a durable job queue. |
+| Roster and on-duty assignment | Implemented (demo + staff-entered shifts) | `roster.py`, `ui/roster_admin.py` (ADR-012). No hospital rostering adapter; UTC only. |
+| Configuration registry (versions, approval, activation, rollback) | Implemented | `config_registry.py`, `ui/config_admin.py` (ADR-010). Production approval needs real staff identity. |
+| Operational metrics and events | Implemented | `metrics.py`, `ui/ops_dashboard.py`, `scripts/ops_report.py`, `observability.py` (ADR-013). No traces, alerting or cross-process aggregation. |
 | Follow-ups (day 1/3/7/30), bill-overrun warning, system events | Simulated | `workflow.py`. Runs only on the "Run scheduler tick" button. Events are raised by hand. |
 | Transcript + deterministic handoff summary | Implemented | `nlu.make_summary`, `handoffs.transcript_json` |
 | Conversation context vs. persistent patient memory, with provenance | Implemented | `memory.py`, `Store.remember` / `correct_memory` / `forget_memory` |
 | Doctor-approved content and review queue | Implemented (demo) | `clinical_content`. The approvers are synthetic. |
-| Audit log of writes | Implemented | `audit_events`. Reads are not audited, except MIMIC reads (allowed and denied, ADR-006). |
+| Audit log | Implemented | `audit_events`. Writes; staff sensitive reads (patient, request, audit; de-duplicated per 15 min) and staff denials (ADR-009); MIMIC reads (ADR-006). Patient-side reads are not audited. |
 | Patient isolation (cross-patient write blocked, other-patient queries refused) | Implemented (in code) | Tenant concept: one database = one hospital (below); no row-level tenancy |
 | Hospital capability manifest (one core, many hospitals) | Implemented | `hospital_config/`, `config/hospitals/` (ADR-008). Strict validation: unknown keys, teams or adapters, missing or extra routes and bad SLAs are refused; the safety floor (URGENT, one named team, accept ≤ 15 min for urgent/deterioration/critical result) is enforced. The 15-min ceiling awaits clinical sign-off. The demo manifest is `demo` (invented values). Approval is self-declared: no sign-off workflow. |
-| Data ports with provenance | Partial | `ports/`. Port-backed domains: **insurance, billing** only. Adapters: `prototype_record` (synthetic), `unavailable`, `staff_entered` (D8: never a structured fact). Contract suite in `ports/contract.py`. Other record fields (queue, diagnostics, inpatient, discharge) are still read directly. `fhir_r4`, `hl7v2_inbox`, `vendor_api` and `file_import` are **not built** and are rejected by the validator. |
+| Data ports with provenance | Implemented | `ports/`. Domains: insurance, billing, visit, diagnostics, inpatient, discharge (ADR-008, ADR-011). Adapters: `prototype_record` (synthetic), `unavailable`, `staff_entered`. No real hospital adapter exists. Per-adapter read health in `ports.HEALTH` (in-process). |
 | Tenant binding | Implemented (per database) | `deployment_meta.hospital_id`; another hospital's manifest gives `TenantMismatch`. Each configuration change is audited as `config.activated`. `handoff.created` records the config version and fingerprint. |
 | Release gate | Implemented | `scripts/release_gate.py`, `conformance.py`: validation + adapter contracts + 12 conformance checks (+ production readiness). No LLM evaluation, no shadow comparison, no approval records. |
 | Patient sign-in (phone + one-time code, server-side sessions) | Implemented (demo mode) | `asknone_hospital/auth/` (ADR-007, `PATIENT_AUTHENTICATION.md`). Covers: HMAC-stored codes; 5-min, single use, 5 attempts, 60-s cooldown, hourly/daily limits; generic answers; persistent challenges; 15-min idle / 8-h absolute sessions; logout; audit without codes. **Demo provider and demo accounts only. No SMS is sent.** |
@@ -83,7 +96,7 @@ Last verified: **14 Dec 2026** (see the first dated entry below); earlier: **11 
 | Patient data boundary | Implemented | `auth/scope.PatientScope`: re-authenticates every call, ID ownership checks, no staff methods, denials audited. Static test: patient UI calls only scope methods. |
 | Family/attendant verification | Implemented (service), no staff UI | `auth/delegations.py`: explicit delegation (permissions, expiry, revocation, audit); the agent requires it for record details. Typed-name matching removed. Delegations are created in code only. |
 | Production configuration guard | Implemented | `auth/settings.validate_startup`: production refuses demo OTP or demo identities, `APP_SURFACE=all`, outbox or demo files, and a weak secret. The app stops with the reasons. |
-| Staff identity | Simulated | Free-text name. Owner checks are string comparisons. Staff sections are unauthenticated and are confined to the `all` surface. |
+| Staff identity and authorisation | Implemented (demo provider) | `asknone_hospital/staff/` (ADR-009): directory, one-time codes, hashed sessions, `StaffScope` enforces role permissions and team scope on every staff read and action; `accepted_by_id` owner checks. No production identity provider (`oidc` refuses to start); production disables staff surfaces. |
 | Claude integration | Partial, off by default | `ASKNONE_USE_LLM=1`. Six call sites, all through `llm_client.call` (fail closed, counted, content-free logging): reply wording (`llm_writer`, Sonnet 5.5), visitor answers (`visitor`, Sonnet 5.5), intent fallback / slot pick / demo topic pick / follow-up rewrite (`llm_router`, Haiku 5.5), fact extraction (`memory`, Haiku 5.5). `anthropic==0.125.0` pinned. Request shapes verified against the real SDK over a mock transport (`tests/test_llm_wire.py`); IDs checked against current Anthropic docs. Run against the live API once (12 Dec 2026, `scripts/llm_smoke.py`, synthetic text): 7/7 call sites passed. Tests never call the API. Phone numbers, codes and tokens never reach a request (tested). Status visible in *Audit & boundaries*. |
 | SQLite persistence + in-place migration | Implemented | `Store.init_db`, `_ensure_columns`, `_normalise_legacy`, `_migrate_reported` |
 | Live updates across sessions | Implemented (polling) | `app.py` fragment polls a SQLite fingerprint every 3 s and reruns only on change (new message, ownership change, request update). Full-screen view only; the landing-page widget does not poll. Production design is SSE. |
@@ -92,7 +105,7 @@ Last verified: **14 Dec 2026** (see the first dated entry below); earlier: **11 
 | MIMIC access control | Partial | `mimic/access.py` (ADR-006): server-side grants file (`ASKNONE_MIMIC_ACCESS_FILE`, strict, deny by default), per-patient or per-admission scope enforced on every service read, and allowed/denied reads audited (opaque IDs). **Identity is self-asserted**: there is no staff authentication, so the boundary works but anyone who can open the page can claim any listed identity. Needs hospital staff SSO (OIDC + MFA) and a real assignment source. |
 | MIMIC real-data validation | Implemented | `scripts/validate_mimic.py`: 46 counts-only checks over the real import (lookup, mapping, history including both discharge times, labs, orphans, authorization, isolation, re-import stability, DB unchanged) |
 | Synthetic coordination scenarios | Implemented | `synthetic_scenarios.py`: fabricated messages for the 9 coordination categories MIMIC lacks, routing enforced by tests. 2 phrasings documented as not understood (`KNOWN_GAPS`) |
-| Tests | Implemented | 648 `unittest` tests (incl. wire-level LLM tests, scenarios A-G with the model on, and patient sign-in), plus manual Playwright scripts in `tests/browser/` |
+| Tests | Implemented | 712 `unittest` tests (incl. wire-level LLM tests, scenarios A-G with the model on, patient and staff sign-in, registry, roster, metrics), plus manual Playwright scripts in `tests/browser/` |
 | Deployment | Partial | `Dockerfile` (not yet built), `.env.example`, `asknone_hospital/config.py` (`.env` / Streamlit secrets → env). Streamlit binds all interfaces by default: a local run is reachable on the LAN. |
 
 ## Production backend (see `BACKEND_ARCHITECTURE_AND_IMPLEMENTATION_PLAN.md`)
@@ -120,16 +133,21 @@ Last verified: **14 Dec 2026** (see the first dated entry below); earlier: **11 
 | G1 | A resolved handoff with no patient reply waits for confirmation forever. |
 | G2 | Escalation rewrites the assignee but keeps `accepted_by`, so two people appear to own the handoff. |
 | G3 | `RETURNED_TO_AI` issues waiting on the family still SLA-escalate. |
-| G4 | Reassignment targets free-text team names. |
-| G5 | One fixed synthetic person per team (`DEMO_STAFF`). |
+| G4 | ~~Reassignment targets free-text team names.~~ Fixed (`8cc5e5a`): only manifest teams are accepted. |
+| G5 | ~~One fixed synthetic person per team.~~ Fixed by the roster (ADR-012); a team with no roster still uses its configured contact. |
 | G6 | `STAGE_METRICS[8]` omits "30-day readmissions". |
-| G7 | Sensitive reads are not audited (except the MIMIC section, since ADR-006). |
+| G7 | Partly fixed: staff sensitive reads are audited (ADR-009). Patient-side reads are not. |
 | G8 | The transcript is copied into every handoff on every turn. |
 | G9 | Some fixed reply wording names a demo desk ("I've sent this to the insurance desk") even when the manifest's team is named differently. Routing is correct; the wording is not configurable. |
-| G10 | Only insurance and billing go through ports. Other record fields are read straight from the synthetic record, with no provenance or freshness. |
+| G10 | ~~Only insurance and billing go through ports.~~ Fixed (ADR-011). `last_doctor_update` stays outside on purpose (doctor-approved content). |
 | G11 | "Cached value with its age stated" (architecture plan §3) is not offered: a stale value is treated as unavailable, because no reviewed English/Hindi wording exists for ages. |
 | G12 | The visitor chat's prompt facts are demo-specific (only directions come from the manifest). |
 | G13 | Staff-only screens (the *Patient records* section and the staff console in `app.py`) show the raw synthetic record, not the governed view, and the patient side panel labels record rows `hospital_record` although they come from `prototype_record`. Patient screens (`PatientScope.get_patient`) and demo-mode answers are governed (tested). |
+| G14 | The `human.replied` audit event stores the full staff reply text. Metrics never read `details`, but the audit table itself holds message content; retention and access to it need a policy. |
+| G15 | Adapter health counters and the event log are per process and not persisted. |
+| G16 | MIMIC access identity (ADR-006) is still a self-asserted string inside a signed-in staff session. |
+| G17 | Roster times are shown and entered in UTC; the manifest has no hospital time zone yet. |
+| G18 | The reply wording for an unavailable domain ("… status: not available to me") has no native-speaker review in Hindi. |
 
 ## Documentation drift
 

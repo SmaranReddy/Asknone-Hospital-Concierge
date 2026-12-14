@@ -136,6 +136,27 @@ Not in the gate yet: `simulation/run.py` (tuned to demo-mode data), LLM evaluati
 6. **Config lifecycle:** approval records (who and when), staged promotion and rollback by fingerprint, evaluation sets for any enabled LLM mode.
 7. Later: knowledge packs with approval, a tool registry with typed outcomes (when there is more than one tool), channel gateway (WhatsApp/SMS), observability (traces and metrics), SOP-to-configuration drafting (architecture plan §7 says not to start there).
 
+## 9. Independent review of the first increment, and the hardening increment (14 Dec 2026, `feat/platform-hardening`)
+
+**Review method:** every claim of commits `1ed3274`, `6295538`, `5d40c11` and `5929d7a` was checked against the code, with a failing test written first for each defect.
+
+| Finding | Severity | Fix |
+|---|---|---|
+| `ports.domain_status` returned "available" for a domain missing from the view (fail open) | High | Defaults to unavailable (`8cc5e5a`) |
+| `PatientScope.get_patient` evaluated freshness on the wall clock, not the service clock | Medium | Uses the auth clock |
+| An unavailable deposit was shown as "none" in the bed reply | Medium | Stated as not available |
+| `reassign_handoff` accepted any string as a team | Medium | Only manifest teams |
+| `approved_at` parsed loosely (a date prefix passed) | Low | Full ISO parse |
+| The release gate did not exercise the patient-scope and demo-mode leak paths | Medium | Two new conformance checks |
+| An adapter could report results under another adapter's name | Low | Refused |
+| The manifest `approval` block was self-declared; a file edit hot-reloaded into a running app | High | ADR-010 registry |
+| Staff identity was a typed name; anyone could approve doctor content | High | ADR-009 |
+| SLA escalation ran only on page render | Medium | `scripts/worker.py` (ADR-013) |
+| `human.replied` audit stores the reply body | Note | G14; metrics never read details |
+| ADR-008 "Accepted" was self-recorded | Process | Status note added |
+
+**Built in this increment:** §7 items 1–4 and 6 (staff auth, remaining domains, roster, pilot measures, config lifecycle), plus the ADR-002 decision (ADR-014: target stack accepted, build deferred behind triggers). Still next: a production identity provider (blocks production staff use and config approval), a hospital time zone in the manifest, reviewed wording for "cached value with its age" (G11), then the ADR-014 triggers.
+
 ## 8. Dependencies only the hospital or founder can supply
 
 Unchanged from `IMPLEMENTATION_STATUS.md` ("External dependencies"):

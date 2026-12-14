@@ -33,7 +33,8 @@ A second, fictional hospital used by the tests lives in `tests/fixtures/hospital
    This runs validation, the adapter contracts and the conformance scenarios. It never touches `data/asknone_demo.db` and never calls a model.
 4. After the hospital's workflow owner has reviewed it, set `approval.status: "approved"`, `approved_by` and `approved_at`, then re-run the gate with `--target production`.
 
-   The approval block is self-declared. There is no approval workflow yet.
+   The approval block in the file is informational only. **Production runs from the configuration registry** (ADR-010): an editor proposes the manifest in the staff "⚙️ Hospital configuration" section (the gate runs automatically), a *different* authenticated approver approves that exact fingerprint with a note, and an editor activates it. Rollback = activating an earlier approved version. At startup the active content is re-hashed and refused if it was altered. This needs a production staff identity provider (ADR-009), which is not built yet.
+   Staff accounts for the hospital go in `config/hospitals/<id>/staff_directory.json` (or `ASKNONE_STAFF_DIRECTORY`); shifts are entered in the "🗓️ Roster" section (ADR-012).
 5. Run with `ASKNONE_HOSPITAL_CONFIG=<path>` and a database for that hospital (`ASKNONE_DB_PATH`). A database belongs to the first hospital that opens it. Each configuration change is audited as `config.activated`.
 
 ## What a manifest cannot change

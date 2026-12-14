@@ -231,3 +231,125 @@ Record every significant technical decision here: what was decided, why, and wha
     - Tenant isolation is a per-database guard, not row-level; row-level isolation belongs to the PostgreSQL backend.
     - The governed view is applied in the turn pipeline, the workflow jobs, `PatientScope.get_patient` (all patient screens) and demo-mode answers. Staff-only screens still show the raw synthetic record (G13).
   - **One pre-existing defect fixed on the way** (separate commit): delegation expiry in identity resolution used the wall clock instead of the auth service's clock, which made `test_expired_delegation_ends_the_session` fail once the real date passed its fixed clock.
+
+- **Status note (2026-12-14, ADR-010):** "Accepted" above was recorded by the engineering session that built it, not by the founder or clinical governance. The engineering design stands. Two parts are superseded or pending: the self-declared `approval` block is no longer evidence of approval in production (**ADR-010**); the 15-minute safety-floor ceiling and the safety vocabulary still await clinical-governance confirmation. The independent review of this work and its fixes are in `PLATFORM_EVOLUTION_PLAN.md` §9.
+
+## ADR-009: Staff sign-in, sessions and a StaffScope service boundary (demo provider first)
+
+- **Status:** Accepted for the demo provider (2026-12-14). Production identity provider: **open, needs a hospital/founder decision**.
+- **Requirement:** Staff identity was a free-text name typed into the console. Anyone could accept, reply, resolve, approve doctor content, run jobs or read the audit log, and the audit trail recorded whatever name was typed. Authorisation must be enforced at the service boundary, not in the UI, and must not rest on a typed or self-declared identity.
+- **Options considered (identity source):**
+  - (a) **OIDC through Streamlit's `st.login`** (Entra ID, Google Workspace, Okta, Keycloak). It fits hospitals that already run Microsoft 365 or Google. Not built: it needs a real tenant, client secret and redirect URI to verify, and none exist. The setting value `oidc` is reserved and **refuses to start**.
+  - (b) **Reverse-proxy headers** (oauth2-proxy and similar). Simple, but the app must then trust a header, and a misconfigured proxy means a forged identity. Rejected as the first option.
+  - (c) **SAML through a broker** (Keycloak in front of AD FS). Common in hospitals; it presents as (a) to the app.
+  - (d) **Own passwords.** Rejected: password storage, reset and MFA are a liability we do not need.
+  - (e) **Demo provider.** A fabricated staff directory file plus one-time codes delivered to the local operator only, with server-side sessions. Chosen for now.
+- **Decision:**
+  - `asknone_hospital/staff/`:
+    - `directory.py`: accounts, roles, teams. A role maps to permissions in **code** (`ROLE_PERMISSIONS`); the directory cannot invent a permission. Teams must be manifest teams, and demo accounts must be labelled "(demo)".
+    - `service.py` (`StaffAuth`): one-time codes (5 min, 5 attempts, 60 s resend cooldown; unknown accounts get the same answer), sessions stored as hashes (30 min idle, 12 h absolute; the account is re-checked on every request).
+    - `scope.py` (`StaffScope`): **every** staff read and action goes through it. It checks the permission and, for request actions, team membership, then calls the Store with the authenticated `staff_id`. Denials are audited (`staff.denied`); actions are audited (`staff.action`); sensitive reads are audited at most once per 15 minutes per object (`staff.viewed_*`).
+  - The Store records `accepted_by_id`. Reply, return and resolve require the same `staff_id` that accepted, not a matching name.
+  - Roles (demo): coordinator, doctor (adds `content.review`), supervisor (all teams, reassign, audit, ops, scheduler, roster), auditor (audit, ops, config view), config_editor, config_approver.
+  - `ASKNONE_STAFF_AUTH` = `off` | `demo` | `oidc`. Default: `demo` in development, `off` in production. Production refuses `demo`; `oidc` refuses everywhere until built.
+  - `app.py` no longer calls any Store acting method directly (static test).
+- **Consequences:**
+  - In production the staff surfaces are unavailable until an identity provider is chosen and built. This is deliberate.
+  - **Founder/hospital decisions needed:** which identity provider; the role-to-permission matrix (who may approve doctor content, who may reassign or see all teams); whether doctors must use a second factor.
+  - The MIMIC access identity (ADR-006) is still self-asserted; it now sits behind `patient.view_all`, but the grants file still names typed identities.
+
+## ADR-010: Configuration registry: versions bound to a content hash, four-eyes approval, activation and rollback
+
+- **Status:** Accepted (2026-12-14). The two-person rule for safety-relevant sections is an engineering default that **needs founder confirmation**.
+- **Requirement:** ADR-008's `approval` block was a self-declared field in the file. Anyone who could edit the file could mark it approved. In file mode, a changed file was picked up on the next request with no review. Production must not depend on an editable self-declared field, and an approval must bind to the exact content approved.
+- **Options considered:**
+  - (a) Sign the manifest file (detached signature). Needs key management and still leaves no workflow. Rejected for now.
+  - (b) Approvals in git (pull-request review). Good for engineering changes, but it does not bind a running database to a version, and hospitals' operational staff do not use git.
+  - (c) **A registry in the deployment database**, with immutable versions keyed by the SHA-256 of their canonical content, separate approval records by authenticated staff, and an explicit activation pointer. Chosen.
+- **Decision** (`asknone_hospital/config_registry.py`; tables `config_versions`, `config_approvals`, `config_activations`):
+  - **propose** (`config.propose`): validates, runs the conformance gate on a throwaway database, stores the content and its fingerprint, and records which sections changed. A proposal that fails the gate cannot be approved.
+  - **approve / reject** (`config.approve`): the approver must not be the proposer, a note is required, and the approval names the fingerprint. Sensitive sections (`routing`, `escalation`, `teams`, `journey`, `data_domains`, `thresholds`) are flagged for the approver.
+  - **activate** (`config.activate`): only an approved version. **Rollback is activating an earlier approved version**; history is never rewritten.
+  - **Runtime** (`ASKNONE_CONFIG_SOURCE` = `file` | `registry`; default `registry` in production): the app loads the active version, **re-hashes it** and refuses it if the content no longer matches (tampering), or if it has no approval row. In production it also refuses approvals or activations made under the demo staff provider and synthetic adapters. Production refuses `file` mode.
+- **Consequences:**
+  - Production can only run configuration approved by two authenticated people, so production needs ADR-009's real identity provider first. That is intended.
+  - The `approval` block in the file is now informational.
+  - **Founder decisions:** whether two people are enough for safety-relevant changes (or whether clinical governance must be one of them), and who holds `config.approve`.
+
+## ADR-011: All hospital-sourced patient fields go through the data ports
+
+- **Status:** Accepted (2026-12-14).
+- **Requirement:** ADR-008 ported only insurance and billing. Queue and appointment status, delays, diagnostics, bed and surgery notes and pharmacy notes still came straight from AskNone's synthetic table, so a hospital without those feeds would have been shown invented values.
+- **Decision:**
+  - Four more domains, grouped by the **source system** that would provide them:
+    - `visit`: appointment status, visit date, next update, queue note, delay;
+    - `diagnostics`: report status;
+    - `inpatient`: bed and surgery notes;
+    - `discharge`: pharmacy note.
+  - Each has an adapter, an owner team and an `<domain>_information_request` route in every manifest (a manifest missing them is refused with a clear reason).
+  - An unavailable domain is **stated** ("… status: not available to me") and the question still reaches its owner team. A patient-reported long wait still escalates when the queue feed is unavailable.
+  - Demo mode's invented per-patient text never answers for a domain the hospital cannot provide (a leak found while testing).
+  - The release gate checks each domain with a synthetic patient that holds that domain's data, in normal and demo mode.
+- **Not ported, on purpose:** `last_doctor_update` is clinical narrative. It belongs to the doctor-approved content workflow (CLAUDE.md §4.4), not to a data feed.
+
+## ADR-012: Staff roster and deterministic on-duty assignment
+
+- **Status:** Accepted (2026-12-14). Default timings are engineering defaults; real shift patterns, cover rules and the escalation matrix **need the hospital**.
+- **Requirement:** The manifest named one contact per team. Nothing knew who was actually working, what happens at night or at weekends, or what happens when the assigned person does not accept (pain point #1: "nobody owns the problem").
+- **Options considered:** (a) integrate a hospital rostering system: no interface exists to integrate with; (b) roster data in the manifest: shifts change daily, and the manifest is an approved, slow-moving configuration; (c) **a roster table entered by supervisors**, with a demo seed. Chosen, with a future adapter in mind.
+- **Decision** (`asknone_hospital/roster.py`; table `roster_shifts`, UTC; handoff columns `assigned_staff_id`, `assignment_basis`, `tried_staff_json`):
+  - The on-duty primary is assigned, then the backup; ties are broken by shift start, then staff id. Only active members of the team are assigned.
+  - **No roster for a team:** the manifest contact is kept, which is the pre-roster behaviour.
+  - **Roster exists but nobody is on duty:** the request stays with the team queue and is audited `handoff.unstaffed`. An URGENT request is due at once, so the escalation chain is reached without waiting.
+  - **A missed accept** moves to the next on-duty member of the same team first, then up the chain; chain steps are also assigned through the roster.
+  - Supervisors add or cancel shifts (`roster.manage`). A cancelled shift means "unavailable now".
+  - Time zones: everything is stored and compared in UTC. Display in hospital local time is a UI task (the manifest has no time-zone field yet).
+- **Consequences:**
+  - **Hospital inputs needed:** shift patterns, cover and on-call rules, holiday handling, the real escalation matrix, and whether a backup attempt should come before or after the chain for urgent items.
+
+## ADR-013: Operational metrics, structured events and a background worker
+
+- **Status:** Accepted (2026-12-14).
+- **Requirement:** Measure whether loops close (the PDF's promise), not chatbot volume. Make integration failures visible. Stop SLA escalation depending on someone having the staff console open. Keep patient content and tenants out of analytics.
+- **Decision:**
+  - `metrics.operational` computes from `handoffs` and `audit_events` only:
+    - time to accept, first staff reply and resolve (median and p90);
+    - open and overdue requests; SLA breaches; chain escalations; backup reassignments; requests created with nobody on duty;
+    - family confirmation and reopen rates; repeat requests absorbed by de-duplication;
+    - data-unavailable requests per domain; workload per team and staff id; assignment basis; security denials.
+  - It never reads message text, summaries, audit details text or patient names. It is labelled with the hospital id and configuration fingerprint. Staff read it through `StaffScope.ops_report` (`ops.view`, audited); `scripts/ops_report.py` prints it as JSON.
+  - `ports.HEALTH` counts adapter read outcomes (available / stale / unavailable / staff_task / failed) per adapter and domain, in-process.
+  - `observability.event` writes JSON lines with an **allow-list** of scalar fields (ids, types, statuses, counts). Every audit event emits one; it is off unless `ASKNONE_EVENT_LOG=1`.
+  - `scripts/worker.py` runs `workflow.run_all` on a timer, or once with `--once` for cron or Task Scheduler. It is safe to run beside the app because every job runs in `BEGIN IMMEDIATE` transactions.
+  - **AI and agent evaluation** stays where it already is: the synthetic scenario sets (`synthetic_scenarios.py`, `simulation/`, with held-out and fresh sets), the conformance gate, and the live smoke script. Corrections become reviewed changes to rules and eval sets (CLAUDE.md §1).
+- **Consequences:** In-process health counters and a JSON-lines log are not a monitoring system. Traces, alerting and multi-process aggregation come with the production backend (ADR-014).
+
+## ADR-014: Production backend (revisits ADR-002): when, not whether
+
+- **Status:** Accepted as the direction, **build deferred** behind explicit triggers (2026-12-14). Supersedes ADR-002's "pending".
+- **Requirement:** ADR-002 proposed FastAPI, PostgreSQL, a Postgres job queue and SSE without evaluating them. We need to decide whether and when to build them, and how, without rewriting working, tested logic or running two diverging implementations.
+- **What changed since ADR-002:**
+  - The platform model (manifest, ports, registry, roster, metrics) and both service boundaries (`PatientScope`, `StaffScope`) now exist as **framework-free Python**.
+  - A worker exists.
+  - What Streamlit plus SQLite still cannot give:
+    - an HTTP API for a separately developed frontend or mobile app;
+    - multi-host writers;
+    - row-level tenant isolation;
+    - managed backups, encryption at rest and point-in-time recovery for real patient data;
+    - SSE or push at scale.
+- **Options considered:**
+  - (a) Build FastAPI and PostgreSQL now. Rejected now: no consumer of the API exists, no hospital or identity provider is chosen, and it would double the parity burden (ADR-001).
+  - (b) Django. Mature admin, but its ORM and app structure would mean re-housing the Store rather than wrapping it. No gain over (c).
+  - (c) **FastAPI as a thin HTTP layer over the existing service boundaries, plus a PostgreSQL implementation of the Store behind the same interface.** Chosen as the target.
+  - (d) A rewrite in another language, or a backend-as-a-service. Rejected: it discards the tested Python rules, and a BaaS puts health data and authorisation logic in a vendor's hands.
+- **Triggers** (build starts when the **first** one is real):
+  1. A separately developed frontend or mobile app needs the v1 HTTP contract (`API_REFERENCE.md`, `openapi/`).
+  2. A pilot with real patient data is approved. It needs Postgres-grade backups, encryption, row-level tenancy and audit retention.
+  3. More than one application host, or a real HIS feed that needs a durable inbound queue.
+- **Migration strategy (strangler, no duplicated logic):**
+  1. Extract a `Store` protocol from the current SQLite class. Add a Postgres implementation. Run the **same** unit suite and conformance gate against both.
+  2. Take an Alembic baseline from the current schema. Copy data with a one-off, verified script.
+  3. FastAPI routes call `PatientScope`, `StaffScope`, `Registry` and the roster as they are. No business rule moves into a route.
+  4. The worker moves to a Postgres job table (`SKIP LOCKED`).
+  5. Streamlit becomes an internal console that calls the API, or is retired once a frontend reaches parity.
+- **Consequences:** Nothing is built now. **Founder question:** does a separately developed frontend exist or have a date? That is the most likely first trigger.

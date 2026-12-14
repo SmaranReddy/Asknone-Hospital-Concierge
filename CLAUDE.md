@@ -48,13 +48,15 @@ There is **one Streamlit prototype process** (`app.py`, `ui/`) that calls the Py
 - A database is bound to one hospital id. `scripts/release_gate.py` checks a manifest.
 - Production refuses an unapproved manifest or synthetic adapters.
 
-648 `unittest` tests exist.
+**Staff sign-in** (ADR-009, `asknone_hospital/staff/`): demo provider only (fabricated "(demo)" directory, one-time codes to the operator console, hashed sessions). Every staff read and action goes through `StaffScope` (role permissions in code, team scope, owner = authenticated `staff_id`); staff UI must not call Store acting methods (static test). `ASKNONE_STAFF_AUTH` off|demo|oidc (oidc not built; production disables staff surfaces). **Configuration registry** (ADR-010): `ASKNONE_CONFIG_SOURCE=file|registry`; production runs only a version approved by a second authenticated person and bound to its content hash. Data ports cover insurance, billing, visit, diagnostics, inpatient and discharge (ADR-011). **Roster** (ADR-012) assigns on-duty people. **Metrics** (ADR-013) never read message text or audit details. ADR-014: FastAPI/PostgreSQL is the target, built only when a trigger is real.
+
+712 `unittest` tests exist.
 
 **It does not have:**
 - an HTTP API;
 - production patient sign-in (no SMS provider and no hospital identity source exist; production refuses demo settings and fails closed);
-- staff authentication (staff identity is a free-text string; the staff sections are unauthenticated and appear only on the local `ASKNONE_APP_SURFACE=all` surface, never in a patient session);
-- a background worker (SLA escalation runs on page render; other jobs run on a "Run scheduler tick" button);
+- production staff authentication (only the demo staff provider exists; staff sections appear only on the local `ASKNONE_APP_SURFACE=all` surface, never in a patient session);
+- a durable job queue (`scripts/worker.py` runs the jobs on a timer; page renders still run SLA escalation too);
 - any real hospital integration (system events are simulated);
 - a production-ready LLM layer (Claude is optional, off by default, `anthropic` is pinned, request shapes are tested against the real SDK over a mock transport; `scripts/llm_smoke.py` passed 7/7 against the live API once, on 12 Dec 2026, with synthetic text only).
 
@@ -118,7 +120,9 @@ The production backend in `BACKEND_ARCHITECTURE_AND_IMPLEMENTATION_PLAN.md` is a
 ```powershell
 .\run_demo.bat                                            # create .venv, install requirements, start the app
 .venv\Scripts\python -m streamlit run app.py              # http://localhost:8501  (health: /_stcore/health)
-.venv\Scripts\python -m unittest discover -s tests -v     # full suite: 648 tests, ~480-540 s, no network
+.venv\Scripts\python -m unittest discover -s tests -v     # full suite: 712 tests, ~8-18 min, no network
+.venv\Scripts\python scripts\worker.py --once                # one scheduler tick (SLA, follow-ups, bill check) on ASKNONE_DB_PATH
+.venv\Scripts\python scripts\ops_report.py                  # outcome metrics as JSON (no patient text)
 .venv\Scripts\python -I scripts\import_mimic.py --source data\external\src\mimic-iv-clinical-database-demo-2.2   # MIMIC import
 .venv\Scripts\python -I scripts\validate_mimic.py --source data\external\src\mimic-iv-clinical-database-demo-2.2   # real-data validation, counts only
 .venv\Scripts\python scripts\llm_smoke.py                 # LIVE Claude check, synthetic text, needs credentials
@@ -130,6 +134,7 @@ $env:ASKNONE_DB_PATH = "$PWD\scratch.db"                  # ALWAYS set before a 
 - **Opening the default DB migrates `data/asknone_demo.db` in place.** Tests use temporary DBs (`tests/helpers.py`). Manual runs must set `ASKNONE_DB_PATH`.
 - Optional browser checks (Playwright is not a dependency): run the server with `ASKNONE_DEV_OTP_OUTBOX=<scratch file>`, then `tests/browser/patient_auth_smoke.py <url> <outbox> <outdir>` (12-step sign-in), `browser_smoke.py <url> <outdir> <outbox>`, `live_update_smoke.py <url> <outdir> <outbox>`.
 - Demo sign-in: type a demo number (+1 202 555 0101 … 0108). The code is printed to the server console. The staff-side "🔑 Demo sign-in codes (operator)" panel shows it only when `ASKNONE_DEMO_OPERATOR_KEY` is set and typed in. The browser check needs the same key in its environment.
+- Demo staff sign-in: pick a demo staff account (e.g. ST-012 Rahul Verma (demo), supervisor); the code is printed to the server console as `[AskNone DEMO STAFF CODE]`. Tests mint sessions with `tests/auth_helpers.mint_staff_token`.
 - There are no backend, Alembic or PostgreSQL commands yet. Add them here once they exist **and have been run**.
 
 ## 8. Prototype conventions (until superseded; record any change in `DATABASE_DESIGN.md`)
@@ -149,7 +154,7 @@ $env:ASKNONE_DB_PATH = "$PWD\scratch.db"                  # ALWAYS set before a 
 | `PLATFORM_EVOLUTION_PLAN.md` | How the architecture plan PDF (`AskNone_Architecture_Plan_Complete.pdf`) is being brought into this code: done, next, deferred |
 | `config/hospitals/README.md` | Hospital manifests: what they hold, how to onboard a hospital, what they cannot change |
 | `ARCHITECTURE.md` | Prototype architecture: pipeline, handoff state machine, memory model |
-| `ARCHITECTURE_DECISIONS.md` | ADRs: accepted decisions and open proposals |
+| `ARCHITECTURE_DECISIONS.md` | ADRs: accepted decisions and open proposals (ADR-009 staff auth, 010 config registry, 011 data domains, 012 roster, 013 metrics/worker, 014 backend timing) |
 | `DATABASE_DESIGN.md` | Current SQLite schema and the planned production schema direction |
 | `API_REFERENCE.md` | Current in-process interface, and the **draft v1** HTTP contract: behaviour, ownership state machine, SSE, auth matrix (not implemented) |
 | `openapi/asknone-api-v1.yaml` | Draft v1 wire shapes (OpenAPI 3.1). Check with `openapi/check_contract.py` |

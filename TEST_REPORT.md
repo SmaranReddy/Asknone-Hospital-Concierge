@@ -1,6 +1,17 @@
 # Test Report
 
-## Current baseline (14 Dec 2026, branch `feat/platform-manifest-ports`, ADR-008)
+## Current baseline (14 Dec 2026, branch `feat/platform-hardening`, ADR-009 to ADR-014)
+
+| Check | Command | Result |
+|---|---|---|
+| Whole suite after each stage | `.venv\Scripts\python -m unittest discover -s tests` | review fixes **656 OK**; staff auth **676 OK**; registry 687 with 1 failure (an ADR-008 production test, updated to ADR-010, module then OK); data domains 695 with 1 failure (tone guard on a new label, fixed); roster **705 OK**; operations **712 OK** |
+| Release gate, demo manifest | `python scripts/release_gate.py` | **PASSED** (development), all six data domains |
+| Release gate, fixture hospital B | `python scripts/release_gate.py --manifest tests/fixtures/hospital_b/manifest.json` | **PASSED**, including `demo_mode_does_not_invent` across six domains |
+| Not run this time | real-browser scripts, `simulation/run.py`, live Claude, Docker build | n/a |
+
+**New tests (64):** `test_review_fixes.py` 8 (each confirmed failing on the pre-fix code), `test_staff_auth.py` 20 (codes, lockout, sessions, permissions, team scope, owner by staff id, audit, static check that `app.py` calls no Store acting method, UI sign-in), `test_config_registry.py` 11 + 1 production UI test (four eyes, fingerprint binding, tamper refusal, rollback, gate failure blocks approval), `test_data_ports_domains.py` 8, `test_roster.py` 10, `test_metrics.py` 7 (metrics from the record, no patient text in the report, `ops.view` only, adapter failures counted, event allow-list, worker tick escalates).
+
+## Previous baseline (14 Dec 2026, branch `feat/platform-manifest-ports`, ADR-008)
 
 | Check | Command | Result |
 |---|---|---|

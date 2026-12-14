@@ -31,9 +31,12 @@
 - Rate limits are per number only; there are no per-IP or per-device limits.
 - A future SMS provider call happens only for registered numbers. The timing difference would reveal registration unless sends are queued or padded (to fix before production).
 - No staff screen yet to record or revoke attendant delegations.
-- **No staff authentication:**
-  - staff identity is free text, and owner checks are string comparisons;
-  - the staff console, MIMIC section and demo operator panel exist only on the `ASKNONE_APP_SURFACE=all` surface (local demo), never inside a patient session. Production must use `patient`.
+- **Staff authentication exists only as a demo provider** (ADR-009):
+  - fabricated "(demo)" directory, one-time codes printed to the server console, hashed server-side sessions (30 min idle, 12 h absolute);
+  - every staff read and action is checked in `StaffScope` (role permissions defined in code, team scope, owner = authenticated `staff_id`); denials, actions and sensitive staff reads are audited;
+  - no production identity provider (`oidc` refuses to start), so production disables the staff surfaces; staff sections still appear only on the `ASKNONE_APP_SURFACE=all` surface.
+- **Configuration approval** (ADR-010): production runs only a registry version approved by a second authenticated person and bound to its SHA-256; the file's `approval` block is informational. Needs a real identity provider to be usable in production.
+- **Analytics and logs** (ADR-013): metrics read only handoff timings and audit event types, never message text, summaries, audit details or names, and are labelled with one hospital id (one database = one hospital). The JSON event log keeps only allow-listed scalar fields. Gap: the `human.replied` audit event stores the staff reply text (G14).
 - No tenant (hospital) isolation, RBAC, encryption at rest, secret management, general read auditing (only patient-scope denials and MIMIC reads are audited), retention or deletion policy, consent records or TLS.
 - The safety vocabulary and the Hindi templates have not been clinically or natively reviewed.
 - **MIMIC-IV Demo test data** (`DATASETS.md`):
