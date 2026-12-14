@@ -11,7 +11,7 @@ from asknone_hospital.auth import settings
 FIXTURES = os.path.join(os.path.dirname(__file__), "fixtures")
 SNAPSHOT = os.path.join(FIXTURES, "legacy_constants_snapshot.json")
 HOSPITAL_B = os.path.join(FIXTURES, "hospital_b", "manifest.json")
-NEW_TYPES = {"insurance_information_request", "billing_information_request"}
+NEW_TYPES = {f"{d}_information_request" for d in hc.DATA_DOMAINS}     # added with the data ports (ADR-008, ADR-011)
 
 
 def demo_raw():

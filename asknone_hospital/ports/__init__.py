@@ -32,6 +32,11 @@ DOMAIN_FIELDS = {
     "insurance": {"columns": ("insurance_status", "insurance_detail"), "facts": ("insurance_missing_docs",)},
     "billing": {"columns": ("estimate_inr", "running_bill_inr", "bill_note"),
                 "facts": ("deposit_inr", "package_inclusions", "package_exclusions", "room_rent_note")},
+    # Grouped by the source system / desk that would provide them in a hospital (OPD queue, LIS/RIS, ADT/OT, discharge/pharmacy).
+    "visit": {"columns": ("appointment_status", "visit_date", "next_update"), "facts": ("queue_note", "delay_minutes")},
+    "diagnostics": {"columns": (), "facts": ("diagnostics_note",)},
+    "inpatient": {"columns": (), "facts": ("bed_note", "surgery_note")},
+    "discharge": {"columns": (), "facts": ("pharmacy_note",)},
 }
 assert set(DOMAIN_FIELDS) == set(DATA_DOMAINS)
 

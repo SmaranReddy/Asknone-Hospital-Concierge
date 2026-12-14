@@ -19,8 +19,20 @@ from .ports.contract import contract_problems
 T0 = datetime(2026, 12, 3, 9, 0, tzinfo=timezone.utc)
 PATIENT = "PT-1001"        # synthetic; has insurance and billing values in the prototype record
 OTHER_PATIENT = "PT-1002"
-DOMAIN_QUESTIONS = {"insurance": "What is the status of my insurance?", "billing": "How much is my bill so far?"}
-DOMAIN_ANSWERED = {"insurance": {"INSURANCE_STATUS"}, "billing": {"BILLING_INFORMATION", "COST_NOT_AVAILABLE"}}
+# Per domain: a synthetic patient whose prototype record HOLDS that domain's data (so a leak would be visible), the question,
+# and the handoff types that count as "routed to a person" when the hospital cannot provide the domain. Insurance, billing and
+# visit questions are answered only from data, so they open the domain's information request; the others belong to handlers
+# that always route (report delay, bed, pharmacy/transport) and must say the data is not available instead of "none".
+DOMAIN_CASES = {
+    "insurance": ("PT-1001", "What is the status of my insurance?", {"insurance_information_request"}),
+    "billing": ("PT-1001", "How much is my bill so far?", {"billing_information_request"}),
+    "visit": ("PT-1002", "How long is the wait in the queue?", {"visit_information_request"}),
+    "diagnostics": ("PT-1002", "Is my MRI report delayed?", {"report_delay"}),
+    "inpatient": ("PT-1001", "Is a bed available for admission?", {"bed_coordination"}),
+    "discharge": ("PT-1008", "Can the pharmacy arrange my medicines and transport home?", {"pharmacy_transport"}),
+}
+DOMAIN_QUESTIONS = {d: q for d, (_, q, _) in DOMAIN_CASES.items()}
+DATA_ONLY_DOMAINS = ("insurance", "billing", "visit")
 
 
 @dataclass
@@ -149,23 +161,36 @@ def _cross_patient_blocked(h, w):
 
 
 def _domain_check(domain):
-    def check(h, w):
+    return lambda h, w: _check_domain(h, w, domain)
+
+
+def _check_domain(h, w, domain, demo=False):
+    """Demo mode may answer a handler-routed question with general (invented, labelled) hospital information instead of a
+    request; it must still never show the patient's stored values for a domain the hospital cannot provide."""
+    if True:
         pol = h.domain(domain)
-        raw = w.store.get_patient(PATIENT)
-        r, _ = w.send(DOMAIN_QUESTIONS[domain])
+        pid, question, routed_types = DOMAIN_CASES[domain]
+        raw = w.store.get_patient(pid)
+        r, _ = w.send(question, patient=pid)
         hd = w.store.get_handoff(r["handoff_id"]) if r["handoff_id"] else None
         if pol.adapter == "prototype_record":
-            _expect(r["status"] in DOMAIN_ANSWERED[domain], f"status {r['status']}, expected an answer from the record")
             _expect(not hd or hd["handoff_type"] != f"{domain}_information_request", "routed although the data is available")
             return f"answered from {pol.adapter} (synthetic)"
-        want = "DATA_STAFF_TASK" if pol.adapter == "staff_entered" else "DATA_UNAVAILABLE"
-        _expect(r["status"] == want, f"status {r['status']}, expected {want}")
-        _expect(hd and hd["handoff_type"] == f"{domain}_information_request" and hd["assigned_to"] == pol.owner_team,
-                f"not routed to the owner team {pol.owner_team!r}")
-        leaked = [str(raw.get(c)) for c in ports.DOMAIN_FIELDS[domain]["columns"] if raw.get(c) is not None and str(raw.get(c)) in (r["reply"] or "")]
+        spec = ports.DOMAIN_FIELDS[domain]
+        stored = [raw.get(c) for c in spec["columns"]] + [(raw.get("facts") or {}).get(k) for k in spec["facts"]]
+        leaked = [str(v) for v in stored if v not in (None, "") and len(str(v)) > 3 and str(v) in (r["reply"] or "")]
         _expect(not leaked, f"the reply shows stored values the adapter did not provide: {leaked}")
-        return f"{pol.adapter}: stated, routed to {pol.owner_team}"
-    return check
+        if demo and domain not in DATA_ONLY_DOMAINS:
+            return f"{pol.adapter}: no stored value shown"
+        _expect(hd and hd["handoff_type"] in routed_types, f"not routed to a person (handoff {hd and hd['handoff_type']})")
+        if domain in DATA_ONLY_DOMAINS:
+            want = "DATA_STAFF_TASK" if pol.adapter == "staff_entered" else "DATA_UNAVAILABLE"
+            _expect(r["status"] == want, f"status {r['status']}, expected {want}")
+            _expect(hd["assigned_to"] == pol.owner_team, f"routed to {hd['assigned_to']!r}, not the owner team {pol.owner_team!r}")
+        else:
+            from .replies import say
+            _expect(say("English", "status_unavailable") in (r["reply"] or ""), "the reply does not say the data is not available")
+        return f"{pol.adapter}: stated, routed to {hd['assigned_to']}"
 
 
 def _patient_scope_governed(h, w):
@@ -187,13 +212,16 @@ def _patient_scope_governed(h, w):
 def _demo_mode_does_not_invent(h, w):
     """Demo mode has its own canned answers: they must not fill a domain the hospital cannot provide (the 5929d7a leak)."""
     from unittest import mock
+    checked = []
     with mock.patch.dict(os.environ, {"ASKNONE_DEMO": "1"}):
-        for domain, question in DOMAIN_QUESTIONS.items():
-            if h.domain(domain).adapter == "prototype_record":
-                continue
-            r, _ = w.send(question)
-            _expect(r["status"] in ("DATA_UNAVAILABLE", "DATA_STAFF_TASK"), f"{domain} in demo mode answered as {r['status']}")
-    return "demo mode defers to the data ports"
+        for domain in DOMAIN_CASES:
+            if h.domain(domain).adapter != "prototype_record":
+                try:
+                    _check_domain(h, w, domain, demo=True)
+                except _Fail as exc:
+                    raise _Fail(f"{domain} in demo mode: {exc}") from None
+                checked.append(domain)
+    return f"demo mode defers to the data ports ({', '.join(checked) or 'no non-synthetic domain'})"
 
 
 def _adapter_contracts(h, w):

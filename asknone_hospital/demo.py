@@ -179,6 +179,8 @@ def _doctors(turn):
 
 def _my_appointment(turn):
     p = turn.patient
+    if ports.domain_status(p, "visit") != ports.AVAILABLE:
+        return None              # never answer a visit question from a domain this hospital cannot provide (core states and routes)
     bookings = turn.store.patient_bookings(p["id"], turn.now)
     if bookings:
         lines = "\n".join(f"- {b['doctor'].replace(' (demo)', '')} ({b['specialty']}), {scheduling.fmt_when(b)}" for b in bookings)
@@ -265,6 +267,10 @@ def _record(turn, topic):
         ap = turn.store.get_approved_content(p["id"], "discharge_instructions")
         body = ap["body"] if ap else "Follow the medicines, diet and wound care exactly as written on your signed discharge summary. The nurse goes through it with you before you leave."
         return "DISCHARGE_INSTRUCTIONS", body
+    # Invented per-patient mock text must never stand in for a data domain this hospital cannot provide (ADR-008/011).
+    domain = {"waiting": "visit", "report": "diagnostics", "admission": "inpatient", "discharge": "discharge"}.get(topic)
+    if domain and ports.domain_status(p, domain) != ports.AVAILABLE:
+        return None
     status = {"followup": "FOLLOWUP_INFORMATION", "discharge": "DISCHARGE_STATUS", "report": "DIAGNOSTICS_UPDATE", "update": "FAMILY_UPDATE",
               "waiting": "WAITING_UPDATE", "admission": "ADMISSION_INFO"}[topic]
     key = {"waiting": "queue"}.get(topic, topic)

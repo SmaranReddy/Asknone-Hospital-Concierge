@@ -274,7 +274,7 @@ class SecondHospital(_Db):
         r, _ = self.send("I want to talk to a human")
         ev = [e for e in self.store.list_audit(50, handoff_id=r["handoff_id"]) if e["event_type"] == "handoff.created"][0]
         details = json.loads(ev["details"])
-        self.assertEqual((details["hospital_id"], details["config_version"]), ("fixture-hospital-b", "2026-12-14.fixture"))
+        self.assertEqual((details["hospital_id"], details["config_version"]), ("fixture-hospital-b", "2026-12-14.fixture-2"))
         self.assertEqual(details["config_fingerprint"], self.hospital.fingerprint[:16])
 
 

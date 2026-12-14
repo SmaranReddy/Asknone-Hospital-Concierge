@@ -4,7 +4,7 @@
     "id": "demo-hospital",
     "name": "AskNone Demo Hospital (synthetic)"
   },
-  "config_version": "2026-12-14.1",
+  "config_version": "2026-12-14.2",
   "approval": {
     "status": "demo",
     "approved_by": null,
@@ -436,6 +436,38 @@
         "resolve_sla_minutes": 1440,
         "reason": "The family asked about their estimate or bill, which AskNone cannot read from this hospital's systems.",
         "next_step": "Check the estimate or bill with the responsible desk or system and reply to the family in this conversation."
+      },
+      "visit_information_request": {
+        "team": null,
+        "priority": "NORMAL",
+        "accept_sla_minutes": 120,
+        "resolve_sla_minutes": 1440,
+        "reason": "The family asked about their appointment, queue or waiting status, which AskNone cannot read from this hospital's systems.",
+        "next_step": "Check the patient's appointment and queue status with the OPD desk and reply to the family in this conversation."
+      },
+      "diagnostics_information_request": {
+        "team": null,
+        "priority": "NORMAL",
+        "accept_sla_minutes": 120,
+        "resolve_sla_minutes": 1440,
+        "reason": "The family asked about their test or report status, which AskNone cannot read from this hospital's systems.",
+        "next_step": "Check the test or report status with the lab or radiology desk and reply to the family in this conversation."
+      },
+      "inpatient_information_request": {
+        "team": null,
+        "priority": "NORMAL",
+        "accept_sla_minutes": 120,
+        "resolve_sla_minutes": 1440,
+        "reason": "The family asked about their bed, admission or surgery-schedule status, which AskNone cannot read from this hospital's systems.",
+        "next_step": "Check the bed, admission or surgery schedule with the ward or admission desk and reply to the family in this conversation."
+      },
+      "discharge_information_request": {
+        "team": null,
+        "priority": "NORMAL",
+        "accept_sla_minutes": 120,
+        "resolve_sla_minutes": 1440,
+        "reason": "The family asked about their discharge, pharmacy or transport status, which AskNone cannot read from this hospital's systems.",
+        "next_step": "Check the discharge, pharmacy or transport status with the discharge desk and reply to the family in this conversation."
       }
     }
   },
@@ -472,6 +504,22 @@
       "adapter": "prototype_record",
       "owner_team": "Financial counsellor / treating billing team",
       "max_age_minutes": null
+    },
+    "visit": {
+      "adapter": "prototype_record",
+      "owner_team": "OPD nurse / consulting doctor"
+    },
+    "diagnostics": {
+      "adapter": "prototype_record",
+      "owner_team": "OPD nurse / consulting doctor"
+    },
+    "inpatient": {
+      "adapter": "prototype_record",
+      "owner_team": "Ward nurse-in-charge / treating doctor"
+    },
+    "discharge": {
+      "adapter": "prototype_record",
+      "owner_team": "Discharge coordinator / ward nurse"
     }
   }
 }

@@ -43,7 +43,8 @@ CORE_HANDOFF_TYPES = frozenset({
     "missed_followup", "patient_complaint", "patient_distress", "language_support_request", "bill_overrun",
     "affordability_concern", "logistics_request",
     # Raised for a port-backed data domain that is unavailable, stale or staff-entered; routed to the domain's owner team.
-    "insurance_information_request", "billing_information_request",
+    "insurance_information_request", "billing_information_request", "visit_information_request",
+    "diagnostics_information_request", "inpatient_information_request", "discharge_information_request",
 })
 # Safety floor (core policy, not configuration): these must stay URGENT, name a team, and be accepted within the ceiling.
 # The ceiling is an engineering guard, not a clinical standard; clinical governance must confirm it (IMPLEMENTATION_STATUS.md).
@@ -54,8 +55,9 @@ CORE_LANGUAGES = ("English", "Hindi")            # languages the templates exist
 HOSPITAL_INFO_KEYS = ("directions", "accommodation", "visiting_rules", "food")
 APPROVAL_STATUSES = ("demo", "draft", "approved")
 
-# Data domains served through ports (asknone_hospital/ports). Other record fields are not port-backed yet (PLATFORM_EVOLUTION_PLAN §7).
-DATA_DOMAINS = ("insurance", "billing")
+# Data domains served through ports (asknone_hospital/ports): every hospital-sourced field of the patient record. Journey stage,
+# specialty and identity are core; last_doctor_update is clinical narrative, not a port domain (PLATFORM_EVOLUTION_PLAN §9).
+DATA_DOMAINS = ("insurance", "billing", "visit", "diagnostics", "inpatient", "discharge")
 IMPLEMENTED_ADAPTERS = ("prototype_record", "unavailable", "staff_entered")
 PLANNED_ADAPTERS = ("fhir_r4", "hl7v2_inbox", "vendor_api", "file_import")     # in the architecture plan; no code exists
 

@@ -654,7 +654,7 @@ def _insurance(turn, intent):
     docs_part = f" Still needed: {', '.join(missing)}." if missing else ""      # only mention documents when something is missing
     return "INSURANCE_STATUS", say(lang, "insurance_status", status=str(status).rstrip("."), detail=detail, detail_part="",
                                    docs=_docs_text(p, lang), docs_part=docs_part,
-                                   next_update=str(p.get("next_update") or say(lang, "note_none")).rstrip("."))
+                                   next_update=str(_status_text(turn, "visit", p.get("next_update"))).rstrip("."))
 
 
 # ---- cost
@@ -727,31 +727,36 @@ def _afford(turn, intent):
 # ---- waiting
 def _waiting(turn, intent):
     p, t, lang, f = turn.patient, turn.t, turn.lang, turn.patient["facts"]
+    # Each branch reads one data domain (ADR-008/011). A domain the hospital cannot provide is stated as not available and the
+    # request still goes to a person; a blank value is never presented as "none" or "no delay".
     if re.search(r"\b(surgery|operation|ot|operating)\b", t):
         turn.open("surgery_schedule_query", intent)
-        return "SURGERY_SCHEDULE_ESCALATION", say(lang, "waiting_surgery", note=f.get("surgery_note") or say(lang, "note_none"), ack=turn.last_ack)
+        return "SURGERY_SCHEDULE_ESCALATION", say(lang, "waiting_surgery", note=_status_text(turn, "inpatient", f.get("surgery_note")),
+                                                  ack=turn.last_ack)
     if re.search(r"\b(report|reports|result|results|scan|mri|ct|x-?ray|lab|blood test)\b", t):
         note = f.get("diagnostics_note")
         if note and not re.search(r"delay\w*|late|still|not (yet )?(received|come|ready|here)|coming|waiting", t):
             return "DIAGNOSTICS_UPDATE", say(lang, "diag_info", note=note)
         turn.open("report_delay", intent)
-        return "REPORT_DELAY_ESCALATION", say(lang, "waiting_report", note=note or say(lang, "note_none"), ack=turn.last_ack)
+        return "REPORT_DELAY_ESCALATION", say(lang, "waiting_report", note=_status_text(turn, "diagnostics", note), ack=turn.last_ack)
+    visit_ok = ports.domain_status(p, "visit") == ports.AVAILABLE
     minutes = f.get("delay_minutes")
     reported = re.search(r"(\d+)\s*(hours?|hrs?|minutes?|mins?)", t)
     reported_min = None
     if reported:
         reported_min = int(reported.group(1)) * (60 if reported.group(2).startswith("h") else 1)
     effective = max([m for m in (minutes, reported_min) if m is not None], default=None)
-    queue = f.get("queue_note") or say(lang, "waiting_none")
-    reply = say(lang, "waiting", appt=p.get("appointment_status") or say(lang, "note_none"), queue=queue,
-                next_update=p.get("next_update") or say(lang, "note_none"), owner=p["stage_owner"], extra="")
+    queue = (f.get("queue_note") or say(lang, "waiting_none")) if visit_ok else say(lang, "status_unavailable")
+    appt, nxt = _status_text(turn, "visit", p.get("appointment_status")), _status_text(turn, "visit", p.get("next_update"))
+    reply = say(lang, "waiting", appt=appt, queue=queue, next_update=nxt, owner=p["stage_owner"], extra="")
     limit = turn.store.hospital.wait_escalation_minutes
     if effective is not None and effective > limit:
         who = "recorded" if effective == minutes else "patient-reported"
         turn.open("delay_escalation", intent, reason=f"{who.capitalize()} delay of {effective} min exceeds the {limit} min threshold.")
-        return "WAITING_ESCALATION", say(lang, "waiting", appt=p.get("appointment_status") or say(lang, "note_none"), queue=queue,
-                                          next_update=p.get("next_update") or say(lang, "note_none"), owner=p["stage_owner"],
+        return "WAITING_ESCALATION", say(lang, "waiting", appt=appt, queue=queue, next_update=nxt, owner=p["stage_owner"],
                                           extra=say(lang, "waiting_delay", minutes=effective, ack=turn.last_ack))
+    if not visit_ok:                       # no visit data from this hospital: state it and route to the visit desk (not "no delay")
+        return _domain_gate(turn, "visit", intent)
     if not (p.get("appointment_status") or p.get("next_update") or f.get("queue_note")):
         turn.open("doctor_availability", intent, reason="No queue/appointment data is recorded for this patient.")
         return "WAITING_NO_DATA", say(lang, "doctor_availability", ack=turn.last_ack)
@@ -1069,7 +1074,7 @@ def _bed(turn, intent):
     turn.open("bed_coordination", intent)
     # The deposit belongs to the billing domain: when this hospital cannot provide billing, say so; never "none recorded".
     dep = _status_text(turn, "billing", _money(f["deposit_inr"], lang) if f.get("deposit_inr") is not None else None)
-    return "BED_COORDINATION", say(lang, "bed", note=f.get("bed_note") or say(lang, "note_none"), deposit=dep, ack=turn.last_ack)
+    return "BED_COORDINATION", say(lang, "bed", note=_status_text(turn, "inpatient", f.get("bed_note")), deposit=dep, ack=turn.last_ack)
 
 
 # ---- doctor information and approved content
@@ -1130,6 +1135,8 @@ def _discharge_instructions(turn, intent):
 
 def _pharmacy_transport(turn, intent):
     note = turn.patient["facts"].get("pharmacy_note")
+    if ports.domain_status(turn.patient, "discharge") != ports.AVAILABLE:     # say so, rather than silently omitting it
+        note = f"{sub(turn.lang, 'what_domain', 'discharge').capitalize()}: {say(turn.lang, 'status_unavailable')}."
     turn.open("pharmacy_transport", intent)
     return "PHARMACY_TRANSPORT_REQUEST", say(turn.lang, "pharmacy_transport", note=(note + " ") if note else "", ack=turn.last_ack)
 

@@ -186,6 +186,10 @@ T = {
     "what_domain": {
         "insurance": {"en": "insurance status", "hi": "बीमा स्थिति"},
         "billing": {"en": "estimate and bill", "hi": "अनुमान और बिल"},
+        "visit": {"en": "appointment and waiting-time status", "hi": "अपॉइंटमेंट और इंतज़ार की स्थिति"},
+        "diagnostics": {"en": "test and report status", "hi": "जाँच और रिपोर्ट की स्थिति"},
+        "inpatient": {"en": "bed and admission status", "hi": "बेड और भर्ती की स्थिति"},
+        "discharge": {"en": "discharge status", "hi": "डिस्चार्ज की स्थिति"},
     },
     "cost_adjust": {
         "en": "I can't negotiate, waive, discount or change any charge. Only authorised hospital staff can do that. I've sent your request to the billing team.{ack}",
