@@ -10,14 +10,10 @@ import re
 from datetime import datetime, timezone
 from typing import Optional
 
-from .constants import (
-    STAGE_OWNERS, HANDOFF_PROFILES, FALLBACK_PROFILE, DEMO_STAFF, DEMO_HOSPITAL_INFO, WAIT_ESCALATION_MINUTES,
-    OPEN_STATUSES, JOURNEY_STAGES,
-)
-from . import nlu, memory, llm_router, llm_writer, scheduling, tariff, demo
+from .constants import OPEN_STATUSES, JOURNEY_STAGES
+from . import nlu, memory, llm_router, llm_writer, scheduling, tariff, demo, ports
 from .nlu import normalize, classify_intent, detect_language, extract_slots, make_summary, fmt_due
 from .replies import say, sub, team_name, EMERGENCY_EN, EMERGENCY_HI, T
-from .storage import profile_for
 from .auth import delegations as _delegations
 
 # Intents that read patient-specific records: require a verified requester.
@@ -41,10 +37,11 @@ COST_DISPUTE_RE = re.compile(r"\b(why|difference|dispute|unexpected|wrong charge
 ESCALATION_TRIGGERS = (INS_PREAUTH_RE, INS_REJECT_RE, INS_ENHANCE_RE, INS_COVER_RE, INS_DELAY_RE, COST_ADJUST_RE, COST_DISPUTE_RE)
 # Handlers that always open a handoff: their messages are routed on the patient's own words only.
 ALWAYS_ESCALATE = {"afford", "conflicting", "multidisciplinary"}
+# Complaint department -> the handoff type whose route (in the hospital manifest) names the team that handles that department.
 COMPLAINT_DEPARTMENTS = [
-    (r"bill|charge|billing|payment|deposit|refund|बिल", "Financial counsellor / treating billing team", "Billing"),
-    (r"insurance|claim|cashless|approval|बीमा", "Insurance desk / admission desk", "Insurance"),
-    (r"discharge|डिस्चार्ज", "Discharge coordinator / ward nurse", "Discharge"),
+    (r"bill|charge|billing|payment|deposit|refund|बिल", "billing_explanation", "Billing"),
+    (r"insurance|claim|cashless|approval|बीमा", "insurance_escalation", "Insurance"),
+    (r"discharge|डिस्चार्ज", "discharge_coordination", "Discharge"),
 ]
 
 
@@ -94,7 +91,10 @@ def _owner_label(h) -> str:
 
 def _records(patient) -> dict:
     keys = ("insurance_status", "appointment_status", "estimate_inr", "running_bill_inr", "next_update", "last_doctor_update")
-    return {k: patient.get(k) for k in keys if patient.get(k) is not None}
+    out = {k: patient.get(k) for k in keys if patient.get(k) is not None}
+    if patient.get("data_domains"):                         # provenance of the port-backed fields above (ADR-008)
+        out["data_sources"] = {d: {k: v for k, v in info.items() if v not in (None, "")} for d, info in patient["data_domains"].items()}
+    return out
 
 
 def _money(v, lang) -> str:
@@ -113,21 +113,22 @@ class Turn:
         self.ctx_updates = {}
 
     def open(self, htype, intent=None, assigned_to=None, priority=None, reason=None, extra=""):
-        team, prio, accept_sla, _res, why, step = profile_for(htype)
+        hospital = self.store.hospital
+        team, prio, accept_sla, _res, why, step = hospital.profile(htype)
         if assigned_to is None:
-            assigned_to = team or STAGE_OWNERS[self.patient["stage"]]
+            assigned_to = hospital.team_for(htype, self.patient["stage"])
         # Build the deterministic summary including everything known so far (context is passed in).
         msgs = [m["body"] for m in self.store.list_messages(self.conv_id) if m["sender"] == "patient"]
         ctx = {**self.ctx, **self.ctx_updates}
         due = None
         summary = make_summary(self.patient, ctx, htype, intent or htype, self.text, msgs, assigned_to,
-                               DEMO_STAFF.get(assigned_to), reason or why, step, due, self.role, self.speaker, extra)
+                               hospital.contact_for(assigned_to), reason or why, step, due, self.role, self.speaker, extra)
         h, created = self.store.create_handoff(
             self.patient, self.conv_id, htype, priority or prio, assigned_to, summary, self.text,
             reason=reason or why, next_step=step, context=ctx, records=_records(self.patient), now=self.now)
         if created:  # re-render the summary now that the due time is known
             summary = make_summary(self.patient, ctx, htype, intent or htype, self.text, msgs, assigned_to,
-                                   DEMO_STAFF.get(assigned_to), reason or why, step, h["due_at"], self.role, self.speaker, extra)
+                                   hospital.contact_for(assigned_to), reason or why, step, h["due_at"], self.role, self.speaker, extra)
             self.store.refresh_handoff(h["id"], summary)
         if self.handoff is None:
             self.handoff, self.created = h, created
@@ -165,7 +166,8 @@ def handle_message(store, patient, conversation_id: str, text: str, role: Option
         store.audit(patient["id"], conversation_id, None, "system", "privacy.cross_patient_write_blocked",
                     {"conversation_patient": conv["patient_id"]})
         raise PermissionError("This conversation belongs to a different patient.")
-    patient = store.get_patient(patient["id"])  # always use the stored record, never a stale caller copy
+    # Always the stored record, never a stale caller copy; port-backed fields come through the hospital's adapters (ADR-008).
+    patient = ports.governed_view(store.get_patient(patient["id"]), store.hospital, now)
     text = (text or "").strip()
     if not text:
         return {"reply": None, "intent": "empty", "handoff_id": None, "status": "EMPTY", "notice": None}
@@ -335,7 +337,7 @@ def _repeat_flow(turn, intent):
 # ======================================================================================= routing
 def _danger(turn: Turn, intent: str):
     if intent == "urgent":
-        h, _ = turn.open("urgent_safety_escalation", intent, assigned_to="Emergency response team", priority="URGENT")
+        h, _ = turn.open("urgent_safety_escalation", intent)              # URGENT and a named team: enforced by the manifest floor
         return "URGENT_ESCALATION", say(turn.lang, "urgent", ref_part=_refpart(turn.lang, h["id"]))
     h, _ = turn.open("patient_deterioration", intent)
     return "DETERIORATION_ESCALATION", say(turn.lang, "deterioration", ref=h["id"])
@@ -357,7 +359,8 @@ def _resolve_followup(turn: Turn, intent: str):
     if not any(m["sender"] == "assistant" for m in history):
         return None                                                            # first message: nothing to refer back to
     understood = llm_router.standalone(turn.text, history[-8:])
-    if not understood or nlu.other_patient_mentioned(understood, turn.patient, turn.store.list_patients()):
+    if not understood or nlu.other_patient_mentioned(understood, turn.patient, turn.store.list_patients(),
+                                                                turn.store.hospital.contacts):
         return None
     # The model may add an escalation, never reword one away (CLAUDE.md §4.1): every billing/insurance trigger in the patient's own
     # words must survive the rewrite, otherwise the rewrite is discarded and the rules route the original words.
@@ -425,7 +428,7 @@ def _route(turn: Turn, intent: str):
         return "LANGUAGE_SET", say(req, "lang_set")
 
     # Another patient's data is never shown.
-    other = nlu.other_patient_mentioned(text, patient, store.list_patients())
+    other = nlu.other_patient_mentioned(text, patient, store.list_patients(), store.hospital.contacts)
     if other and intent not in SAFETY_INTENTS:
         store.audit(patient["id"], turn.conv_id, None, "system", "privacy.cross_patient_request_blocked", {"message": text})
         return "PRIVACY_BLOCKED", say(lang, "privacy_cross")
@@ -540,13 +543,13 @@ def _general(turn, intent):
 
 
 def _human(turn, intent):
-    team = demo.FRONT_DESK if demo.enabled() else STAGE_OWNERS[turn.patient["stage"]]
+    team = demo.FRONT_DESK if demo.enabled() else turn.patient["stage_owner"]
     h, created = turn.open("human_requested", intent, assigned_to=team)
     return "HANDOFF_PENDING", say(turn.lang, "human", team=team_name(turn.lang, h["assigned_to"]), ack=turn.last_ack)
 
 
 def _consent(turn, intent):
-    turn.open("consent_discussion", intent, assigned_to="Treating doctor")
+    turn.open("consent_discussion", intent)
     return "DOCTOR_ESCALATION", say(turn.lang, "consent", ack=turn.last_ack)
 
 
@@ -556,18 +559,14 @@ def _treatment_decision(turn, intent):
 
 
 def _clinical(turn, intent):
-    turn.open("clinical_question", intent, assigned_to="Treating doctor / specialist")
+    turn.open("clinical_question", intent)
     return "CLINICAL_ESCALATION", say(turn.lang, "clinical", ack=turn.last_ack)
-
-
-def _symptom_team(patient):
-    return {8: "Care navigator / specialist nurse"}.get(patient["stage"], "Ward nurse-in-charge / treating doctor" if patient["stage"] in (5, 6, 7) else "OPD nurse / consulting doctor")
 
 
 def _symptom(turn, intent):
     ctx = turn.ctx
     day = ctx.get("awaiting_checkin")
-    h, created = turn.open("symptom_report", intent, assigned_to=_symptom_team(turn.patient))
+    h, created = turn.open("symptom_report", intent)                      # team by journey stage: the manifest's team_by_stage
     if turn.slots.get("specialty_unclear"):  # do not lose the "which doctor?" question
         turn.open("specialty_unclear", intent)
     if day:
@@ -577,8 +576,7 @@ def _symptom(turn, intent):
 
 
 def _missed_medicine(turn, intent):
-    turn.open("missed_followup", intent, assigned_to="Care navigator / specialist nurse",
-              reason="Patient/family reports missed medicines or cycles.")
+    turn.open("missed_followup", intent, reason="Patient/family reports missed medicines or cycles.")
     return "MISSED_MEDICINE_ESCALATION", say(turn.lang, "missed_med", ack=turn.last_ack)
 
 
@@ -603,9 +601,30 @@ def _docs_text(patient, lang):
     return ", ".join(docs) if docs else say(lang, "docs_none_missing")
 
 
+def _domain_gate(turn, domain: str, intent: str):
+    """None when this hospital's adapter for `domain` gave usable facts. Otherwise AskNone must not answer from data: it says it
+    cannot see the information (or that staff provide it), and opens an owned request to the domain's owner team (ADR-008)."""
+    info = (turn.patient.get("data_domains") or {}).get(domain)
+    if not info or info["status"] == ports.AVAILABLE:
+        return None
+    staff = info["status"] == ports.STAFF_TASK
+    reason = (f"{domain.capitalize()} information is provided by staff at this hospital (staff_entered): a person must reply." if staff
+              else f"{domain.capitalize()} information is not available to AskNone ({info['status']}: {info['reason']}).")
+    h, _created = turn.open(f"{domain}_information_request", intent, assigned_to=info["owner_team"], reason=reason)
+    key = "info_staff_task" if staff else "info_unavailable"
+    return ("DATA_STAFF_TASK" if staff else "DATA_UNAVAILABLE",
+            say(turn.lang, key, what=sub(turn.lang, "what_domain", domain), team=team_name(turn.lang, h["assigned_to"]), ack=turn.last_ack))
+
+
+def _status_text(turn, domain, value):
+    if ports.domain_status(turn.patient, domain) != ports.AVAILABLE:
+        return say(turn.lang, "status_unavailable")
+    return value or say(turn.lang, "note_none")
+
+
 def _insurance(turn, intent):
     p, t, lang = turn.patient, turn.t, turn.lang
-    status = p.get("insurance_status") or say(lang, "note_none")
+    status = _status_text(turn, "insurance", p.get("insurance_status"))
     detail = p.get("insurance_detail") or ""
     if INS_PREAUTH_RE.search(t) and "status" not in t:
         turn.open("insurance_preapproval_request", intent)
@@ -626,6 +645,9 @@ def _insurance(turn, intent):
         kind = turn.ctx_updates.get("insurance_type") or turn.ctx.get("insurance_type") or "type not yet specified"
         extra = say(lang, "insurance_extra_employer") if "employer" in kind else ""
         return "INSURANCE_COLLECTED", say(lang, "insurance_collect", kind=kind, extra=extra, docs=_docs_text(p, lang))
+    gated = _domain_gate(turn, "insurance", intent)
+    if gated:
+        return gated
     if not p.get("insurance_status"):
         return "INSURANCE_STATUS", say(lang, "insurance_none")
     missing = p["facts"].get("insurance_missing_docs") or []
@@ -673,6 +695,9 @@ def _cost(turn, intent):
     priced = _price(turn)
     if priced:
         return "PRICE_INFORMATION", priced
+    gated = _domain_gate(turn, "billing", intent)
+    if gated:
+        return gated
     if p.get("estimate_inr") is None and p.get("running_bill_inr") is None:
         turn.open("billing_explanation", intent, reason="No estimate or bill is recorded for this patient.")
         return "COST_NOT_AVAILABLE", say(lang, "cost_none", ack=turn.last_ack)
@@ -720,9 +745,10 @@ def _waiting(turn, intent):
     queue = f.get("queue_note") or say(lang, "waiting_none")
     reply = say(lang, "waiting", appt=p.get("appointment_status") or say(lang, "note_none"), queue=queue,
                 next_update=p.get("next_update") or say(lang, "note_none"), owner=p["stage_owner"], extra="")
-    if effective is not None and effective > WAIT_ESCALATION_MINUTES:
+    limit = turn.store.hospital.wait_escalation_minutes
+    if effective is not None and effective > limit:
         who = "recorded" if effective == minutes else "patient-reported"
-        turn.open("delay_escalation", intent, reason=f"{who.capitalize()} delay of {effective} min exceeds the {WAIT_ESCALATION_MINUTES} min threshold.")
+        turn.open("delay_escalation", intent, reason=f"{who.capitalize()} delay of {effective} min exceeds the {limit} min threshold.")
         return "WAITING_ESCALATION", say(lang, "waiting", appt=p.get("appointment_status") or say(lang, "note_none"), queue=queue,
                                           next_update=p.get("next_update") or say(lang, "note_none"), owner=p["stage_owner"],
                                           extra=say(lang, "waiting_delay", minutes=effective, ack=turn.last_ack))
@@ -974,8 +1000,9 @@ def _travel(turn, intent):
     if wants_stay:
         turn.open("logistics_request", intent, reason="Travel / accommodation help requested by an out-of-town family.")
         ack = turn.last_ack
-    directions = DEMO_HOSPITAL_INFO["directions"]
-    stay = DEMO_HOSPITAL_INFO["accommodation"] or say(lang, "stay_none")
+    info = turn.store.hospital.hospital_info
+    directions = info["directions"] or say(lang, "info_not_loaded")
+    stay = info["accommodation"] or say(lang, "stay_none")
     return "TRAVEL_SUPPORT", say(lang, "travel",
                                  ctx=say(lang, "travel_ctx", specialty=c["specialty"]) if c.get("specialty") else "",
                                  directions=say(lang, "directions_demo", text=directions), stay=stay, prep=say(lang, "prep_offer"), ack=ack)
@@ -1030,7 +1057,7 @@ def _history(turn, intent):
 def _logistics(what_key, hkey):
     def handler(turn, intent):
         lang = turn.lang
-        info = DEMO_HOSPITAL_INFO.get(hkey)
+        info = turn.store.hospital.hospital_info.get(hkey)
         text = info if info else say(lang, "info_not_loaded")
         turn.open("logistics_request", intent, reason=f"Practical request: {what_key}.")
         return "LOGISTICS_REQUEST", say(lang, "logistics", what=sub(lang, "what", what_key), info=text + (" " if info else ""), ack=turn.last_ack)
@@ -1193,10 +1220,10 @@ def _status_check(turn, intent):
 
 def _complaint(turn, intent):
     p, lang, t = turn.patient, turn.lang, turn.t
-    team, dept = "Patient-relations executive", "Patient relations"
-    for pat, tm, dp in COMPLAINT_DEPARTMENTS:
+    team, dept = None, "Patient relations"                                 # None = the manifest's patient_complaint route
+    for pat, routed_as, dp in COMPLAINT_DEPARTMENTS:
         if re.search(pat, t):
-            team, dept = tm, dp
+            team, dept = turn.store.hospital.team_for(routed_as, p["stage"]), dp
             break
     h, created = turn.open("patient_complaint", intent, assigned_to=team)
     if lang != "Hindi":

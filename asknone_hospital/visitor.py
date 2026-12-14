@@ -15,14 +15,14 @@ import re
 from typing import List
 
 from . import demo, nlu, tariff
-from .constants import DEMO_HOSPITAL_INFO
+from . import hospital_config
 from . import llm_client
 from .memory import llm_enabled
 from .replies import EMERGENCY_EN
 
 FACTS = [
     "This is a DEMO of a multi-super-specialty hospital with synthetic data. No real hospital systems are connected.",
-    DEMO_HOSPITAL_INFO["directions"],
+    "{directions}",          # filled from the active hospital manifest (ADR-008)
     "Listed demo rates (first visit; not a quote, the final charge depends on what the doctor orders): General Medicine consultation Rs 800; "
     f"specialist consultations Rs {tariff.specialist_range()[0]:,} to Rs {tariff.specialist_range()[1]:,} depending on the department; ECG Rs 600; MRI brain (plain) Rs 8,500; health checks Rs 2,500 to Rs 7,500. "
     "For any other price, say it is not loaded here and suggest the hospital front desk.",
@@ -61,10 +61,14 @@ def tone_prompt() -> str:
     return text or _FALLBACK_TONE
 
 
+def _directions() -> str:
+    return hospital_config.active().hospital_info["directions"] or "Directions are not loaded here: say so and suggest the front desk."
+
+
 def system_prompt() -> str:
-    facts = FACTS
+    facts = [f.replace("{directions}", _directions()) for f in FACTS]
     if demo.enabled():      # the mock hospital information replaces the "not loaded" line
-        facts = [f for f in FACTS if not f.startswith(("Listed demo rates", "Not loaded"))] + [FACTS[2].split(" For any other price")[0]] + demo.all_hospital_facts()
+        facts = [f for f in facts if not f.startswith(("Listed demo rates", "Not loaded"))] + [FACTS[2].split(" For any other price")[0]] + demo.all_hospital_facts()
     return tone_prompt() + "\n\n" + SCOPE.format(facts="\n".join(f"- {f}" for f in facts))
 
 
@@ -116,7 +120,7 @@ def _fallback(text: str) -> str:
     if demo.enabled() and (info := demo.hospital_info(t)):
         return info
     if re.search(r"direction|where is|how (do|to) (i )?(get|reach|find)|address|location|entrance|opd|registration|पता|कहाँ", t):
-        return DEMO_HOSPITAL_INFO["directions"]
+        return _directions()
     return GENERIC
 
 

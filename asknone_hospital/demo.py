@@ -368,7 +368,7 @@ def answer(turn, intent: str, verified: bool):
         if guess:
             turn.store.audit(turn.patient["id"], turn.conv_id, None, "system", "routing.llm_topic", {"topic": guess})
             if guess == "medical":
-                turn.open("clinical_question", intent, assigned_to="Treating doctor / specialist")
+                turn.open("clinical_question", intent)
                 return "CLINICAL_ESCALATION", say(turn.lang, "clinical", ack=turn.last_ack)
             return _topic(turn, guess, verified, intent)
     return None

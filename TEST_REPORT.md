@@ -1,6 +1,50 @@
 # Test Report
 
-## Current baseline (12 Dec 2026, branch `feat/patient-otp-auth`)
+## Current baseline (14 Dec 2026, branch `feat/platform-manifest-ports`, ADR-008)
+
+| Check | Command | Result |
+|---|---|---|
+| Baseline before any change (`604e14d`) | `.venv\Scripts\python -m unittest discover -s tests` | **Ran 600, FAILED (failures=1)**: `test_expired_delegation_ends_the_session`. Cause: a clock bug in identity resolution, exposed once the real date passed the test's fixed clock. Fixed in `1ed3274`; after the fix the 70 auth tests pass. |
+| Whole suite | same | **Ran 646 tests, OK**, 477 s, no network |
+| Compile | `python -m compileall -q asknone_hospital app.py ui tests scripts` | OK |
+| Release gate, demo manifest | `python scripts/release_gate.py` | **PASSED** (development) |
+| Release gate, demo manifest, production | `python scripts/release_gate.py --target production` | **BLOCKED** by design (approval `demo`, synthetic adapters), exit 1 |
+| Release gate, fixture hospital B | `python scripts/release_gate.py --manifest tests/fixtures/hospital_b/manifest.json --target production` | **PASSED** |
+| App start | `streamlit run app.py` (scratch DB) + `/_stcore/health` | `ok` (server start only) |
+| Not run this time | real-browser scripts, `simulation/run.py`, live Claude, Docker build | n/a |
+
+**New tests (46):**
+- `test_hospital_manifest.py` (20):
+  - **parity** of the demo manifest with a frozen snapshot of the old `constants.py` literals (`tests/fixtures/legacy_constants_snapshot.json`), including the old symptom-by-stage rule;
+  - the compatibility names are read-only;
+  - one negative test per validation rule, including every **safety-floor** rule for the three safety-critical types;
+  - all problems reported at once; unreadable and malformed files;
+  - env-var selection, fingerprint, immutability;
+  - the **production guard** (demo refused, draft refused, approved fixture accepted, an invalid manifest stops development too).
+- `test_data_ports.py` (19):
+  - every adapter passes the port contract, and the contract catches four kinds of broken adapter;
+  - fail-closed `read_domain`; freshness (stale, undated);
+  - `governed_view` never mutates the stored record, and the demo view equals the record;
+  - "Data sources" in the staff brief;
+  - an unavailable domain is stated and routed, with the stored value absent from both the reply and the staff brief; specific escalations still route; Hindi wording;
+  - **second hospital**: clinical, urgent, symptom (by stage), complaint and human routes, contacts, escalation chain and escalated SLA, follow-up days, wait threshold, staff-entered billing;
+  - **D8**: a staff reply never becomes a billing fact;
+  - the bill-overrun job skips billing it cannot see;
+  - audit records the config;
+  - **tenant binding** and the `config.activated` audit.
+- `test_release_gate.py` (6):
+  - both hospitals conform;
+  - the conformance suite **detects** a core that stops pausing the AI on accept, and a core that ignores the ports;
+  - script exit codes for development and production;
+  - the JSON report holds no synthetic patient data;
+  - an unimplemented adapter is blocked at validation.
+- `test_patient_auth_ui.py` (+1): production with the demo manifest refuses to start and says why.
+
+**Existing tests changed (assertions kept):**
+- `test_patient_auth.py` `PROD` and `test_patient_auth_ui.py` `test_production_configuration_without_providers_fails_closed`: these assert that a *valid* production configuration still cannot sign anyone in. A valid production configuration now also needs an approved, non-synthetic hospital manifest, so they set `ASKNONE_HOSPITAL_CONFIG` to the fictional fixture.
+- `tests/__init__.py` clears `ASKNONE_HOSPITAL_CONFIG`, so a developer's shell cannot switch the suite's hospital.
+
+## Previous baseline (12 Dec 2026, branch `feat/patient-otp-auth`)
 
 | Check | Command | Result |
 |---|---|---|

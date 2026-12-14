@@ -1,0 +1,436 @@
+{
+  "schema_version": 1,
+  "hospital": {
+    "id": "fixture-hospital-b",
+    "name": "Riverside Community Hospital (fictional test fixture)"
+  },
+  "config_version": "2026-12-14.fixture",
+  "approval": {
+    "status": "approved",
+    "approved_by": "Synthetic approver (test fixture)",
+    "approved_at": "2026-12-14",
+    "note": "Test fixture only. A fictional hospital with no digital insurance feed and staff-provided billing. Not a real hospital or policy."
+  },
+  "languages": [
+    "English"
+  ],
+  "journey": {
+    "stage_owners": {
+      "1": "Front office",
+      "2": "Insurance cell",
+      "3": "Clinical team",
+      "4": "Billing office",
+      "5": "Insurance cell",
+      "6": "Ward desk",
+      "7": "Ward desk",
+      "8": "Clinical team"
+    }
+  },
+  "teams": {
+    "Front office": {
+      "contact": "Ravi Kumar (synthetic)"
+    },
+    "Ward desk": {
+      "contact": "Sr. Mary Thomas (synthetic)"
+    },
+    "Emergency team": {
+      "contact": "Casualty medical officer on duty (synthetic)"
+    },
+    "Clinical team": {
+      "contact": "Resident on duty (synthetic)"
+    },
+    "Billing office": {
+      "contact": "Farah Ali (synthetic)"
+    },
+    "Insurance cell": {
+      "contact": "Deepak Rao (synthetic)"
+    },
+    "Nursing supervisor": {
+      "contact": "Nursing supervisor on call (synthetic)"
+    },
+    "Medical superintendent": {
+      "contact": "Medical superintendent (synthetic)"
+    }
+  },
+  "routing": {
+    "fallback": {
+      "team": "Front office",
+      "priority": "NORMAL",
+      "accept_sla_minutes": 240,
+      "resolve_sla_minutes": 1440,
+      "reason": "Coordination request.",
+      "next_step": "Staff to respond."
+    },
+    "handoff_types": {
+      "urgent_safety_escalation": {
+        "team": "Emergency team",
+        "priority": "URGENT",
+        "accept_sla_minutes": 10,
+        "resolve_sla_minutes": 45,
+        "reason": "Patient/family reported a possible danger sign.",
+        "next_step": "Contact the patient/family immediately and follow the hospital emergency protocol."
+      },
+      "symptom_report": {
+        "team": null,
+        "priority": "HIGH",
+        "accept_sla_minutes": 30,
+        "resolve_sla_minutes": 240,
+        "reason": "Patient/family reported symptoms that need a clinician's assessment.",
+        "next_step": "Nurse to call the patient back and assess; escalate to the doctor per protocol.",
+        "team_by_stage": {
+          "1": "Clinical team",
+          "2": "Clinical team",
+          "3": "Clinical team",
+          "4": "Clinical team",
+          "5": "Ward desk",
+          "6": "Ward desk",
+          "7": "Ward desk",
+          "8": "Clinical team"
+        }
+      },
+      "patient_deterioration": {
+        "team": "Ward desk",
+        "priority": "URGENT",
+        "accept_sla_minutes": 10,
+        "resolve_sla_minutes": 45,
+        "reason": "Family reports the patient is worsening or moved to ICU.",
+        "next_step": "Ward nurse to check the patient now; treating doctor to speak to the family."
+      },
+      "critical_result": {
+        "team": "Clinical team",
+        "priority": "URGENT",
+        "accept_sla_minutes": 10,
+        "resolve_sla_minutes": 45,
+        "reason": "A critical result was flagged by a (simulated) hospital system.",
+        "next_step": "Doctor to review the result at once and decide on action; AI takes no clinical action."
+      },
+      "consent_discussion": {
+        "team": "Clinical team",
+        "priority": "HIGH",
+        "accept_sla_minutes": 120,
+        "resolve_sla_minutes": 1440,
+        "reason": "Consent/surgery decision question - consent is always taken by the treating doctor.",
+        "next_step": "Doctor to speak with the patient/family about risks, benefits and alternatives."
+      },
+      "treatment_decision_question": {
+        "team": "Billing office",
+        "priority": "HIGH",
+        "accept_sla_minutes": 120,
+        "resolve_sla_minutes": 1440,
+        "reason": "Treatment/implant decision or cost-vs-need concern raised.",
+        "next_step": "Doctor to explain clinical need; financial counsellor to explain costs. No pressure to decide."
+      },
+      "clinical_question": {
+        "team": "Clinical team",
+        "priority": "HIGH",
+        "accept_sla_minutes": 120,
+        "resolve_sla_minutes": 1440,
+        "reason": "Clinical question the assistant must not answer.",
+        "next_step": "Doctor/nurse to answer from the clinical record."
+      },
+      "conflicting_information": {
+        "team": "Clinical team",
+        "priority": "HIGH",
+        "accept_sla_minutes": 120,
+        "resolve_sla_minutes": 1440,
+        "reason": "Family reports conflicting information from different clinicians.",
+        "next_step": "Treating consultant to give one consolidated explanation to the family."
+      },
+      "human_requested": {
+        "team": null,
+        "priority": "NORMAL",
+        "accept_sla_minutes": 15,
+        "resolve_sla_minutes": 480,
+        "reason": "Patient/family asked to speak to a person.",
+        "next_step": "Call or message the patient/family; the full transcript is attached."
+      },
+      "insurance_escalation": {
+        "team": "Insurance cell",
+        "priority": "HIGH",
+        "accept_sla_minutes": 120,
+        "resolve_sla_minutes": 1440,
+        "reason": "Insurance rejection, reduced approval or dispute.",
+        "next_step": "Insurance desk to contact the insurer/TPA and update the family."
+      },
+      "insurance_enhancement": {
+        "team": "Insurance cell",
+        "priority": "HIGH",
+        "accept_sla_minutes": 120,
+        "resolve_sla_minutes": 1440,
+        "reason": "Request for higher/additional insurance approval.",
+        "next_step": "Insurance desk to request enhancement from the insurer/TPA."
+      },
+      "insurance_coverage_question": {
+        "team": "Insurance cell",
+        "priority": "NORMAL",
+        "accept_sla_minutes": 240,
+        "resolve_sla_minutes": 1440,
+        "reason": "Question about what insurance will cover - the assistant cannot determine coverage.",
+        "next_step": "Insurance desk to explain coverage using the insurer's written terms."
+      },
+      "insurance_preapproval_request": {
+        "team": "Insurance cell",
+        "priority": "NORMAL",
+        "accept_sla_minutes": 240,
+        "resolve_sla_minutes": 1440,
+        "reason": "Family asked for insurance pre-approval to be filed. No insurer integration exists.",
+        "next_step": "Insurance desk to file/track the pre-approval with the insurer/TPA."
+      },
+      "insurance_followup": {
+        "team": "Insurance cell",
+        "priority": "HIGH",
+        "accept_sla_minutes": 120,
+        "resolve_sla_minutes": 1440,
+        "reason": "Claim/pre-approval is unresolved and the family is waiting.",
+        "next_step": "Insurance desk to chase the insurer/TPA and give the family a status."
+      },
+      "billing_explanation": {
+        "team": "Billing office",
+        "priority": "NORMAL",
+        "accept_sla_minutes": 240,
+        "resolve_sla_minutes": 1440,
+        "reason": "Family disputes or asks for an explanation of the bill/estimate.",
+        "next_step": "Counsellor to explain itemised charges and policy limits in plain words."
+      },
+      "billing_adjustment_request": {
+        "team": "Billing office",
+        "priority": "NORMAL",
+        "accept_sla_minutes": 240,
+        "resolve_sla_minutes": 1440,
+        "reason": "Family asked to negotiate/waive/reduce charges - only authorised staff may decide.",
+        "next_step": "Financial counsellor to review the request under hospital policy."
+      },
+      "appointment_coordination": {
+        "team": "Front office",
+        "priority": "NORMAL",
+        "accept_sla_minutes": 240,
+        "resolve_sla_minutes": 1440,
+        "reason": "Appointment / booking request. No booking has been made by the assistant.",
+        "next_step": "Scheduling team to confirm a slot and tell the family."
+      },
+      "specialty_unclear": {
+        "team": "Front office",
+        "priority": "NORMAL",
+        "accept_sla_minutes": 120,
+        "resolve_sla_minutes": 1440,
+        "reason": "Specialty could not be identified - complex referral.",
+        "next_step": "Executive to call the family and identify the correct specialty."
+      },
+      "multidisciplinary_review": {
+        "team": "Front office",
+        "priority": "NORMAL",
+        "accept_sla_minutes": 480,
+        "resolve_sla_minutes": 2880,
+        "reason": "Request for a multidisciplinary consultation or second opinion.",
+        "next_step": "Coordinator to arrange the combined review."
+      },
+      "plan_summary_request": {
+        "team": "Clinical team",
+        "priority": "NORMAL",
+        "accept_sla_minutes": 240,
+        "resolve_sla_minutes": 1440,
+        "reason": "Family asked for a treatment-plan summary that is not yet doctor-approved.",
+        "next_step": "Doctor to approve a plain-language summary for the family."
+      },
+      "family_update_request": {
+        "team": "Ward desk",
+        "priority": "HIGH",
+        "accept_sla_minutes": 120,
+        "resolve_sla_minutes": 480,
+        "reason": "Family requested an inpatient/ICU update.",
+        "next_step": "Treating doctor/nurse to give the update; AI shares only approved notes."
+      },
+      "identity_verification": {
+        "team": "Ward desk",
+        "priority": "NORMAL",
+        "accept_sla_minutes": 60,
+        "resolve_sla_minutes": 480,
+        "reason": "Requester could not be matched to an authorised contact on record.",
+        "next_step": "Nurse to verify identity before any patient information is shared."
+      },
+      "doctor_information_request": {
+        "team": "Clinical team",
+        "priority": "NORMAL",
+        "accept_sla_minutes": 240,
+        "resolve_sla_minutes": 1440,
+        "reason": "Family wants information from the doctor.",
+        "next_step": "Clinician to respond to the family."
+      },
+      "doctor_availability": {
+        "team": "Front office",
+        "priority": "NORMAL",
+        "accept_sla_minutes": 240,
+        "resolve_sla_minutes": 1440,
+        "reason": "Doctor availability / round-time question; no live schedule is connected.",
+        "next_step": "Coordinator to confirm and tell the family."
+      },
+      "delay_escalation": {
+        "team": "Clinical team",
+        "priority": "HIGH",
+        "accept_sla_minutes": 30,
+        "resolve_sla_minutes": 240,
+        "reason": "Recorded delay exceeds the configured threshold.",
+        "next_step": "Nurse to update the family and expedite or explain."
+      },
+      "report_delay": {
+        "team": "Clinical team",
+        "priority": "NORMAL",
+        "accept_sla_minutes": 120,
+        "resolve_sla_minutes": 480,
+        "reason": "Family asked about a delayed report.",
+        "next_step": "Nurse to check report status with the lab/radiology team."
+      },
+      "surgery_schedule_query": {
+        "team": "Ward desk",
+        "priority": "NORMAL",
+        "accept_sla_minutes": 60,
+        "resolve_sla_minutes": 480,
+        "reason": "Surgery time or schedule change query.",
+        "next_step": "Ward/OT coordinator to confirm the current schedule."
+      },
+      "bed_coordination": {
+        "team": "Insurance cell",
+        "priority": "NORMAL",
+        "accept_sla_minutes": 120,
+        "resolve_sla_minutes": 1440,
+        "reason": "Bed / pre-admission query.",
+        "next_step": "Admission desk to confirm bed and checklist."
+      },
+      "discharge_coordination": {
+        "team": "Ward desk",
+        "priority": "NORMAL",
+        "accept_sla_minutes": 120,
+        "resolve_sla_minutes": 480,
+        "reason": "Discharge question.",
+        "next_step": "Coordinator to share approved discharge details and final bill/claim status."
+      },
+      "pharmacy_transport": {
+        "team": "Ward desk",
+        "priority": "NORMAL",
+        "accept_sla_minutes": 120,
+        "resolve_sla_minutes": 480,
+        "reason": "Pharmacy / transport coordination requested.",
+        "next_step": "Coordinator to arrange and confirm with the family."
+      },
+      "followup_scheduling": {
+        "team": "Clinical team",
+        "priority": "NORMAL",
+        "accept_sla_minutes": 240,
+        "resolve_sla_minutes": 1440,
+        "reason": "Follow-up appointment requested.",
+        "next_step": "Care navigator to schedule and confirm."
+      },
+      "recovery_followup": {
+        "team": "Clinical team",
+        "priority": "NORMAL",
+        "accept_sla_minutes": 240,
+        "resolve_sla_minutes": 1440,
+        "reason": "Recovery/follow-up message recorded.",
+        "next_step": "Care navigator to review and respond."
+      },
+      "missed_followup": {
+        "team": "Clinical team",
+        "priority": "HIGH",
+        "accept_sla_minutes": 240,
+        "resolve_sla_minutes": 1440,
+        "reason": "A scheduled check-in was missed / patient not responding.",
+        "next_step": "Care navigator to call the patient/family."
+      },
+      "patient_complaint": {
+        "team": "Front office",
+        "priority": "NORMAL",
+        "accept_sla_minutes": 240,
+        "resolve_sla_minutes": 2880,
+        "reason": "Patient/family complaint.",
+        "next_step": "Executive to acknowledge, investigate with the department and close with the family."
+      },
+      "patient_distress": {
+        "team": "Front office",
+        "priority": "HIGH",
+        "accept_sla_minutes": 30,
+        "resolve_sla_minutes": 480,
+        "reason": "Patient/family expressed distress.",
+        "next_step": "Call the family with empathy; involve the ward nurse/doctor as needed."
+      },
+      "language_support_request": {
+        "team": "Front office",
+        "priority": "NORMAL",
+        "accept_sla_minutes": 120,
+        "resolve_sla_minutes": 1440,
+        "reason": "Language not supported by the assistant (English and Hindi only).",
+        "next_step": "Arrange an interpreter or a staff member who speaks the language."
+      },
+      "bill_overrun": {
+        "team": "Billing office",
+        "priority": "HIGH",
+        "accept_sla_minutes": 120,
+        "resolve_sla_minutes": 1440,
+        "reason": "Running bill has crossed the estimate by more than the configured limit.",
+        "next_step": "Counsellor to explain the difference to the family BEFORE the limit is reached further; request enhanced insurance approval if applicable."
+      },
+      "affordability_concern": {
+        "team": "Billing office",
+        "priority": "HIGH",
+        "accept_sla_minutes": 120,
+        "resolve_sla_minutes": 1440,
+        "reason": "Family says they cannot afford the treatment/estimate or disputes it.",
+        "next_step": "Financial counsellor to discuss options; doctor to be available. No pressure to decide."
+      },
+      "logistics_request": {
+        "team": "Front office",
+        "priority": "NORMAL",
+        "accept_sla_minutes": 240,
+        "resolve_sla_minutes": 1440,
+        "reason": "Practical coordination request (travel, stay, visitor, food, pharmacy, etc.).",
+        "next_step": "Staff to arrange and confirm."
+      },
+      "insurance_information_request": {
+        "team": null,
+        "priority": "NORMAL",
+        "accept_sla_minutes": 120,
+        "resolve_sla_minutes": 1440,
+        "reason": "The family asked about their insurance status, which AskNone cannot read from this hospital's systems.",
+        "next_step": "Check the insurance status with the responsible desk or system and reply to the family in this conversation."
+      },
+      "billing_information_request": {
+        "team": null,
+        "priority": "NORMAL",
+        "accept_sla_minutes": 120,
+        "resolve_sla_minutes": 1440,
+        "reason": "The family asked about their estimate or bill, which AskNone cannot read from this hospital's systems.",
+        "next_step": "Check the estimate or bill with the responsible desk or system and reply to the family in this conversation."
+      }
+    }
+  },
+  "escalation": {
+    "chain": [
+      "Nursing supervisor",
+      "Medical superintendent"
+    ],
+    "escalated_sla_minutes": 30
+  },
+  "thresholds": {
+    "wait_escalation_minutes": 30,
+    "bill_overrun_percent": 15
+  },
+  "followup_days": [
+    2,
+    14
+  ],
+  "hospital_info": {
+    "directions": "(Fictional) Enter by the main gate; reception is on the ground floor.",
+    "accommodation": null,
+    "visiting_rules": null,
+    "food": null
+  },
+  "data_domains": {
+    "insurance": {
+      "adapter": "unavailable",
+      "owner_team": "Insurance cell"
+    },
+    "billing": {
+      "adapter": "staff_entered",
+      "owner_team": "Billing office"
+    }
+  }
+}

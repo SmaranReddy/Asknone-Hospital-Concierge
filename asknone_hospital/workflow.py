@@ -6,10 +6,9 @@ injectable clock so behaviour is deterministic and testable. No real HIS, lab, n
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
-from .constants import DEMO_STAFF, WAIT_ESCALATION_MINUTES, BILL_OVERRUN_PERCENT
+from . import ports
 from .nlu import make_summary
 from .replies import say, EMERGENCY_EN, EMERGENCY_HI
-from .storage import profile_for
 
 EVENT_TYPES = {
     "critical_result": "critical_result",
@@ -34,22 +33,25 @@ def raise_system_event(store, patient_id: str, kind: str, detail: str = "", now:
     """
     if kind not in EVENT_TYPES:
         raise ValueError(f"Unknown event kind {kind!r}")
-    if kind == "delay_exceeded" and (minutes is None or minutes <= WAIT_ESCALATION_MINUTES):
+    hospital = store.hospital
+    limit = hospital.wait_escalation_minutes
+    if kind == "delay_exceeded" and (minutes is None or minutes <= limit):
         return None
     patient = store.get_patient(patient_id)
     if patient is None:
         raise KeyError(patient_id)
+    patient = ports.governed_view(patient, hospital, now)
     htype = EVENT_TYPES[kind]
-    team, prio, _a, _r, reason, step = profile_for(htype)
-    team = team or patient["stage_owner"]
+    team, prio, _a, _r, reason, step = hospital.profile(htype)
+    team = hospital.team_for(htype, patient["stage"])
     if kind == "abnormal_preop_result":
-        team, reason = "Consulting doctor", "Abnormal pre-op result flagged by a (simulated) hospital system."
+        reason = "Abnormal pre-op result flagged by a (simulated) hospital system."
     if kind == "delay_exceeded":
-        reason = f"Recorded delay of {minutes} min exceeds the {WAIT_ESCALATION_MINUTES} min threshold."
+        reason = f"Recorded delay of {minutes} min exceeds the {limit} min threshold."
     conv_id = _conversation_for(store, patient_id)
     text = f"[System event: {kind.replace('_', ' ')}] {detail}".strip()
     ctx = store.get_context(conv_id)
-    summary = make_summary(patient, ctx, htype, kind, text, [], team, DEMO_STAFF.get(team), reason, step, None,
+    summary = make_summary(patient, ctx, htype, kind, text, [], team, hospital.contact_for(team), reason, step, None,
                            extra="Source: simulated system event (no real lab/HIS connected). The assistant has not interpreted this result.")
     h, created = store.create_handoff(patient, conv_id, htype, prio, team, summary, text, reason=reason, next_step=step,
                                       context=ctx, now=now)
@@ -85,10 +87,15 @@ def run_followups(store, now: Optional[datetime] = None) -> dict:
     return {"prompted": prompted, "missed": missed}
 
 
-def check_bill_overruns(store, now: Optional[datetime] = None, percent: float = BILL_OVERRUN_PERCENT) -> list:
-    """Early warning: for admitted/discharging patients, flag a running bill that exceeds the estimate by more than `percent`."""
+def check_bill_overruns(store, now: Optional[datetime] = None, percent: Optional[float] = None) -> list:
+    """Early warning: for admitted/discharging patients, flag a running bill that exceeds the estimate by more than `percent`
+    (default: the manifest's threshold). Billing is read through its port: no available billing data, no comparison (never a guess)."""
+    percent = store.hospital.bill_overrun_percent if percent is None else percent
     flagged = []
-    for p in store.list_patients():
+    for raw in store.list_patients():
+        p = ports.governed_view(raw, store.hospital, now)
+        if ports.domain_status(p, "billing") != ports.AVAILABLE:
+            continue
         est, bill = p.get("estimate_inr"), p.get("running_bill_inr")
         if p["stage"] in (5, 6, 7) and est and bill is not None and bill > est * (1 + percent / 100.0):
             out = raise_system_event(store, p["id"], "bill_overrun",

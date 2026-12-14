@@ -9,7 +9,24 @@ The single source of truth for what exists. **Update it in the same change that 
 - **Planned**: designed, not built.
 - **Missing**: neither designed in detail nor built.
 
-Last verified: **11 Dec 2026** on branch `integration/asknone-prototype` (merge of `feat/phase-1-api-contract` and `aahil/ui-ai-booking`), by reading the code and running the suite: `python -m unittest discover -s tests` → **Ran 462 tests, OK**. Also run on 11 Dec: app start + `/_stcore/health` = `ok`; real-Chrome `tests/browser/browser_smoke.py` **PASSED** and `tests/browser/live_update_smoke.py` **PASSED** (two browser sessions, reload) against scratch DBs; restart persistence checked; one launch configured only through `.env`. **Not** run: a live Anthropic API call (no credentials on the dev machine), a Docker build (daemon not running), `openapi/check_contract.py` (PyYAML not installed; contract unchanged).
+Last verified: **14 Dec 2026** (see the first dated entry below); earlier: **11 Dec 2026** on branch `integration/asknone-prototype` (merge of `feat/phase-1-api-contract` and `aahil/ui-ai-booking`), by reading the code and running the suite: `python -m unittest discover -s tests` → **Ran 462 tests, OK**. Also run on 11 Dec: app start + `/_stcore/health` = `ok`; real-Chrome `tests/browser/browser_smoke.py` **PASSED** and `tests/browser/live_update_smoke.py` **PASSED** (two browser sessions, reload) against scratch DBs; restart persistence checked; one launch configured only through `.env`. **Not** run: a live Anthropic API call (no credentials on the dev machine), a Docker build (daemon not running), `openapi/check_contract.py` (PyYAML not installed; contract unchanged).
+
+**14 Dec 2026, branch `feat/platform-manifest-ports` (cut from `feat/patient-otp-auth` at `604e14d`; ADR-008, `PLATFORM_EVOLUTION_PLAN.md`):**
+- **Baseline before any change:** `Ran 600 tests`, **FAILED (failures=1)**: `test_patient_auth.Delegations.test_expired_delegation_ends_the_session`.
+  - Cause: identity resolution checked delegation expiry on the wall clock, not the auth service's clock, so the test's fixed 12-Dec clock stopped matching once the real date passed it.
+  - Fixed in its own commit (`1ed3274`); production behaviour is unchanged.
+- **Hospital capability manifest:** routing, roster, escalation, thresholds, follow-ups, hospital info and data-domain adapters moved out of `constants.py` into `config/hospitals/demo-hospital/manifest.json`.
+  - Validated strictly; the safety floor stays in core code.
+  - The parity test proves the demo manifest reproduces the old literals exactly.
+  - Ten hard-coded team assignments in handlers and workflow were removed.
+- **Data ports** for insurance and billing (`prototype_record`, `unavailable`, `staff_entered`): fail closed, with freshness and provenance in the staff brief.
+- **Tenant binding** (`deployment_meta`, `config.activated` audit).
+- **Production guard** for unapproved manifests and synthetic adapters.
+- **Release gate** (`scripts/release_gate.py`): 12 conformance checks.
+- **A second, fictional hospital** (`tests/fixtures/hospital_b`) runs on the same core with no code change.
+- **Tests:** full suite **Ran 646 tests, OK** (477 s; 600 earlier + 46 new: `test_hospital_manifest.py` 20, `test_data_ports.py` 19, `test_release_gate.py` 6, `test_patient_auth_ui.py` +1). Two existing production-configuration tests now point at the approved fixture manifest; their assertions are unchanged (`TEST_REPORT.md`). Also run: `compileall` OK; `streamlit run app.py` on a scratch DB answered `/_stcore/health` = `ok` (server start only; rendering is covered by the AppTest tests). **Not** run: the real-browser scripts, `simulation/run.py`, a live Claude call, a Docker build.
+- **Release gate run:** demo manifest **PASSED** for development and **BLOCKED** for production (by design: approval `demo`, synthetic adapters). Hospital B **PASSED** for production.
+- **Not done:** see ADR-008 "Consequences" and the new gaps G9–G12 below.
 
 **12 Dec 2026, branch `feat/patient-otp-auth` (cut from `feat/mimic-data-validation` at `2bb9f61`):**
 - **Patient sign-in, DEMO mode only (ADR-007, `PATIENT_AUTHENTICATION.md`):**
@@ -55,7 +72,11 @@ Last verified: **11 Dec 2026** on branch `integration/asknone-prototype` (merge 
 | Conversation context vs. persistent patient memory, with provenance | Implemented | `memory.py`, `Store.remember` / `correct_memory` / `forget_memory` |
 | Doctor-approved content and review queue | Implemented (demo) | `clinical_content`. The approvers are synthetic. |
 | Audit log of writes | Implemented | `audit_events`. Reads are not audited, except MIMIC reads (allowed and denied, ADR-006). |
-| Patient isolation (cross-patient write blocked, other-patient queries refused) | Implemented (in code) | No tenant concept |
+| Patient isolation (cross-patient write blocked, other-patient queries refused) | Implemented (in code) | Tenant concept: one database = one hospital (below); no row-level tenancy |
+| Hospital capability manifest (one core, many hospitals) | Implemented | `hospital_config/`, `config/hospitals/` (ADR-008). Strict validation: unknown keys, teams or adapters, missing or extra routes and bad SLAs are refused; the safety floor (URGENT, one named team, accept ≤ 15 min for urgent/deterioration/critical result) is enforced. The 15-min ceiling awaits clinical sign-off. The demo manifest is `demo` (invented values). Approval is self-declared: no sign-off workflow. |
+| Data ports with provenance | Partial | `ports/`. Port-backed domains: **insurance, billing** only. Adapters: `prototype_record` (synthetic), `unavailable`, `staff_entered` (D8: never a structured fact). Contract suite in `ports/contract.py`. Other record fields (queue, diagnostics, inpatient, discharge) are still read directly. `fhir_r4`, `hl7v2_inbox`, `vendor_api` and `file_import` are **not built** and are rejected by the validator. |
+| Tenant binding | Implemented (per database) | `deployment_meta.hospital_id`; another hospital's manifest gives `TenantMismatch`. Each configuration change is audited as `config.activated`. `handoff.created` records the config version and fingerprint. |
+| Release gate | Implemented | `scripts/release_gate.py`, `conformance.py`: validation + adapter contracts + 12 conformance checks (+ production readiness). No LLM evaluation, no shadow comparison, no approval records. |
 | Patient sign-in (phone + one-time code, server-side sessions) | Implemented (demo mode) | `asknone_hospital/auth/` (ADR-007, `PATIENT_AUTHENTICATION.md`). Covers: HMAC-stored codes; 5-min, single use, 5 attempts, 60-s cooldown, hourly/daily limits; generic answers; persistent challenges; 15-min idle / 8-h absolute sessions; logout; audit without codes. **Demo provider and demo accounts only. No SMS is sent.** |
 | Production SMS delivery | Missing (fails closed) | `SmsAdapter` interface; `SMS_ADAPTERS` is empty on purpose. Needs an approved gateway with Indian DLT registration. |
 | Hospital identity source (phone → patient) | Missing (fails closed) | `HospitalIdentityResolver` raises. Needs the HIS-registered mobile numbers and their API. |
@@ -71,7 +92,7 @@ Last verified: **11 Dec 2026** on branch `integration/asknone-prototype` (merge 
 | MIMIC access control | Partial | `mimic/access.py` (ADR-006): server-side grants file (`ASKNONE_MIMIC_ACCESS_FILE`, strict, deny by default), per-patient or per-admission scope enforced on every service read, and allowed/denied reads audited (opaque IDs). **Identity is self-asserted**: there is no staff authentication, so the boundary works but anyone who can open the page can claim any listed identity. Needs hospital staff SSO (OIDC + MFA) and a real assignment source. |
 | MIMIC real-data validation | Implemented | `scripts/validate_mimic.py`: 46 counts-only checks over the real import (lookup, mapping, history including both discharge times, labs, orphans, authorization, isolation, re-import stability, DB unchanged) |
 | Synthetic coordination scenarios | Implemented | `synthetic_scenarios.py`: fabricated messages for the 9 coordination categories MIMIC lacks, routing enforced by tests. 2 phrasings documented as not understood (`KNOWN_GAPS`) |
-| Tests | Implemented | 600 `unittest` tests (incl. wire-level LLM tests, scenarios A-G with the model on, and patient sign-in), plus manual Playwright scripts in `tests/browser/` |
+| Tests | Implemented | 646 `unittest` tests (incl. wire-level LLM tests, scenarios A-G with the model on, and patient sign-in), plus manual Playwright scripts in `tests/browser/` |
 | Deployment | Partial | `Dockerfile` (not yet built), `.env.example`, `asknone_hospital/config.py` (`.env` / Streamlit secrets → env). Streamlit binds all interfaces by default: a local run is reachable on the LAN. |
 
 ## Production backend (see `BACKEND_ARCHITECTURE_AND_IMPLEMENTATION_PLAN.md`)
@@ -82,7 +103,7 @@ Last verified: **11 Dec 2026** on branch `integration/asknone-prototype` (merge 
 | HTTP API implementation (FastAPI) | Planned |
 | PostgreSQL schema + migrations | Planned |
 | Patient OTP / attendant delegation / staff OIDC SSO + MFA / RBAC | Planned |
-| Multi-hospital tenancy, departments, teams, staff directory | Planned |
+| Multi-hospital tenancy, departments, teams, staff directory | Partial: per-hospital manifest (teams, routing, escalation) and per-database binding exist in the prototype (ADR-008); row-level tenancy, roster/shift routing and a staff directory are planned |
 | Claude Sonnet understanding and reply composition with validation and fallback | Prototype version exists (see above); production version planned |
 | Layered safety (beyond keywords) | Planned |
 | Durable background worker (SLA, follow-ups, integrations) | Planned |
@@ -104,6 +125,10 @@ Last verified: **11 Dec 2026** on branch `integration/asknone-prototype` (merge 
 | G6 | `STAGE_METRICS[8]` omits "30-day readmissions". |
 | G7 | Sensitive reads are not audited (except the MIMIC section, since ADR-006). |
 | G8 | The transcript is copied into every handoff on every turn. |
+| G9 | Some fixed reply wording names a demo desk ("I've sent this to the insurance desk") even when the manifest's team is named differently. Routing is correct; the wording is not configurable. |
+| G10 | Only insurance and billing go through ports. Other record fields are read straight from the synthetic record, with no provenance or freshness. |
+| G11 | "Cached value with its age stated" (architecture plan §3) is not offered: a stale value is treated as unavailable, because no reviewed English/Hindi wording exists for ages. |
+| G12 | The visitor chat's prompt facts are demo-specific (only directions come from the manifest). |
 
 ## Documentation drift
 
@@ -113,6 +138,10 @@ Fixed on 7 Dec 2026:
 - `TEST_REPORT.md` now opens with the current baseline and keeps the 3 Dec report as history.
 
 Fixed on 11 Dec 2026 (integration): test count 263 → 462 in `CLAUDE.md`, `TEST_REPORT.md`; Claude rows above; `MODEL_SELECTION.md` no longer says `anthropic` is uninstalled. The `llm_router` docstrings say "only the message text is sent", which is true for the routers; the **writer** sends the record-derived draft and the transcript (see `SECURITY_AND_PRIVACY.md` §3).
+
+Fixed on 14 Dec 2026:
+- `ARCHITECTURE.md` still said the only LLM code was an optional extractor "never run against the live API". It now describes the six call sites and the manifest/ports.
+- The status header's "600 tests, OK" was no longer true on 14 Dec (one clock-dependent failure, fixed).
 
 Record new drift here as it is found.
 

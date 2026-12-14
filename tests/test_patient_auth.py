@@ -501,8 +501,10 @@ class ChatAfterLogin(AuthBase):
 
 # ------------------------------------------------------------------------------------------- configuration fails closed
 class Configuration(unittest.TestCase):
+    # Since ADR-008 production also needs an approved hospital manifest with no synthetic adapter: the fictional test fixture.
     PROD = {"ASKNONE_ENV": "production", "ASKNONE_OTP_MODE": "provider", "ASKNONE_IDENTITY_MODE": "hospital",
-            "ASKNONE_AUTH_SECRET": "p" * 40}
+            "ASKNONE_AUTH_SECRET": "p" * 40,
+            "ASKNONE_HOSPITAL_CONFIG": os.path.join(os.path.dirname(__file__), "fixtures", "hospital_b", "manifest.json")}
 
     def test_production_refuses_demo_otp_and_demo_identities(self):
         self.assertTrue(any("ASKNONE_OTP_MODE=demo" in p for p in settings.validate_startup({**self.PROD, "ASKNONE_OTP_MODE": "demo"})))

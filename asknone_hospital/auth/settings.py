@@ -7,6 +7,8 @@
   ASKNONE_APP_SURFACE     all | patient                 (production: must be patient; 'all' adds the unauthenticated staff sections)
   ASKNONE_AUTH_SECRET     HMAC key for OTP and phone hashes (production: required, at least 32 characters)
   ASKNONE_SESSION_IDLE_MINUTES (default 15) · ASKNONE_SESSION_ABSOLUTE_HOURS (default 8)
+  ASKNONE_HOSPITAL_CONFIG path to the hospital manifest (default: the bundled demo manifest; production: must be 'approved'
+                          and must not serve any data domain from the synthetic prototype_record adapter). ADR-008.
 
 `validate_startup()` returns the list of problems; app.py refuses to serve anything while the list is not empty.
 """
@@ -100,6 +102,8 @@ def validate_startup(env=None) -> list:
             check(env)
         except StartupError as exc:
             problems.append(str(exc))
+    manifest, manifest_problems = _manifest(env)
+    problems += manifest_problems
     if problems:
         return problems
     if is_production(env):
@@ -115,7 +119,18 @@ def validate_startup(env=None) -> list:
             problems.append("production refuses ASKNONE_DEMO_IDENTITY_FILE: demo accounts are not hospital-verified")
         if (_env(env).get("ASKNONE_DEMO_OPERATOR_KEY") or "").strip():
             problems.append("production refuses ASKNONE_DEMO_OPERATOR_KEY: there is no demo code panel in production")
+        from .. import hospital_config
+        problems += [f"production refuses {p}" for p in hospital_config.production_blockers(manifest)]
     return problems
+
+
+def _manifest(env=None):
+    """(HospitalConfig, []) or (None, problems): an invalid hospital manifest stops every environment, not only production."""
+    from .. import hospital_config
+    try:
+        return hospital_config.load(hospital_config.configured_path(_env(env))), []
+    except hospital_config.ConfigError as exc:
+        return None, [f"hospital manifest {exc.source}: {p}" for p in exc.problems]
 
 
 def is_demo(env=None) -> bool:

@@ -7,7 +7,6 @@ chosen by staff, never derived from the historical record. The only connection i
 two opaque test IDs. The concierge and Claude therefore never see a MIMIC value; staff open the MIMIC view to see the record.
 """
 from . import DATASET, VERSION
-from ..constants import STAGE_OWNERS
 from ..storage import utcnow
 
 TEST_FAMILY_CONTACT = "Sam Test"   # fabricated contact so family-verification can be exercised; not from MIMIC
@@ -54,7 +53,7 @@ def link_encounter(store, reader, test_patient_id, test_encounter_id, stage: int
                        last_doctor_update,journey_note,updated_at)
                        VALUES (?,?,NULL,'English','AskNone test environment',?,?,?,?,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,?,?)""",
                     (pid, f"Test case {test_encounter_id.split('-', 1)[1]} (MIMIC-IV demo)", "Not recorded (test case)", stage,
-                     STAGE_OWNERS[stage], TEST_FAMILY_CONTACT,
+                     store.hospital.stage_owners[stage], TEST_FAMILY_CONTACT,
                      "Internal test case. No live appointment, clinical, insurance or billing information exists for it.", now))
         con.execute("""INSERT INTO external_record_links (patient_id,source,source_version,test_patient_id,test_encounter_id,
                        created_by,created_at) VALUES (?,?,?,?,?,?,?)""",

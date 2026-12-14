@@ -11,7 +11,7 @@ from asknone_hospital import demo, llm_client, mimic
 from asknone_hospital.agent import handle_message
 from asknone_hospital.auth import runtime as auth_runtime, settings as auth_settings
 from asknone_hospital.auth.scope import AuthRequired, PatientScope
-from asknone_hospital.constants import JOURNEY_STAGES, STAGE_OWNERS, STAGE_METRICS, DEMO_NOTICE, DEMO_STAFF, OPEN_STATUSES
+from asknone_hospital.constants import JOURNEY_STAGES, STAGE_METRICS, DEMO_NOTICE, OPEN_STATUSES
 from asknone_hospital.seed import STAGE_TASKS
 from asknone_hospital.storage import Store
 from asknone_hospital.workflow import run_all, raise_system_event
@@ -370,7 +370,7 @@ if staff_allowed and nav == NAV[1]:
                     else:
                         st.error(store.last_error or "Could not return control.")
             ra, rb, rc = st.columns([2, 1, 1])
-            new_team = ra.selectbox("Reassign to", sorted(DEMO_STAFF.keys()), key=f"reassign_to_{h['id']}")
+            new_team = ra.selectbox("Reassign to", sorted(store.hospital.teams.keys()), key=f"reassign_to_{h['id']}")
             if rb.button("Reassign", key=f"reassign_{h['id']}"):
                 if store.reassign_handoff(h["id"], new_team, "staff console"):
                     st.rerun()
@@ -419,7 +419,7 @@ if staff_allowed and nav == NAV[2]:
     for idx, stage_name in enumerate(JOURNEY_STAGES, start=1):
         p = stage_cols[(idx - 1) % 4]
         active = patient is not None and idx == patient["stage"]
-        p.markdown(f"<div class='stage-card {'active' if active else ''}'><div class='eyebrow'>Stage {idx}{' · CURRENT' if active else ''}</div><b>{stage_name}</b><p class='small-muted'>{STAGE_OWNERS[idx]}</p></div>", unsafe_allow_html=True)
+        p.markdown(f"<div class='stage-card {'active' if active else ''}'><div class='eyebrow'>Stage {idx}{' · CURRENT' if active else ''}</div><b>{stage_name}</b><p class='small-muted'>{store.hospital.stage_owners[idx]}</p></div>", unsafe_allow_html=True)
     st.markdown("### Stage detail")
     selected_stage = st.selectbox("Explore a journey stage", list(range(1, 9)), index=(patient["stage"] - 1) if patient is not None else 0,
                                   format_func=lambda x: f"Stage {x} · {JOURNEY_STAGES[x-1]}")
@@ -445,7 +445,7 @@ if staff_allowed and nav == NAV[2]:
         st.markdown("**When AskNone brings in a person**")
         st.warning(d["human"])
         st.markdown("**Accountable person**")
-        st.write(STAGE_OWNERS[selected_stage])
+        st.write(store.hospital.stage_owners[selected_stage])
         st.markdown("**Patient pain removed**")
         st.write(d["pain"])
         st.markdown("**Measure**")

@@ -174,6 +174,19 @@ T = {
     "cost_none": {
         "en": "There's no estimate or bill for you yet, and I won't guess a figure. I've asked the billing team to prepare an estimate and explain what it covers.{ack}",
         "hi": "आपके लिए अभी कोई अनुमान या बिल दर्ज नहीं है, और मैं कोई आंकड़ा अंदाज़े से नहीं बताऊँगा। मैंने वित्तीय सलाहकार से अनुमान तैयार करने और क्या शामिल है/नहीं है यह समझाने को कहा है।{ack}"},
+    # ---------------- a port-backed data domain this hospital cannot provide (ADR-008). "Unavailable" is not "not recorded":
+    # the source is missing, so the family is told AskNone cannot see it and a named desk is asked. Hindi: not yet reviewed.
+    "info_unavailable": {
+        "en": "I can't see your {what} from here, so I won't guess. I've asked the {team} to check and reply to you in this chat.{ack}",
+        "hi": "मैं यहाँ से आपकी {what} नहीं देख सकता, इसलिए अंदाज़ा नहीं लगाऊँगा। मैंने {team} से जाँच करके इसी चैट में जवाब देने को कहा है।{ack}"},
+    "info_staff_task": {
+        "en": "At this hospital the {team} gives you your {what} directly, not through me. I've passed your question to them and they'll reply to you here.{ack}",
+        "hi": "इस अस्पताल में आपकी {what} की जानकारी सीधे {team} देते हैं, मेरे ज़रिए नहीं। मैंने आपका सवाल उन्हें भेज दिया है, वे यहीं जवाब देंगे।{ack}"},
+    "status_unavailable": {"en": "not available to me", "hi": "मेरे पास उपलब्ध नहीं"},
+    "what_domain": {
+        "insurance": {"en": "insurance status", "hi": "बीमा स्थिति"},
+        "billing": {"en": "estimate and bill", "hi": "अनुमान और बिल"},
+    },
     "cost_adjust": {
         "en": "I can't negotiate, waive, discount or change any charge. Only authorised hospital staff can do that. I've sent your request to the billing team.{ack}",
         "hi": "मैं किसी शुल्क पर मोलभाव, माफ़ी, छूट या बदलाव नहीं कर सकता — यह केवल अधिकृत अस्पताल स्टाफ तय कर सकता है। मैंने पूरी बातचीत के साथ आपका अनुरोध वित्तीय सलाहकार को भेजा है।{ack}"},

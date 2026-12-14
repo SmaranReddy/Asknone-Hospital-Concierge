@@ -9,7 +9,8 @@ from contextlib import nullcontext
 
 import streamlit as st
 
-from asknone_hospital.constants import DEMO_STAFF, JOURNEY_STAGES, OPEN_STATUSES
+from asknone_hospital import hospital_config
+from asknone_hospital.constants import JOURNEY_STAGES, OPEN_STATUSES
 from asknone_hospital.memory import LABELS as MEM_LABELS
 from asknone_hospital.seed import STAGE_TASKS
 
@@ -351,7 +352,7 @@ def _journey(patient, lang, verified=True):
                 unsafe_allow_html=True)
     st.markdown(c.journey(_stage_names(lang), n, lang), unsafe_allow_html=True)
     team = patient["stage_owner"]
-    person = DEMO_STAFF.get(team)
+    person = hospital_config.active().contact_for(team)       # configuration, not patient data: no PatientScope needed
     record = [(t("j_status", lang), patient.get("appointment_status")), (t("j_visit", lang), patient.get("visit_date")),
               (t("j_next", lang), patient.get("next_update"))] if verified else []
     st.markdown(c.definition_list(record + [(t("j_team", lang), f"{team} · {person}" if person else team)]

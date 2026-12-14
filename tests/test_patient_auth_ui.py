@@ -284,12 +284,23 @@ class Surfaces(unittest.TestCase):
         self.assertEqual(len(at.text_input) + len(at.chat_input) + len(at.button), 0)
 
     def test_production_configuration_without_providers_fails_closed(self):
+        # An approved, non-synthetic hospital manifest (ADR-008) so the startup guard passes and the provider layer is what fails closed.
         at = self.run_app({"ASKNONE_ENV": "production", "ASKNONE_OTP_MODE": "provider", "ASKNONE_IDENTITY_MODE": "hospital",
-                           "ASKNONE_AUTH_SECRET": "s" * 40})
+                           "ASKNONE_AUTH_SECRET": "s" * 40,
+                           "ASKNONE_HOSPITAL_CONFIG": os.path.join(os.path.dirname(__file__), "fixtures", "hospital_b", "manifest.json")})
         self.assertFalse(at.exception)
         self.assertTrue(any("not available" in e.value for e in at.error))
         self.assertEqual([t.key for t in at.text_input], [])                    # no sign-in form
         self.assertFalse([b for b in at.button if b.key == "open_staff_console"])
+
+    def test_production_refuses_the_demo_hospital_manifest(self):
+        at = self.run_app({"ASKNONE_ENV": "production", "ASKNONE_OTP_MODE": "provider", "ASKNONE_IDENTITY_MODE": "hospital",
+                           "ASKNONE_AUTH_SECRET": "s" * 40})                    # no ASKNONE_HOSPITAL_CONFIG: the bundled demo manifest
+        self.assertFalse(at.exception)
+        self.assertTrue(any("refused to start" in e.value for e in at.error))
+        page = " ".join(str(getattr(el, "value", "")) for el in list(at.error) + list(at.markdown))
+        self.assertIn("approval status is 'demo'", page)
+        self.assertEqual(len(at.text_input) + len(at.chat_input), 0)
 
     def test_patient_only_surface_has_no_staff_sections(self):
         at = self.run_app({"ASKNONE_APP_SURFACE": "patient"}, view="app", nav=STAFF_NAV)

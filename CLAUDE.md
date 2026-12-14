@@ -39,7 +39,16 @@ The PDF says "corrections train the agent". Implement that as reviewed changes t
 
 ## 3. Current state, in brief (detail lives in `IMPLEMENTATION_STATUS.md`)
 
-There is **one Streamlit prototype process** (`app.py`, `ui/`) that calls the Python package `asknone_hospital/` directly. Streamlit is the only frontend (ADR-004). It uses SQLite with deterministic keyword/regex NLU and English and Hindi templates; optional Claude wording/understanding through `llm_client.py`. Optional, internal MIMIC-IV Demo test data in a separate read-only SQLite (`asknone_hospital/mimic/`, off unless `ASKNONE_MIMIC_DB_PATH` is set; `DATASETS.md`). Every MIMIC read goes through `mimic/access.py` (grants file `ASKNONE_MIMIC_ACCESS_FILE`, deny by default; the identity is self-asserted, not authenticated; ADR-006). **Patient sign-in** (`asknone_hospital/auth/`, ADR-007, `PATIENT_AUTHENTICATION.md`): phone plus one-time code plus a server-side session, **demo mode only**. It uses 8 fabricated accounts on reserved fictional numbers (+1 202 555 0101 … 0108 → PT-1001 … PT-1008). No SMS is ever sent; codes go to the local operator only (server console; optional staff-side panel locked by `ASKNONE_DEMO_OPERATOR_KEY`). Patient screens reach data only through `PatientScope`. Family access needs a verified delegation. 600 `unittest` tests exist.
+There is **one Streamlit prototype process** (`app.py`, `ui/`) that calls the Python package `asknone_hospital/` directly. Streamlit is the only frontend (ADR-004). It uses SQLite with deterministic keyword/regex NLU and English and Hindi templates; optional Claude wording/understanding through `llm_client.py`. Optional, internal MIMIC-IV Demo test data in a separate read-only SQLite (`asknone_hospital/mimic/`, off unless `ASKNONE_MIMIC_DB_PATH` is set; `DATASETS.md`). Every MIMIC read goes through `mimic/access.py` (grants file `ASKNONE_MIMIC_ACCESS_FILE`, deny by default; the identity is self-asserted, not authenticated; ADR-006). **Patient sign-in** (`asknone_hospital/auth/`, ADR-007, `PATIENT_AUTHENTICATION.md`): phone plus one-time code plus a server-side session, **demo mode only**. It uses 8 fabricated accounts on reserved fictional numbers (+1 202 555 0101 … 0108 → PT-1001 … PT-1008). No SMS is ever sent; codes go to the local operator only (server console; optional staff-side panel locked by `ASKNONE_DEMO_OPERATOR_KEY`). Patient screens reach data only through `PatientScope`. Family access needs a verified delegation. **Hospital manifest and data ports** (ADR-008, `PLATFORM_EVOLUTION_PLAN.md`):
+- Everything hospital-specific (teams, contacts, routing and SLAs per handoff type, stage owners, escalation, thresholds, follow-up days, hospital info, the adapter per data domain) lives in `config/hospitals/<id>/manifest.json`, validated by `asknone_hospital/hospital_config` and read by core code as `store.hospital`, **never** from `constants.py`, whose old names are a read-only view of the demo manifest.
+- Insurance and billing facts come through `asknone_hospital/ports`:
+  - `prototype_record` (synthetic);
+  - `unavailable`;
+  - `staff_entered`.
+- A database is bound to one hospital id. `scripts/release_gate.py` checks a manifest.
+- Production refuses an unapproved manifest or synthetic adapters.
+
+646 `unittest` tests exist.
 
 **It does not have:**
 - an HTTP API;
@@ -109,11 +118,12 @@ The production backend in `BACKEND_ARCHITECTURE_AND_IMPLEMENTATION_PLAN.md` is a
 ```powershell
 .\run_demo.bat                                            # create .venv, install requirements, start the app
 .venv\Scripts\python -m streamlit run app.py              # http://localhost:8501  (health: /_stcore/health)
-.venv\Scripts\python -m unittest discover -s tests -v     # full suite: 600 tests, ~180-265 s, no network
+.venv\Scripts\python -m unittest discover -s tests -v     # full suite: 646 tests, ~480-540 s, no network
 .venv\Scripts\python -I scripts\import_mimic.py --source data\external\src\mimic-iv-clinical-database-demo-2.2   # MIMIC import
 .venv\Scripts\python -I scripts\validate_mimic.py --source data\external\src\mimic-iv-clinical-database-demo-2.2   # real-data validation, counts only
 .venv\Scripts\python scripts\llm_smoke.py                 # LIVE Claude check, synthetic text, needs credentials
 .venv\Scripts\python -m compileall -q asknone_hospital app.py tests
+.venv\Scripts\python scripts\release_gate.py [--manifest <path>] [--target production]   # manifest + adapter contracts + conformance
 $env:ASKNONE_DB_PATH = "$PWD\scratch.db"                  # ALWAYS set before a manual run
 ```
 
@@ -136,6 +146,8 @@ $env:ASKNONE_DB_PATH = "$PWD\scratch.db"                  # ALWAYS set before a 
 | Document | Holds |
 |---|---|
 | `IMPLEMENTATION_STATUS.md` | What is implemented, simulated, planned or missing. Known gaps. Test baseline. |
+| `PLATFORM_EVOLUTION_PLAN.md` | How the architecture plan PDF (`AskNone_Architecture_Plan_Complete.pdf`) is being brought into this code: done, next, deferred |
+| `config/hospitals/README.md` | Hospital manifests: what they hold, how to onboard a hospital, what they cannot change |
 | `ARCHITECTURE.md` | Prototype architecture: pipeline, handoff state machine, memory model |
 | `ARCHITECTURE_DECISIONS.md` | ADRs: accepted decisions and open proposals |
 | `DATABASE_DESIGN.md` | Current SQLite schema and the planned production schema direction |

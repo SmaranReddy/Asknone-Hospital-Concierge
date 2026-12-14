@@ -162,3 +162,71 @@ Record every significant technical decision here: what was decided, why, and wha
   - When the model places a message the rules did not understand (`classify_fallback`, `standalone`), the "two unrecognised messages" low-confidence escalation does not fire for it. That is intended: the trigger is low confidence, and the model resolved it. The model can never remove a rule-decided escalation (safety intents are never sent; billing/insurance triggers must survive a rewrite).
 - **Consequences:** The demo works end to end in one process. Everything in ADR-002/003 (auth, tenancy, HTTP API, SSE, background worker, PostgreSQL) is still required before a hospital pilot. Patient double-submit idempotency is not needed over Streamlit's websocket but is required by the HTTP contract (`Idempotency-Key`).
 
+
+## ADR-008: Hospital capability manifest, data ports and a release gate, inside the existing package
+
+- **Status:** Accepted (2026-12-14), branch `feat/platform-manifest-ports`. Plan: `PLATFORM_EVOLUTION_PLAN.md`. Input: `AskNone_Architecture_Plan_Complete.pdf`.
+- **Requirement:** The architecture plan's success criterion is that a new hospital is onboarded through configuration and reusable adapters, without changing core code. The code did not meet it:
+  - this demo hospital's routing for 39 handoff types, its roster, escalation chain, thresholds, follow-up days and hospital information were literals in `constants.py`;
+  - ten handler call sites hard-coded demo team names;
+  - the agent read billing and insurance values from AskNone's own synthetic table, with no source, verification, freshness or "this hospital has no such source".
+- **Options considered:**
+  - (a) **Start the FastAPI/PostgreSQL backend first and build the manifest there.** Rejected for now. ADR-002 (stack) is still Proposed, staff SSO needs an IdP decision, and ADR-001 makes the prototype the behavioural reference until parity. A second app would double the parity burden before the platform model is settled.
+  - (b) **Build the platform model now as plain Python inside `asknone_hospital/`, with no Streamlit, SQLite or framework dependency, so the backend can port it unchanged.** Chosen.
+  - Format: **JSON**. YAML was rejected because PyYAML is not installed and adds nothing here.
+  - Validation: a **hand-written strict validator** in the style of `mimic/access.py`. A JSON-Schema library was rejected: it is an extra dependency, and it cannot express cross-references (teams, stage owners, escalation targets) or the safety floor.
+- **Decisions:**
+  - **Manifest.** `config/hospitals/<id>/manifest.json`, selected by `ASKNONE_HOSPITAL_CONFIG` (default: the bundled demo).
+    - Holds: hospital id and name, `config_version`, an approval block (`demo` | `draft` | `approved`), languages, stage owners, teams with their on-duty contact, a route per core handoff type (team or `null` = stage owner, optional `team_by_stage`, priority, accept/resolve SLAs, reason, next step), fallback route, escalation chain and escalated SLA, thresholds, follow-up days, hospital information, and **data domains** (adapter, owner team, optional `max_age_minutes`).
+    - A manifest must route **exactly** the core's handoff types (`CORE_HANDOFF_TYPES`).
+    - Unknown keys, unknown teams, non-positive SLAs, resolve < accept and similar errors are all reported together, and the manifest is refused.
+  - **Safety floor in code, not configuration.**
+    - Routes for `urgent_safety_escalation`, `patient_deterioration` and `critical_result` must stay `URGENT`, name one team (no `team_by_stage`), and have an accept SLA ≤ 15 minutes.
+    - The 15-minute ceiling is an engineering guard. It awaits clinical-governance confirmation.
+    - Danger-sign vocabulary and the clinical, consent and injection patterns stay in `constants.py`.
+  - **Compatibility.** `constants.py` keeps every old name as a read-only view of the demo manifest, in the old shapes. Core modules no longer import those names: they read `store.hospital`. A parity test compares the demo manifest with a frozen snapshot of the old literals (`tests/fixtures/legacy_constants_snapshot.json`).
+  - **Ports** (`asknone_hospital/ports/`).
+    - `Fact` and `DomainResult` carry value, source, verification status and observed time.
+    - Statuses: `available` | `stale` | `unavailable` | `staff_task`.
+    - Adapters:
+      - `prototype_record`: today's synthetic fields, labelled `synthetic`;
+      - `unavailable`;
+      - `staff_entered`.
+    - `fhir_r4`, `hl7v2_inbox`, `vendor_api` and `file_import` are known names but are **rejected** as not implemented. Nothing pretends they exist.
+    - Any adapter exception, wrong shape, or fact outside its domain becomes `unavailable` (fail closed). A value older than `max_age_minutes`, or undated when a limit is set, is `stale` and is not used.
+    - A port contract suite (`ports/contract.py`) is what any future adapter must pass.
+  - **Pilot domains: `insurance` and `billing`.**
+    - `ports.governed_view` projects the patient record once per turn, so handlers, the staff summary, the records snapshot and the bill-overrun job see only what the adapter provided. The staff summary also shows a "Data sources" line.
+    - An unavailable or stale domain gets "I can't see your … from here, so I won't guess". A `staff_entered` domain gets "the … team gives you this directly". Both open an owned `<domain>_information_request` handoff to the domain's owner team, one per domain, so de-duplication never files a billing question under the insurance desk.
+    - "Unavailable" is deliberately not "not recorded": the old "no insurance details yet, tell me your cover" reply is wrong when the source is missing.
+  - **`staff_entered` follows ADR-003 D8.** For billing and insurance, a person never types a value that becomes a structured fact: the task is answered in free text (tested).
+  - **Hard-coded routes removed.** Ten handler and workflow call sites named demo teams. They now use the manifest:
+    - symptom reports use `team_by_stage` (the demo reproduces the old stage rule exactly);
+    - complaints about billing, insurance or discharge go to the team of the `billing_explanation`, `insurance_escalation` or `discharge_coordination` route;
+    - the rest use their own route.
+    - Demo mode's "Front desk" stays as before (demo only).
+  - **Tenant binding.** A new `deployment_meta` table binds a database to the first hospital id that opens it. Another hospital's manifest raises `TenantMismatch`. A changed manifest for the same hospital is audited once as `config.activated` (old and new fingerprint). `handoff.created` audit details record `hospital_id`, `config_version` and the fingerprint prefix.
+  - **Production guard.** `validate_startup` refuses, in every environment, a manifest that does not load. In production it also refuses any manifest that is not `approved` or that uses `prototype_record` (`hospital_config.production_blockers`, shared with the gate).
+  - **Release gate** (`scripts/release_gate.py`, `asknone_hospital/conformance.py`). It runs manifest validation, the adapter contracts, and 12 configuration-agnostic conformance checks on a throwaway database with the model off. The checks:
+    - danger sign, both with the AI and with a human owning the conversation;
+    - clinical routing;
+    - creation does not pause the AI;
+    - accept, silence, resolve, confirm;
+    - escalation along the manifest chain;
+    - cross-patient refusal;
+    - each data domain;
+    - every route resolves;
+    - safety floor.
+
+    With `--target production` it also applies the production blockers. Exit 0 or 1, with an optional JSON report that holds no patient data.
+- **Consequences:**
+  - A second, fictional hospital (`tests/fixtures/hospital_b`) has different teams, contacts, SLAs and escalation, unavailable insurance and staff-entered billing, and is approved by a synthetic fixture approver. It runs the same core with no code change and passes the gate for production. The demo passes for development and is **blocked for production by design**.
+  - **Not done:**
+    - Only two domains are port-backed. Queue, diagnostics, inpatient and discharge fields still come straight from the record.
+    - Some fixed reply wording still names a demo desk, e.g. "I've sent this to the insurance desk" even when the manifest calls it "Insurance cell". Routing is correct; wording is not configurable yet.
+    - The approval block is self-declared, with no approval records or sign-off workflow.
+    - There is no roster or shift routing: one contact per team, so G4/G5 remain.
+    - The visitor chat's prompt facts are still demo-specific apart from directions.
+    - New Hindi strings are unreviewed.
+    - Tenant isolation is a per-database guard, not row-level; row-level isolation belongs to the PostgreSQL backend.
+  - **One pre-existing defect fixed on the way** (separate commit): delegation expiry in identity resolution used the wall clock instead of the auth service's clock, which made `test_expired_delegation_ends_the_session` fail once the real date passed its fixed clock.

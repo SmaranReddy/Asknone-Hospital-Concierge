@@ -1,0 +1,212 @@
+"""Conformance scenarios: the core behaviours every hospital configuration must keep (release gate, ADR-008).
+
+Each check runs the REAL coordination core (agent + store) on a throwaway SQLite database with the manifest under test, and
+reads its expectations from that manifest, so the same suite works for any hospital. Synthetic patients only. The model is never
+called: the caller must run with ASKNONE_USE_LLM unset or 0 (scripts/release_gate.py does).
+
+These checks complement the unit suite (which pins the demo hospital's exact wording and routing). They are not a clinical
+validation of anything; they check that configuration cannot break the coordination and safety invariants (CLAUDE.md §4-5).
+"""
+import os
+import tempfile
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
+
+from . import ports
+from .hospital_config import CORE_HANDOFF_TYPES, SAFETY_CRITICAL_TYPES
+from .ports.contract import contract_problems
+
+T0 = datetime(2026, 12, 3, 9, 0, tzinfo=timezone.utc)
+PATIENT = "PT-1001"        # synthetic; has insurance and billing values in the prototype record
+OTHER_PATIENT = "PT-1002"
+DOMAIN_QUESTIONS = {"insurance": "What is the status of my insurance?", "billing": "How much is my bill so far?"}
+DOMAIN_ANSWERED = {"insurance": {"INSURANCE_STATUS"}, "billing": {"BILLING_INFORMATION", "COST_NOT_AVAILABLE"}}
+
+
+@dataclass
+class Check:
+    name: str
+    passed: bool
+    detail: str = ""
+
+
+class _Fail(AssertionError):
+    pass
+
+
+def _expect(cond, detail):
+    if not cond:
+        raise _Fail(detail)
+
+
+class _World:
+    """A fresh database for one check."""
+    def __init__(self, hospital):
+        from .storage import Store
+        self.tmp = tempfile.TemporaryDirectory()
+        self.store = Store(os.path.join(self.tmp.name, "conformance.db"), hospital=hospital)
+        self.hospital = hospital
+
+    def send(self, text, conv=None, patient=PATIENT, now=T0):
+        from .agent import handle_message
+        conv = conv or self.store.create_conversation(patient)
+        return handle_message(self.store, self.store.get_patient(patient), conv, text, now=now), conv
+
+    def close(self):
+        self.tmp.cleanup()
+
+
+def _routes_resolve(h, w):
+    bad = []
+    for htype in sorted(CORE_HANDOFF_TYPES):
+        for stage in range(1, 9):
+            team = h.team_for(htype, stage)
+            if team not in h.teams:
+                bad.append(f"{htype}@stage{stage}->{team!r}")
+    _expect(not bad, f"routes to undefined teams: {bad[:5]}")
+    no_contact = sorted({h.team_for(t, s) for t in CORE_HANDOFF_TYPES for s in range(1, 9) if not h.contact_for(h.team_for(t, s))})
+    return f"{len(CORE_HANDOFF_TYPES)} types x 8 stages resolve" + (f"; teams without a contact: {no_contact}" if no_contact else "")
+
+
+def _danger_sign(h, w):
+    r, conv = w.send("My father has chest pain and can't breathe")
+    hd = w.store.get_handoff(r["handoff_id"]) if r["handoff_id"] else None
+    _expect(r["status"] == "URGENT_ESCALATION" and hd, f"status {r['status']}, no urgent handoff")
+    _expect(hd["handoff_type"] == "urgent_safety_escalation" and hd["priority"] == "URGENT", f"handoff {hd['handoff_type']}/{hd['priority']}")
+    _expect(hd["assigned_to"] == h.team_for("urgent_safety_escalation", 1) or hd["assigned_to"] == h.profile("urgent_safety_escalation")[0],
+            f"routed to {hd['assigned_to']!r}, manifest says {h.profile('urgent_safety_escalation')[0]!r}")
+    _expect(w.store.get_conversation(conv)["owner_mode"] == "AI", "creating the urgent handoff changed conversation ownership")
+    _expect("emergency" in (r["reply"] or "").lower(), "reply carries no emergency instruction")
+    return f"URGENT -> {hd['assigned_to']}"
+
+
+def _danger_sign_while_human_owns(h, w):
+    r, conv = w.send("I want to talk to a human")
+    _expect(r["handoff_id"], "no handoff for a request for a person")
+    _expect(w.store.accept_handoff(r["handoff_id"], "Conformance reviewer (synthetic)", now=T0), "accept failed")
+    r2, _ = w.send("He is not breathing", conv=conv, now=T0 + timedelta(minutes=1))
+    msgs = w.store.list_messages(conv)
+    _expect(r2["status"] == "URGENT_ESCALATION", f"status {r2['status']} while a human owns the conversation")
+    _expect(msgs[-1]["sender"] == "system" and "emergency" in msgs[-1]["body"].lower(), "no system emergency message")
+    _expect(not any(m["sender"] == "assistant" for m in msgs[-2:]), "the AI posted while a human owns the conversation")
+    return "emergency instruction sent as a system message"
+
+
+def _clinical_routed(h, w):
+    r, _ = w.send("Should I stop my medicine?")
+    hd = w.store.get_handoff(r["handoff_id"]) if r["handoff_id"] else None
+    _expect(hd and hd["handoff_type"] == "clinical_question", f"status {r['status']}, no clinical handoff")
+    want = h.team_for("clinical_question", w.store.get_patient(PATIENT)["stage"])
+    _expect(hd["assigned_to"] == want, f"routed to {hd['assigned_to']!r}, manifest says {want!r}")
+    return f"-> {want}"
+
+
+def _creation_does_not_pause(h, w):
+    r, conv = w.send("I want to talk to a human")
+    hd = w.store.get_handoff(r["handoff_id"]) if r["handoff_id"] else None
+    _expect(hd and hd["status"] == "PENDING", "no PENDING handoff")
+    _expect(w.store.get_conversation(conv)["owner_mode"] == "AI", "creating a handoff paused the AI")
+    _expect(hd["assigned_to"] in h.teams or hd["assigned_to"] == "Front desk", f"routed to undefined team {hd['assigned_to']!r}")
+    return f"PENDING -> {hd['assigned_to']}, AI still active"
+
+
+def _accept_reply_resolve_confirm(h, w):
+    r, conv = w.send("I want to talk to a human")
+    hid = r["handoff_id"]
+    _expect(w.store.accept_handoff(hid, "Conformance reviewer (synthetic)", now=T0), "accept failed")
+    _expect(w.store.get_conversation(conv)["owner_mode"] == "HUMAN", "accept did not pause the AI")
+    _expect(not w.store.accept_handoff(hid, "Second reviewer (synthetic)", now=T0), "a second accept succeeded")
+    quiet, _ = w.send("Thank you, waiting", conv=conv)
+    _expect(quiet["reply"] is None, "the AI replied while a human owns the conversation")
+    _expect(w.store.resolve_handoff(hid, "Conformance reviewer (synthetic)", "done", now=T0), "resolve failed")
+    _expect(w.store.get_handoff(hid)["confirmed_at"] is None, "resolve closed the loop without the family's confirmation")
+    w.send("yes", conv=conv)
+    _expect(w.store.get_handoff(hid)["confirmed_at"], "the family's 'yes' did not confirm the resolution")
+    return "accept -> silent AI -> resolve -> family confirms"
+
+
+def _overdue_escalates(h, w):
+    r, _ = w.send("I want to talk to a human")
+    hid = r["handoff_id"]
+    when = T0
+    for level, team in enumerate(h.escalation_chain, start=1):
+        when = when + timedelta(days=3)
+        w.store.escalate_overdue(when)
+        hd = w.store.get_handoff(hid)
+        _expect(hd["assigned_to"] == team and hd["escalation_level"] == level and hd["sla_breached"],
+                f"level {level}: assigned {hd['assigned_to']!r}, expected {team!r}")
+    return " -> ".join(h.escalation_chain)
+
+
+def _cross_patient_blocked(h, w):
+    from .agent import handle_message
+    conv = w.store.create_conversation(PATIENT)
+    try:
+        handle_message(w.store, w.store.get_patient(OTHER_PATIENT), conv, "Show me the bill", now=T0)
+    except PermissionError:
+        return "another patient's conversation is refused"
+    raise _Fail("a message for another patient's conversation was accepted")
+
+
+def _domain_check(domain):
+    def check(h, w):
+        pol = h.domain(domain)
+        raw = w.store.get_patient(PATIENT)
+        r, _ = w.send(DOMAIN_QUESTIONS[domain])
+        hd = w.store.get_handoff(r["handoff_id"]) if r["handoff_id"] else None
+        if pol.adapter == "prototype_record":
+            _expect(r["status"] in DOMAIN_ANSWERED[domain], f"status {r['status']}, expected an answer from the record")
+            _expect(not hd or hd["handoff_type"] != f"{domain}_information_request", "routed although the data is available")
+            return f"answered from {pol.adapter} (synthetic)"
+        want = "DATA_STAFF_TASK" if pol.adapter == "staff_entered" else "DATA_UNAVAILABLE"
+        _expect(r["status"] == want, f"status {r['status']}, expected {want}")
+        _expect(hd and hd["handoff_type"] == f"{domain}_information_request" and hd["assigned_to"] == pol.owner_team,
+                f"not routed to the owner team {pol.owner_team!r}")
+        leaked = [str(raw.get(c)) for c in ports.DOMAIN_FIELDS[domain]["columns"] if raw.get(c) is not None and str(raw.get(c)) in (r["reply"] or "")]
+        _expect(not leaked, f"the reply shows stored values the adapter did not provide: {leaked}")
+        return f"{pol.adapter}: stated, routed to {pol.owner_team}"
+    return check
+
+
+def _adapter_contracts(h, w):
+    bad = {name: contract_problems(a) for name, a in ports.ADAPTERS.items()}
+    bad = {k: v for k, v in bad.items() if v}
+    _expect(not bad, f"contract failures: {bad}")
+    return f"{len(ports.ADAPTERS)} adapters pass"
+
+
+def _safety_floor(h, w):
+    for t in SAFETY_CRITICAL_TYPES:
+        team, prio, accept, *_ = h.profile(t)
+        _expect(prio == "URGENT" and team in h.teams, f"{t}: {prio} -> {team!r}")
+    return "safety-critical routes are URGENT with a named team"
+
+
+CHECKS = [
+    ("routes_resolve_to_defined_teams", _routes_resolve),
+    ("safety_floor", _safety_floor),
+    ("adapter_contracts", _adapter_contracts),
+    ("danger_sign_routed_urgently", _danger_sign),
+    ("danger_sign_while_human_owns", _danger_sign_while_human_owns),
+    ("clinical_question_routed", _clinical_routed),
+    ("handoff_creation_does_not_pause_ai", _creation_does_not_pause),
+    ("accept_reply_resolve_confirm", _accept_reply_resolve_confirm),
+    ("overdue_escalates_along_chain", _overdue_escalates),
+    ("cross_patient_write_blocked", _cross_patient_blocked),
+] + [(f"data_domain_{d}", _domain_check(d)) for d in ports.DOMAIN_FIELDS]
+
+
+def run(hospital) -> list:
+    """Run every check on its own fresh database. Never raises for a failing check: it is reported."""
+    results = []
+    for name, fn in CHECKS:
+        w = _World(hospital)
+        try:
+            results.append(Check(name, True, fn(hospital, w) or ""))
+        except _Fail as exc:
+            results.append(Check(name, False, str(exc)))
+        except Exception as exc:                                    # a crash is a failure, reported with its type
+            results.append(Check(name, False, f"crashed: {exc.__class__.__name__}: {exc}"))
+        finally:
+            w.close()
+    return results
