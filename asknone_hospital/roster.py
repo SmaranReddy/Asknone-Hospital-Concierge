@@ -8,7 +8,7 @@ people and time:
 - Assignment for a team at time t (deterministic, audited by the caller):
     1. on-duty PRIMARY members, then on-duty BACKUP members; ties broken by shift start, then staff id;
        people already tried for this request are skipped (a missed accept moves to the next person);
-    2. if the team has NO roster data at all: the manifest's configured contact (basis 'configured_contact', the pre-roster
+    2. if the team has no roster data in the last 7 days (ROSTER_WINDOW): the manifest's configured contact (basis 'configured_contact', the pre-roster
        behaviour), so an incomplete roster never silently drops the old routing;
     3. if the team has roster data but nobody is on duty: no person (basis 'nobody_on_duty'). The request stays with the TEAM
        queue, is audited as unstaffed, and its SLA clock keeps running into the escalation chain; an URGENT request is due
@@ -80,11 +80,16 @@ def on_duty(con, hospital_id: str, team: str, now: datetime) -> list:
     return out
 
 
-def team_has_roster(con, hospital_id: str, team: str) -> bool:
-    """Once a team has ANY roster entry (cancelled ones included), the roster is authoritative for it: a cancelled shift means
-    that person is unavailable, not "fall back to the configured contact"."""
+ROSTER_WINDOW = timedelta(days=7)
+
+
+def team_has_roster(con, hospital_id: str, team: str, now: datetime) -> bool:
+    """Whether the roster is authoritative for this team: it has a shift (cancelled ones included, since a cancellation means
+    "unavailable") ending within the last ROSTER_WINDOW or later. A team whose roster has lapsed for longer falls back to its
+    configured contact rather than being reported uncovered forever."""
     return _has_table(con, "roster_shifts") and con.execute(
-        "SELECT 1 FROM roster_shifts WHERE hospital_id=? AND team=? LIMIT 1", (hospital_id, team)).fetchone() is not None
+        "SELECT 1 FROM roster_shifts WHERE hospital_id=? AND team=? AND ends_at > ? LIMIT 1",
+        (hospital_id, team, _iso(now - ROSTER_WINDOW))).fetchone() is not None
 
 
 def assign(con, hospital, team: str, now: datetime, exclude=()) -> Assignment:
@@ -92,7 +97,7 @@ def assign(con, hospital, team: str, now: datetime, exclude=()) -> Assignment:
     for staff_id, name, _role in on_duty(con, hospital.hospital_id, team, now):
         if staff_id not in exclude:
             return Assignment(team, name, staff_id, "roster")
-    if team_has_roster(con, hospital.hospital_id, team):
+    if team_has_roster(con, hospital.hospital_id, team, now):
         return Assignment(team, None, None, "nobody_on_duty")
     return Assignment(team, hospital.contact_for(team), None, "configured_contact")
 
@@ -103,7 +108,7 @@ def coverage(con, hospital, now: datetime) -> list:
     for team in hospital.teams:
         duty = on_duty(con, hospital.hospital_id, team, now)
         out.append({"team": team, "on_duty": [f"{n} ({r})" for _, n, r in duty],
-                    "basis": "roster" if duty else ("nobody_on_duty" if team_has_roster(con, hospital.hospital_id, team)
+                    "basis": "roster" if duty else ("nobody_on_duty" if team_has_roster(con, hospital.hospital_id, team, now)
                                                      else "configured_contact")})
     return out
 

@@ -923,8 +923,10 @@ class Store:
                              "owner": row["accepted_by"] or row["assigned_to"]}, now)
                 at = now or datetime.now(timezone.utc)
                 tried = json.loads(row["tried_staff_json"] or "[]")
-                if row["status"] == "PENDING" and row["assignment_basis"] == "roster":
+                if row["status"] == "PENDING" and row["assignment_basis"] == "roster" and row["priority"] != "URGENT":
                     # A missed accept goes to the next on-duty member of the SAME team first (backup), then up the chain.
+                    # URGENT skips the backup and goes straight up the chain (the pre-roster behaviour): a backup would get the
+                    # escalated SLA window, which may exceed the safety floor's accept limit. Hospital to confirm (ADR-012).
                     nxt = roster.assign(con, self.hospital, row["assigned_to"], at, exclude=tried)
                     if nxt.basis == "roster":
                         con.execute("""UPDATE handoffs SET assigned_person=?, assigned_staff_id=?, tried_staff_json=?, sla_breached=1,

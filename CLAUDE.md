@@ -50,7 +50,7 @@ There is **one Streamlit prototype process** (`app.py`, `ui/`) that calls the Py
 
 **Staff sign-in** (ADR-009, `asknone_hospital/staff/`): demo provider only (fabricated "(demo)" directory, one-time codes to the operator console, hashed sessions). Every staff read and action goes through `StaffScope` (role permissions in code, team scope, owner = authenticated `staff_id`); staff UI must not call Store acting methods (static test). `ASKNONE_STAFF_AUTH` off|demo|oidc (oidc not built; production disables staff surfaces). **Configuration registry** (ADR-010): `ASKNONE_CONFIG_SOURCE=file|registry`; production runs only a version approved by a second authenticated person and bound to its content hash. Data ports cover insurance, billing, visit, diagnostics, inpatient and discharge (ADR-011). **Roster** (ADR-012) assigns on-duty people. **Metrics** (ADR-013) never read message text or audit details. ADR-014: FastAPI/PostgreSQL is the target, built only when a trigger is real.
 
-712 `unittest` tests exist.
+717 `unittest` tests exist.
 
 **It does not have:**
 - an HTTP API;
@@ -120,7 +120,7 @@ The production backend in `BACKEND_ARCHITECTURE_AND_IMPLEMENTATION_PLAN.md` is a
 ```powershell
 .\run_demo.bat                                            # create .venv, install requirements, start the app
 .venv\Scripts\python -m streamlit run app.py              # http://localhost:8501  (health: /_stcore/health)
-.venv\Scripts\python -m unittest discover -s tests -v     # full suite: 712 tests, ~8-18 min, no network
+.venv\Scripts\python -m unittest discover -s tests -v     # full suite: 717 tests, ~8-18 min, no network
 .venv\Scripts\python scripts\worker.py --once                # one scheduler tick (SLA, follow-ups, bill check) on ASKNONE_DB_PATH
 .venv\Scripts\python scripts\ops_report.py                  # outcome metrics as JSON (no patient text)
 .venv\Scripts\python -I scripts\import_mimic.py --source data\external\src\mimic-iv-clinical-database-demo-2.2   # MIMIC import
@@ -132,7 +132,7 @@ $env:ASKNONE_DB_PATH = "$PWD\scratch.db"                  # ALWAYS set before a 
 ```
 
 - **Opening the default DB migrates `data/asknone_demo.db` in place.** Tests use temporary DBs (`tests/helpers.py`). Manual runs must set `ASKNONE_DB_PATH`.
-- Optional browser checks (Playwright is not a dependency): run the server with `ASKNONE_DEV_OTP_OUTBOX=<scratch file>`, then `tests/browser/patient_auth_smoke.py <url> <outbox> <outdir>` (12-step sign-in), `browser_smoke.py <url> <outdir> <outbox>`, `live_update_smoke.py <url> <outdir> <outbox>`.
+- Optional browser checks (Playwright is not a dependency): run the server with `ASKNONE_DEV_OTP_OUTBOX=<scratch file>`, then `tests/browser/patient_auth_smoke.py <url> <outbox> <outdir>` (12-step sign-in). `browser_smoke.py` and `live_update_smoke.py` are broken since staff sign-in (ADR-009): they need a staff sign-in step (G20).
 - Demo sign-in: type a demo number (+1 202 555 0101 … 0108). The code is printed to the server console. The staff-side "🔑 Demo sign-in codes (operator)" panel shows it only when `ASKNONE_DEMO_OPERATOR_KEY` is set and typed in. The browser check needs the same key in its environment.
 - Demo staff sign-in: pick a demo staff account (e.g. ST-012 Rahul Verma (demo), supervisor); the code is printed to the server console as `[AskNone DEMO STAFF CODE]`. Tests mint sessions with `tests/auth_helpers.mint_staff_token`.
 - There are no backend, Alembic or PostgreSQL commands yet. Add them here once they exist **and have been run**.

@@ -299,13 +299,13 @@ Record every significant technical decision here: what was decided, why, and wha
 - **Options considered:** (a) integrate a hospital rostering system: no interface exists to integrate with; (b) roster data in the manifest: shifts change daily, and the manifest is an approved, slow-moving configuration; (c) **a roster table entered by supervisors**, with a demo seed. Chosen, with a future adapter in mind.
 - **Decision** (`asknone_hospital/roster.py`; table `roster_shifts`, UTC; handoff columns `assigned_staff_id`, `assignment_basis`, `tried_staff_json`):
   - The on-duty primary is assigned, then the backup; ties are broken by shift start, then staff id. Only active members of the team are assigned.
-  - **No roster for a team:** the manifest contact is kept, which is the pre-roster behaviour.
+  - **No roster for a team** (no shift ending within the last 7 days): the manifest contact is kept, which is the pre-roster behaviour. A lapsed roster therefore falls back rather than reporting the team uncovered forever.
   - **Roster exists but nobody is on duty:** the request stays with the team queue and is audited `handoff.unstaffed`. An URGENT request is due at once, so the escalation chain is reached without waiting.
-  - **A missed accept** moves to the next on-duty member of the same team first, then up the chain; chain steps are also assigned through the roster.
+  - **A missed accept** moves to the next on-duty member of the same team first, then up the chain; chain steps are also assigned through the roster. **URGENT requests skip the backup** and go straight up the chain, as before the roster: a backup would get the escalated SLA window, which can exceed the safety floor's accept limit.
   - Supervisors add or cancel shifts (`roster.manage`). A cancelled shift means "unavailable now".
   - Time zones: everything is stored and compared in UTC. Display in hospital local time is a UI task (the manifest has no time-zone field yet).
 - **Consequences:**
-  - **Hospital inputs needed:** shift patterns, cover and on-call rules, holiday handling, the real escalation matrix, and whether a backup attempt should come before or after the chain for urgent items.
+  - **Hospital inputs needed:** shift patterns, cover and on-call rules, holiday handling, the real escalation matrix, and whether urgent items should ever try a same-team backup before the chain (the default is no).
 
 ## ADR-013: Operational metrics, structured events and a background worker
 

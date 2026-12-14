@@ -19,7 +19,7 @@ Last verified: **14 Dec 2026** (see the first dated entry below); earlier: **11 
 - **Roster** (ADR-012): shifts, on-duty primary then backup, unstaffed handling, backup-before-chain, all audited.
 - **Operations** (ADR-013): outcome metrics without patient text, adapter health, allow-listed JSON events, a background worker (`scripts/worker.py`).
 - **Backend decision** (ADR-014): FastAPI + PostgreSQL as the target, build deferred behind explicit triggers.
-- **Tests:** full suite **Ran 712 tests, OK** at `3df694d` (648 + 64 new: review fixes 8, staff auth 20, registry 11 + 1 production UI test, data-port domains 8, roster 10, metrics/worker 7). Release gate: demo **PASSED** (development), hospital B **PASSED** (production eligibility; at runtime production also needs a registry activation by real staff).
+- **Tests:** full suite **Ran 717 tests, OK** on the final tree (648 + 69 new: review fixes 8, staff auth 20, registry 11 + 1 production UI test, data-port domains 8, roster 15 incl. URGENT-skips-backup, concurrent escalation and Roster/Operations page renders, metrics/worker 7). `simulation.run` (rules only): **503/512 (98.2%)**, held-out 155/163, safety 110/111: byte-identical to the pre-branch commit `5929d7a`. Release gate: demo **PASSED** (development), hospital B **PASSED** (production eligibility; at runtime production also needs a registry activation by real staff).
 
 **14 Dec 2026, branch `feat/platform-manifest-ports` (cut from `feat/patient-otp-auth` at `604e14d`; ADR-008, `PLATFORM_EVOLUTION_PLAN.md`):**
 - **Baseline before any change:** `Ran 600 tests`, **FAILED (failures=1)**: `test_patient_auth.Delegations.test_expired_delegation_ends_the_session`.
@@ -105,7 +105,7 @@ Last verified: **14 Dec 2026** (see the first dated entry below); earlier: **11 
 | MIMIC access control | Partial | `mimic/access.py` (ADR-006): server-side grants file (`ASKNONE_MIMIC_ACCESS_FILE`, strict, deny by default), per-patient or per-admission scope enforced on every service read, and allowed/denied reads audited (opaque IDs). **Identity is self-asserted**: there is no staff authentication, so the boundary works but anyone who can open the page can claim any listed identity. Needs hospital staff SSO (OIDC + MFA) and a real assignment source. |
 | MIMIC real-data validation | Implemented | `scripts/validate_mimic.py`: 46 counts-only checks over the real import (lookup, mapping, history including both discharge times, labs, orphans, authorization, isolation, re-import stability, DB unchanged) |
 | Synthetic coordination scenarios | Implemented | `synthetic_scenarios.py`: fabricated messages for the 9 coordination categories MIMIC lacks, routing enforced by tests. 2 phrasings documented as not understood (`KNOWN_GAPS`) |
-| Tests | Implemented | 712 `unittest` tests (incl. wire-level LLM tests, scenarios A-G with the model on, patient and staff sign-in, registry, roster, metrics), plus manual Playwright scripts in `tests/browser/` |
+| Tests | Implemented | 717 `unittest` tests (incl. wire-level LLM tests, scenarios A-G with the model on, patient and staff sign-in, registry, roster, metrics), plus manual Playwright scripts in `tests/browser/` |
 | Deployment | Partial | `Dockerfile` (not yet built), `.env.example`, `asknone_hospital/config.py` (`.env` / Streamlit secrets → env). Streamlit binds all interfaces by default: a local run is reachable on the LAN. |
 
 ## Production backend (see `BACKEND_ARCHITECTURE_AND_IMPLEMENTATION_PLAN.md`)
@@ -147,6 +147,8 @@ Last verified: **14 Dec 2026** (see the first dated entry below); earlier: **11 
 | G15 | Adapter health counters and the event log are per process and not persisted. |
 | G16 | MIMIC access identity (ADR-006) is still a self-asserted string inside a signed-in staff session. |
 | G17 | Roster times are shown and entered in UTC; the manifest has no hospital time zone yet. |
+| G19 | Each worker tick writes a `worker.tick` audit row (about 1,440 a day at a 60 s interval); audit retention is not defined. |
+| G20 | The manual browser scripts `tests/browser/browser_smoke.py` and `live_update_smoke.py` drive the staff console without staff sign-in, so they are broken since ADR-009 and need a staff sign-in step. Not run this increment. |
 | G18 | The reply wording for an unavailable domain ("… status: not available to me") has no native-speaker review in Hindi. |
 
 ## Documentation drift

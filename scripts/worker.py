@@ -1,4 +1,4 @@
-"""Background worker: runs the scheduled coordination jobs on a timer, so SLA escalation no longer depends on someone having
+r"""Background worker: runs the scheduled coordination jobs on a timer, so SLA escalation no longer depends on someone having
 the staff console open (ADR-013).
 
     .venv\Scripts\python scripts\worker.py --interval 60            # loop forever

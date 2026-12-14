@@ -1,4 +1,4 @@
-"""Operational outcome report (ADR-013): loop-closure, SLA, escalation, workload and data-availability metrics as JSON.
+r"""Operational outcome report (ADR-013): loop-closure, SLA, escalation, workload and data-availability metrics as JSON.
 
     .venv\Scripts\python scripts\ops_report.py [--since 2026-12-01]
 

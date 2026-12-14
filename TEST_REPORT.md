@@ -4,12 +4,14 @@
 
 | Check | Command | Result |
 |---|---|---|
-| Whole suite after each stage | `.venv\Scripts\python -m unittest discover -s tests` | review fixes **656 OK**; staff auth **676 OK**; registry 687 with 1 failure (an ADR-008 production test, updated to ADR-010, module then OK); data domains 695 with 1 failure (tone guard on a new label, fixed); roster **705 OK**; operations **712 OK** |
+| Whole suite after each stage | `.venv\Scripts\python -m unittest discover -s tests` | review fixes **656 OK**; staff auth **676 OK**; registry 687 with 1 failure (an ADR-008 production test, updated to ADR-010, module then OK); data domains 695 with 1 failure (tone guard on a new label, fixed); roster **705 OK**; operations **712 OK**; final tree after review follow-ups **717 OK** |
+| Rules-only simulation | `python -m simulation.run` on HEAD and on `5929d7a` (scratch worktree) | **503/512 (98.2%)**, held-out 155/163 (95.1%), safety 110/111; the two outputs are byte-identical (no regression) |
+| Release gate, demo, production | `python scripts/release_gate.py --target production` | **BLOCKED** by design (`production_readiness`) |
 | Release gate, demo manifest | `python scripts/release_gate.py` | **PASSED** (development), all six data domains |
-| Release gate, fixture hospital B | `python scripts/release_gate.py --manifest tests/fixtures/hospital_b/manifest.json` | **PASSED**, including `demo_mode_does_not_invent` across six domains |
-| Not run this time | real-browser scripts, `simulation/run.py`, live Claude, Docker build | n/a |
+| Release gate, fixture hospital B | `python scripts/release_gate.py --manifest tests/fixtures/hospital_b/manifest.json --target production` | **PASSED**, including `demo_mode_does_not_invent` across six domains |
+| Not run this time | real-browser scripts (and `browser_smoke.py` / `live_update_smoke.py` are **known broken** since ADR-009: they do not sign staff in, G20), live Claude, Docker build | n/a |
 
-**New tests (64):** `test_review_fixes.py` 8 (each confirmed failing on the pre-fix code), `test_staff_auth.py` 20 (codes, lockout, sessions, permissions, team scope, owner by staff id, audit, static check that `app.py` calls no Store acting method, UI sign-in), `test_config_registry.py` 11 + 1 production UI test (four eyes, fingerprint binding, tamper refusal, rollback, gate failure blocks approval), `test_data_ports_domains.py` 8, `test_roster.py` 10, `test_metrics.py` 7 (metrics from the record, no patient text in the report, `ops.view` only, adapter failures counted, event allow-list, worker tick escalates).
+**New tests (69):** `test_review_fixes.py` 8 (each confirmed failing on the pre-fix code), `test_staff_auth.py` 20 (codes, lockout, sessions, permissions, team scope, owner by staff id, audit, static check that `app.py` calls no Store acting method, UI sign-in), `test_config_registry.py` 11 + 1 production UI test (four eyes, fingerprint binding, tamper refusal, rollback, gate failure blocks approval), `test_data_ports_domains.py` 8, `test_roster.py` 15 (incl. URGENT skips the backup, two concurrent escalation runs escalate once, a lapsed roster falls back, and the Roster/Operations pages render for permitted roles and refuse others), `test_metrics.py` 7 (metrics from the record, no patient text in the report, `ops.view` only, adapter failures counted, event allow-list, worker tick escalates).
 
 ## Previous baseline (14 Dec 2026, branch `feat/platform-manifest-ports`, ADR-008)
 

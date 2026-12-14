@@ -2,6 +2,7 @@
 import os
 import tempfile
 import unittest
+from unittest import mock
 from datetime import datetime, timedelta, timezone
 
 from asknone_hospital import roster
@@ -105,6 +106,12 @@ class Assignment(_Base):
         with self.store.connect(False) as con:
             self.assertEqual(roster.assign(con, self.store.hospital, DESK, T0).basis, "nobody_on_duty")
 
+    def test_a_lapsed_roster_falls_back_to_the_configured_contact(self):
+        self.shift("ST-005")
+        with self.store.connect(False) as con:
+            self.assertEqual(roster.assign(con, self.store.hospital, DESK, T0 + timedelta(days=3)).basis, "nobody_on_duty")
+            self.assertEqual(roster.assign(con, self.store.hospital, DESK, T0 + timedelta(days=9)).basis, "configured_contact")
+
     def test_reassigning_uses_the_roster_of_the_new_team(self):
         self.shift("ST-009", team="Treating doctor")
         h = self.request()
@@ -129,6 +136,74 @@ class Changes(_Base):
         cov = {c["team"]: c for c in self.sup.roster_coverage(T0)}
         self.assertEqual(cov[DESK]["basis"], "roster")
         self.assertEqual({c["basis"] for c in self.sup.roster_coverage(NIGHT)}, {"nobody_on_duty"})
+
+
+class UrgentAndConcurrency(_Base):
+    def test_an_urgent_missed_accept_skips_the_backup_and_goes_up_the_chain(self):
+        team = "Emergency response team"
+        members = [a.staff_id for a in self.auth.list_accounts() if team in a.teams]
+        for i, sid in enumerate(members):
+            self.shift(sid, team=team, role="primary" if i == 0 else "backup")
+        h = self.request("my father has chest pain and is sweating")
+        self.assertEqual((h["priority"], h["assignment_basis"]), ("URGENT", "roster"))
+        self.store.escalate_overdue(T0 + timedelta(minutes=20))
+        h = self.store.get_handoff(h["id"])
+        self.assertEqual((h["assigned_to"], h["escalation_level"]), (self.store.hospital.escalation_chain[0], 1))
+        self.assertNotIn("handoff.reassigned_within_team", self.events(h["id"]))
+
+    def test_two_concurrent_escalation_runs_escalate_once(self):
+        """The worker and a page render may run escalate_overdue at the same moment (ADR-013)."""
+        import threading
+        hid = self.request()["id"]
+        later = T0 + timedelta(hours=3)
+        stores = [Store(self.store.db_path) for _ in range(2)]
+        barrier = threading.Barrier(2)
+
+        def run(st):
+            barrier.wait()
+            st.escalate_overdue(later)
+        threads = [threading.Thread(target=run, args=(st,)) for st in stores]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        self.assertEqual(self.store.get_handoff(hid)["escalation_level"], 1)
+        self.assertEqual(self.events(hid).count("handoff.escalated"), 1)
+
+
+class Pages(unittest.TestCase):
+    """The Roster and Operations staff pages render for the roles that may see them, and refuse the others."""
+
+    def render(self, staff_id, nav):
+        from streamlit.testing.v1 import AppTest
+        from tests.auth_helpers import mint_staff_token
+        with tempfile.TemporaryDirectory() as tmp:
+            db = os.path.join(tmp, "ui.db")
+            with mock.patch.dict(os.environ, {"ASKNONE_DB_PATH": db, "ASKNONE_USE_LLM": "0"}):
+                token = mint_staff_token(staff_id, db)
+                at = AppTest.from_file(os.path.join(os.path.dirname(__file__), "..", "app.py"), default_timeout=60)
+                at.session_state["view"] = "app"
+                at.session_state["nav"] = nav
+                at.session_state["staff_token"] = token
+                at.run()
+                self.assertFalse(at.exception, [e.value for e in at.exception])
+                return at
+
+    def test_supervisor_sees_roster_and_operations(self):
+        at = self.render("ST-012", "🗓️ Roster")
+        self.assertTrue(any("Roster" in h.value for h in at.subheader))
+        at.button(key="roster_seed").click().run()
+        self.assertFalse(at.exception, [e.value for e in at.exception])
+        at = self.render("ST-012", "📈 Operations")
+        self.assertTrue(any("Operations" in h.value for h in at.subheader))
+
+    def test_auditor_sees_operations_and_a_coordinator_does_not(self):
+        at = self.render("ST-015", "📈 Operations")
+        self.assertTrue(any("Operations" in h.value for h in at.subheader))
+        at = self.render("ST-005", "📈 Operations")
+        self.assertTrue(any("supervisor or auditor" in i.value for i in at.info))
+        at = self.render("ST-005", "🗓️ Roster")
+        self.assertTrue(any("supervisor or auditor" in i.value for i in at.info))
 
 
 if __name__ == "__main__":
