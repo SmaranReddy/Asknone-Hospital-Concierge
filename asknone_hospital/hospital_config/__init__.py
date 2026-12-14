@@ -332,10 +332,13 @@ def validate(raw) -> list:
     return p
 
 
-def production_blockers(cfg: "HospitalConfig") -> list:
-    """Why a VALID manifest still must not serve production. Shared by the startup guard and the release gate."""
+def production_blockers(cfg: "HospitalConfig", check_self_declared: bool = True) -> list:
+    """Why a VALID manifest still must not serve production. Shared by the startup guard, the registry and the release gate.
+
+    The file's own `approval` block is only a declaration (ADR-010): the registry records real approvals, so it passes
+    check_self_declared=False and checks its approval records instead."""
     problems = []
-    if not cfg.approved:
+    if check_self_declared and not cfg.approved:
         problems.append(f"hospital manifest {cfg.hospital_id} {cfg.config_version}: approval status is {cfg.approval.get('status')!r}, "
                         "not 'approved' (demo roster, SLAs and escalation are not hospital policy)")
     synthetic = sorted(d for d, pol in cfg.data_domains.items() if pol.adapter == "prototype_record")

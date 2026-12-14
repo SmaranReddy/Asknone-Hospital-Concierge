@@ -61,3 +61,30 @@ def mint_staff_token(staff_id=SUPERVISOR, db_path=None) -> str:
     staff_auth, err = staff_runtime.build(Store(db_path))
     assert staff_auth is not None, err
     return staff_auth._issue_session(staff_id)
+
+
+def seed_registry(db_path, manifest_path, provider="test-idp (synthetic)"):
+    """Write an APPROVED, ACTIVE registry version straight into a test database (ADR-010).
+
+    Test-only stand-in for a future hospital identity provider: approval rows name `provider`, which no running AskNone can
+    produce today (only 'demo' exists). Used to show what production accepts once a verified approver exists."""
+    import json as _json
+    import sqlite3
+    from asknone_hospital import config_registry, hospital_config as hc
+    cfg = hc.load(manifest_path)
+    con = sqlite3.connect(db_path)
+    try:
+        config_registry.ensure_schema(con)
+        now = "2026-12-14T09:00:00+00:00"
+        con.execute("""INSERT INTO config_versions(fingerprint,hospital_id,config_version,content_json,status,proposed_by,proposed_by_label,
+            proposed_at,proposal_note,gate_passed,gate_report_json,changed_sections_json) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
+                    (cfg.fingerprint, cfg.hospital_id, cfg.config_version, _json.dumps(cfg.raw, sort_keys=True), "APPROVED",
+                     "ST-T01", "Test proposer (synthetic)", now, "test", 1, "[]", "[]"))
+        con.execute("""INSERT INTO config_approvals(fingerprint,staff_id,staff_label,provider,decision,note,decided_at)
+            VALUES(?,?,?,?,?,?,?)""", (cfg.fingerprint, "ST-T02", "Test approver (synthetic)", provider, "APPROVE", "test", now))
+        con.execute("""INSERT INTO config_activations(fingerprint,hospital_id,staff_id,staff_label,provider,reason,activated_at)
+            VALUES(?,?,?,?,?,?,?)""", (cfg.fingerprint, cfg.hospital_id, "ST-T01", "Test proposer (synthetic)", provider, "test", now))
+        con.commit()
+    finally:
+        con.close()
+    return cfg

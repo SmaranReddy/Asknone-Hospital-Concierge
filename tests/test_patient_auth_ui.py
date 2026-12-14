@@ -268,8 +268,11 @@ class SignInUi(unittest.TestCase):
 
 
 class Surfaces(unittest.TestCase):
-    def run_app(self, env, **state):
+    def run_app(self, env, seed=None, seed_provider="test-idp (synthetic)", **state):
         with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, {"ASKNONE_DB_PATH": os.path.join(tmp, "s.db"), **env}):
+            if seed:                                    # an approved, active registry version (ADR-010)
+                from tests.auth_helpers import seed_registry
+                seed_registry(os.path.join(tmp, "s.db"), seed, seed_provider)
             at = AppTest.from_file(APP, default_timeout=60)
             for k, v in state.items():
                 at.session_state[k] = v
@@ -284,23 +287,34 @@ class Surfaces(unittest.TestCase):
         self.assertEqual(len(at.text_input) + len(at.chat_input) + len(at.button), 0)
 
     def test_production_configuration_without_providers_fails_closed(self):
-        # An approved, non-synthetic hospital manifest (ADR-008) so the startup guard passes and the provider layer is what fails closed.
+        # A non-synthetic hospital configuration approved and activated in the registry by a (test) verified identity (ADR-010), so
+        # the startup guard passes and the provider layer is what fails closed.
         at = self.run_app({"ASKNONE_ENV": "production", "ASKNONE_OTP_MODE": "provider", "ASKNONE_IDENTITY_MODE": "hospital",
-                           "ASKNONE_AUTH_SECRET": "s" * 40,
-                           "ASKNONE_HOSPITAL_CONFIG": os.path.join(os.path.dirname(__file__), "fixtures", "hospital_b", "manifest.json")})
+                           "ASKNONE_AUTH_SECRET": "s" * 40},
+                          seed=os.path.join(os.path.dirname(__file__), "fixtures", "hospital_b", "manifest.json"))
         self.assertFalse(at.exception)
         self.assertTrue(any("not available" in e.value for e in at.error))
         self.assertEqual([t.key for t in at.text_input], [])                    # no sign-in form
         self.assertFalse([b for b in at.button if b.key == "open_staff_console"])
 
-    def test_production_refuses_the_demo_hospital_manifest(self):
-        at = self.run_app({"ASKNONE_ENV": "production", "ASKNONE_OTP_MODE": "provider", "ASKNONE_IDENTITY_MODE": "hospital",
-                           "ASKNONE_AUTH_SECRET": "s" * 40})                    # no ASKNONE_HOSPITAL_CONFIG: the bundled demo manifest
-        self.assertFalse(at.exception)
-        self.assertTrue(any("refused to start" in e.value for e in at.error))
-        page = " ".join(str(getattr(el, "value", "")) for el in list(at.error) + list(at.markdown))
-        self.assertIn("approval status is 'demo'", page)
-        self.assertEqual(len(at.text_input) + len(at.chat_input), 0)
+    def test_production_refuses_unapproved_or_self_declared_configuration(self):
+        base = {"ASKNONE_ENV": "production", "ASKNONE_OTP_MODE": "provider", "ASKNONE_IDENTITY_MODE": "hospital",
+                "ASKNONE_AUTH_SECRET": "s" * 40}
+        b = os.path.join(os.path.dirname(__file__), "fixtures", "hospital_b", "manifest.json")
+        cases = (
+            ({**base, "ASKNONE_CONFIG_SOURCE": "file", "ASKNONE_HOSPITAL_CONFIG": b}, None, "demo", "self-declared"),
+            (base, None, "demo", "no hospital configuration has been approved"),               # empty registry
+            (base, b, "demo", "demo staff sign-in"),                                           # approved by a demo account
+            (base, os.path.join(os.path.dirname(APP), "config", "hospitals", "demo-hospital", "manifest.json"),
+             "test-idp (synthetic)", "prototype_record"),                                      # synthetic data adapters
+        )
+        for env, seed, provider, reason in cases:
+            at = self.run_app(env, seed=seed, seed_provider=provider)
+            self.assertFalse(at.exception, reason)
+            page = " ".join(e.value for e in at.error)
+            self.assertIn("refused to start", page, reason)
+            self.assertIn(reason, page)
+            self.assertEqual(len(at.text_input) + len(at.chat_input), 0, reason)
 
     def test_patient_only_surface_has_no_staff_sections(self):
         at = self.run_app({"ASKNONE_APP_SURFACE": "patient"}, view="app", nav=STAFF_NAV)

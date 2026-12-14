@@ -10,6 +10,8 @@
   ASKNONE_STAFF_AUTH      off | demo | oidc             (default: demo in development, off in production; production refuses demo;
                           oidc is not built, so it is refused everywhere. ADR-009)
   ASKNONE_STAFF_DIRECTORY path to the staff directory (default: config/hospitals/<hospital-id>/staff_directory.json)
+  ASKNONE_CONFIG_SOURCE   file | registry            (default: file in development, registry in production; production refuses
+                          file: a manifest's own approval block is self-declared. ADR-010)
   ASKNONE_HOSPITAL_CONFIG path to the hospital manifest (default: the bundled demo manifest; production: must be 'approved'
                           and must not serve any data domain from the synthetic prototype_record adapter). ADR-008.
 
@@ -107,7 +109,13 @@ def validate_startup(env=None) -> list:
             check(env)
         except StartupError as exc:
             problems.append(str(exc))
-    manifest, manifest_problems = _manifest(env)
+    from .. import config_registry
+    try:
+        config_source = config_registry.source(env)
+    except StartupError as exc:
+        problems.append(str(exc))
+        config_source = None
+    manifest, manifest_problems = _manifest(env) if config_source == "file" else (None, [])
     problems += manifest_problems
     if problems:
         return problems
@@ -126,8 +134,9 @@ def validate_startup(env=None) -> list:
             problems.append("production refuses ASKNONE_STAFF_AUTH=demo: fabricated staff accounts are not hospital-verified")
         if (_env(env).get("ASKNONE_DEMO_OPERATOR_KEY") or "").strip():
             problems.append("production refuses ASKNONE_DEMO_OPERATOR_KEY: there is no demo code panel in production")
-        from .. import hospital_config
-        problems += [f"production refuses {p}" for p in hospital_config.production_blockers(manifest)]
+        if config_source != "registry":
+            problems.append("production refuses ASKNONE_CONFIG_SOURCE=file: a manifest's approval block is self-declared; "
+                            "production serves only a configuration approved and activated in the registry (ADR-010)")
     return problems
 
 

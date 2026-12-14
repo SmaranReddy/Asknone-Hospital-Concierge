@@ -47,7 +47,10 @@ def gate(manifest_path, target="development") -> dict:
                             "checks": [{"name": c.name, "passed": c.passed, "detail": c.detail} for c in checks]})
     if target == "production":
         blockers = hospital_config.production_blockers(cfg)
-        report["steps"].append({"step": "production_readiness", "passed": not blockers, "problems": blockers})
+        # Eligibility only: a file cannot authorise itself. Production serves a version only after an authenticated approver signs
+        # its fingerprint in the registry (ADR-010); this step says whether the content could be approved for production.
+        report["steps"].append({"step": "production_readiness", "passed": not blockers, "problems": blockers,
+                                "note": "eligibility for registry approval; the file's approval block is not authorisation"})
     report["passed"] = all(s["passed"] for s in report["steps"])
     return report
 

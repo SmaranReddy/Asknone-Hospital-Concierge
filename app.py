@@ -17,7 +17,7 @@ from asknone_hospital.storage import Store
 from asknone_hospital.staff import runtime as staff_runtime
 from asknone_hospital.staff.scope import StaffAuthRequired, StaffForbidden, StaffScope
 from asknone_hospital.mimic import link as mimic_link
-from ui import components, concierge, landing, mimic_view, patient_login, staff_login, visitor_widget
+from ui import components, concierge, config_admin, landing, mimic_view, patient_login, staff_login, visitor_widget
 from ui.theme import inject_css
 
 st.set_page_config(page_title="Full screen Model website", page_icon="🏥", layout="wide")
@@ -54,8 +54,19 @@ hr { border-color: #2a3946; }
 """, unsafe_allow_html=True)
 inject_css()   # scoped design system for the patient concierge, brand bar and sidebar (ui/theme.py)
 
+# Which hospital configuration this process serves (ADR-010): the manifest file (development), or the version approved and
+# activated in the registry (required in production). The registry is re-read on every request, so an activation or a
+# rollback takes effect on the next click; a file edit never reaches a registry-mode process.
+from asknone_hospital import config_registry
+from asknone_hospital.storage import default_db_path
+_hospital = None
+if config_registry.source() == "registry":
+    _hospital, _registry_problems = config_registry.runtime_hospital(default_db_path())
+    if _registry_problems:
+        st.error("AskNone refused to start: " + "; ".join(_registry_problems))
+        st.stop()
 try:
-    store = Store()
+    store = Store(hospital=_hospital)
 except Exception as exc:  # database cannot be opened/migrated: show a clear message instead of a traceback
     st.error(f"The local demo database could not be opened: {exc}")
     st.stop()
@@ -221,6 +232,8 @@ st.markdown(components.brand_bar(DEMO_NOTICE + (" Demo mode is on: hospital info
                                                 "doctor timetables is invented." if demo.enabled() else "")), unsafe_allow_html=True)
 
 NAV = ["💬 Patient & family", "🧑‍⚕️ Staff console", "🧭 Patient journey", "📋 Audit & boundaries"]
+CONFIG_NAV = "⚙️ Hospital configuration"
+NAV.append(CONFIG_NAV)
 DEMO_CODES_NAV = "🔑 Demo sign-in codes (operator)"
 if auth_settings.otp_mode() == "demo":   # demo mode only; never in production (the startup guard refuses demo codes there)
     NAV.append(DEMO_CODES_NAV)
@@ -554,6 +567,10 @@ if staff and nav == NAV[3]:
             st.caption(f"Last problem ({llm['last_error_at']} UTC): {llm['last_error']}")
     st.markdown("### Patient records")
     st.dataframe([{"ID":p["id"],"Patient":p["name"],"Specialty":p["specialty"],"Stage":f"{p['stage']}/8 · {p['stage_name']}","Accountable role":p["stage_owner"]} for p in patients], width="stretch", hide_index=True)
+
+# ---------- Hospital configuration governance (ADR-010) ----------
+if staff and nav == CONFIG_NAV:
+    config_admin.render(staff, store)
 
 # ---------- MIMIC-IV demo test data (internal staff view; only when switched on) ----------
 if staff and mimic.enabled() and nav == MIMIC_NAV and staff.can("patient.view_all"):

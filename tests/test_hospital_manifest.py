@@ -198,12 +198,16 @@ class ProductionGuard(unittest.TestCase):
     PROD = {"ASKNONE_ENV": "production", "ASKNONE_OTP_MODE": "provider", "ASKNONE_IDENTITY_MODE": "hospital",
             "ASKNONE_APP_SURFACE": "patient", "ASKNONE_AUTH_SECRET": "p" * 40}
 
-    def test_production_refuses_the_demo_manifest_and_synthetic_adapters(self):
-        problems = settings.validate_startup(self.PROD)
+    def test_the_demo_manifest_and_synthetic_adapters_are_production_blockers(self):
+        # ADR-010: production no longer reads the file at startup (a file's approval is self-declared); these blockers are applied
+        # to the registry's active version instead (tests/test_config_registry.py, Production).
+        problems = hc.production_blockers(hc.default())
         self.assertTrue(any("approval status is 'demo'" in p for p in problems), problems)
         self.assertTrue(any("prototype_record" in p for p in problems), problems)
+        self.assertTrue(any("self-declared" in p for p in settings.validate_startup({**self.PROD, "ASKNONE_CONFIG_SOURCE": "file"})))
 
-    def test_production_accepts_an_approved_manifest_without_synthetic_adapters(self):
+    def test_an_approved_manifest_without_synthetic_adapters_is_eligible(self):
+        self.assertEqual(hc.production_blockers(hc.load(HOSPITAL_B)), [])
         self.assertEqual(settings.validate_startup({**self.PROD, hc.ENV_VAR: HOSPITAL_B}), [])
 
     def test_a_draft_manifest_is_refused_in_production_even_with_real_adapters(self):
