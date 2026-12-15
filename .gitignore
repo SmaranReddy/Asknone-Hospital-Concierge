@@ -25,3 +25,10 @@ data/*.sqlite-*
 data/*identity*.json
 data/*otp*.jsonl
 *.otp-outbox.jsonl
+
+# Quarantined datasets (ADR-015): never into git
+data/quarantine/
+
+# Synthetic hospital environment: generated output and the downloaded Synthea jar stay local (DATASETS.md)
+data/synthetic/
+tools/synthea/*.jar

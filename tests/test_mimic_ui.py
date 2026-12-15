@@ -15,6 +15,18 @@ from asknone_hospital import mimic
 from asknone_hospital.mimic import importer
 from tests import mimic_fixture as fx
 
+
+def setUpModule():
+    # ADR-015: MIMIC is quarantined. These tests exercise the quarantined CODE against the FABRICATED fixture only (never MIMIC
+    # data); the lock is lifted inside this test process alone. No setting can do this in a running app.
+    global _quarantine_patch
+    _quarantine_patch = mock.patch.object(mimic, "QUARANTINED", False)
+    _quarantine_patch.start()
+
+
+def tearDownModule():
+    _quarantine_patch.stop()
+
 ROOT = Path(__file__).resolve().parent.parent
 
 

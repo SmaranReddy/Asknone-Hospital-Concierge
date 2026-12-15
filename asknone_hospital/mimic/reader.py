@@ -16,6 +16,7 @@ from datetime import datetime
 from pathlib import Path
 
 from . import db_path as _configured_path
+from . import require_not_quarantined
 
 # The brief's priorities. Detailed clinical tables are summarised as counts only.
 EVENT_COUNT_TABLES = {
@@ -57,6 +58,7 @@ def time_sort_key(value):
 
 class MimicReader:
     def __init__(self, path=None):
+        require_not_quarantined()                                # ADR-015: no read of any MIMIC file while quarantined
         path = Path(path) if path else _configured_path()
         if path is None or not Path(path).is_file():
             raise MimicUnavailable("MIMIC-IV demo database not found (set ASKNONE_MIMIC_DB_PATH; see MIMIC_IMPORT_GUIDE.md)")

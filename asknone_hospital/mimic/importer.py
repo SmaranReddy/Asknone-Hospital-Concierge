@@ -283,6 +283,8 @@ def validate(con):
 
 def run(source, db=DEFAULT_DB, force=False, only=None, verify=True):
     """Import every CSV under `source` into `db`. Returns the report dict (counts only)."""
+    from . import require_not_quarantined
+    require_not_quarantined()                                    # ADR-015: the importer is quarantined
     source, db = Path(source).resolve(), Path(db).resolve()
     if not source.is_dir():
         raise FileNotFoundError(f"source folder not found: {source}")

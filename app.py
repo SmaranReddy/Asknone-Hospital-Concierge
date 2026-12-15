@@ -280,6 +280,8 @@ with st.sidebar:
         set_view("landing")
         st.rerun()
     nav = st.radio("Navigate", NAV_SHOWN, key="nav", label_visibility="collapsed")   # the four former tabs, in the collapsible sidebar
+    if staff_allowed and mimic.requested() and not mimic.enabled():   # ADR-015: a refusal the operator can see, never silence
+        st.error(mimic.QUARANTINE_REASON, icon="⛔")
     st.markdown("---")
     if not STAFF_ONLY:
         st.markdown("<div class='an-side-title'>Concierge</div>", unsafe_allow_html=True)

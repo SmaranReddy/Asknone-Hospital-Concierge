@@ -15,11 +15,25 @@ from unittest import mock
 from streamlit.testing.v1 import AppTest
 
 import tests.apptest_compat  # noqa: F401
+from asknone_hospital import mimic
 from asknone_hospital.mimic import access, importer, link
 from asknone_hospital.mimic.access import AccessDenied, AccessPolicy, PolicyError, ScopedMimicReader
 from asknone_hospital.mimic.reader import LAB_PAGE_MAX, MimicReader, parse_time
 from asknone_hospital.storage import Store
 from tests import mimic_fixture as fx
+
+
+def setUpModule():
+    # ADR-015: MIMIC is quarantined. These tests exercise the quarantined CODE against the FABRICATED fixture only (never MIMIC
+    # data); the lock is lifted inside this test process alone. No setting can do this in a running app.
+    global _quarantine_patch
+    _quarantine_patch = mock.patch.object(mimic, "QUARANTINED", False)
+    _quarantine_patch.start()
+
+
+def tearDownModule():
+    _quarantine_patch.stop()
+
 
 ROOT = Path(__file__).resolve().parents[1]
 ALL_PATIENTS = ["MIMIC-P-001", "MIMIC-P-002", "MIMIC-P-003", "MIMIC-P-004", "MIMIC-P-005"]

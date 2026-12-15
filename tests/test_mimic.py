@@ -19,6 +19,18 @@ from tests import mimic_fixture as fx
 from tests.test_llm_wire import Wire, message
 from tests.test_scenarios_with_llm import friendly_model
 
+
+def setUpModule():
+    # ADR-015: MIMIC is quarantined. These tests exercise the quarantined CODE against the FABRICATED fixture only (never MIMIC
+    # data); the lock is lifted inside this test process alone. No setting can do this in a running app.
+    global _quarantine_patch
+    _quarantine_patch = mock.patch.object(mimic, "QUARANTINED", False)
+    _quarantine_patch.start()
+
+
+def tearDownModule():
+    _quarantine_patch.stop()
+
 ROOT = Path(__file__).resolve().parents[1]
 T0 = datetime(2026, 12, 3, 9, 0, tzinfo=timezone.utc)
 
@@ -211,6 +223,38 @@ class ReaderTests(MimicBase):
             self.assertFalse(mimic.enabled())
         with mock.patch.dict(os.environ, {"ASKNONE_MIMIC_DB_PATH": str(self.db)}):
             self.assertTrue(mimic.enabled())
+
+
+class QuarantineTests(MimicBase):
+    """ADR-015: the project owner is not authorised to use MIMIC for AskNone. The lock is code-level; nothing lifts it at runtime."""
+
+    def test_setting_the_path_does_not_enable_mimic_while_quarantined(self):
+        with mock.patch.object(mimic, "QUARANTINED", True), mock.patch.dict(os.environ, {"ASKNONE_MIMIC_DB_PATH": str(self.db)}):
+            self.assertTrue(mimic.requested())
+            self.assertIsNone(mimic.db_path())
+            self.assertFalse(mimic.enabled())
+
+    def test_reader_and_importer_refuse_while_quarantined(self):
+        with mock.patch.object(mimic, "QUARANTINED", True):
+            with self.assertRaises(mimic.Quarantined):
+                MimicReader(self.db)
+            with self.assertRaises(mimic.Quarantined):
+                importer.run(fx.write(Path(self.tmp.name) / "src2"), Path(self.tmp.name) / "again.sqlite")
+
+    def test_the_shipped_code_is_quarantined_and_has_no_environment_override(self):
+        src = (Path(mimic.__file__)).read_text(encoding="utf-8")
+        self.assertIn("\nQUARANTINED = True\n", src)
+        self.assertNotIn("environ.get(\"ASKNONE_MIMIC_QUARANTINE", src)
+
+    def test_import_and_validate_scripts_refuse_while_quarantined(self):
+        import importlib.util
+        root = Path(__file__).resolve().parents[1]
+        for name in ("import_mimic", "validate_mimic"):
+            spec = importlib.util.spec_from_file_location(name, root / "scripts" / f"{name}.py")
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+            with mock.patch.object(mimic, "QUARANTINED", True), mock.patch("sys.argv", [name, "--source", str(self.tmp.name)]):
+                self.assertEqual(module.main(), 3)
 
 
 class LinkTests(MimicBase):

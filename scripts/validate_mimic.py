@@ -345,6 +345,10 @@ def run(db, source=None):
 
 
 def main():
+    from asknone_hospital import mimic as _mimic
+    if _mimic.QUARANTINED:                                       # ADR-015: refuse before reading any file
+        print("REFUSED: " + _mimic.QUARANTINE_REASON)
+        return 3
     ap = argparse.ArgumentParser()
     ap.add_argument("--db", default=str(ROOT / "data" / "mimic_iv_demo.sqlite"))
     ap.add_argument("--source")

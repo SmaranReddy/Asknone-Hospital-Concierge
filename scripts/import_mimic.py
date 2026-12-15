@@ -18,6 +18,10 @@ from asknone_hospital.mimic import DEFAULT_DB, importer  # noqa: E402
 
 
 def main(argv=None):
+    from asknone_hospital import mimic as _mimic
+    if _mimic.QUARANTINED:                                       # ADR-015: refuse before reading any file
+        print("REFUSED: " + _mimic.QUARANTINE_REASON)
+        return 3
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--source", required=True, help="folder that contains hosp/, icu/ and SHA256SUMS.txt")
     ap.add_argument("--db", default=str(DEFAULT_DB))
