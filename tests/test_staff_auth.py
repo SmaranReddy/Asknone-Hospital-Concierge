@@ -104,13 +104,18 @@ class SignIn(_Base):
 
 
 class Configuration(unittest.TestCase):
-    def test_production_refuses_demo_staff_sign_in_and_oidc_is_not_pretended(self):
+    def test_production_refuses_demo_staff_sign_in_and_unconfigured_oidc(self):
         PROD = {"ASKNONE_ENV": "production", "ASKNONE_OTP_MODE": "provider", "ASKNONE_IDENTITY_MODE": "hospital",
                 "ASKNONE_AUTH_SECRET": "p" * 40, "ASKNONE_HOSPITAL_CONFIG": str(ROOT / "tests/fixtures/hospital_b/manifest.json")}
         prod = {**PROD, "ASKNONE_STAFF_AUTH": "demo"}
         self.assertEqual(settings.validate_startup(PROD), [])
         self.assertTrue(any("ASKNONE_STAFF_AUTH=demo" in p for p in settings.validate_startup(prod)))
-        self.assertTrue(any("oidc" in p for p in settings.validate_startup({"ASKNONE_STAFF_AUTH": "oidc"})))
+        # OIDC is now implemented (ADR-009): instead of "refused everywhere", the production staff surface refuses to start until
+        # the identity provider is fully configured, and development reports the gap when building StaffAuth (no demo fallback).
+        staff_prod = {k: v for k, v in PROD.items() if k not in ("ASKNONE_OTP_MODE", "ASKNONE_IDENTITY_MODE")}
+        problems = settings.validate_startup({**staff_prod, "ASKNONE_APP_SURFACE": "staff", "ASKNONE_STAFF_AUTH": "oidc",
+                                              "ASKNONE_CONFIG_SOURCE": "registry"})
+        self.assertTrue(any("[auth]" in p for p in problems), problems)
         self.assertEqual(settings.staff_auth_mode({"ASKNONE_ENV": "production"}), "off")
         with tempfile.TemporaryDirectory() as tmp:
             store = Store(os.path.join(tmp, "p.db"))

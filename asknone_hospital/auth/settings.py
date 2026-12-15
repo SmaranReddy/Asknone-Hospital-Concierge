@@ -4,11 +4,14 @@
   ASKNONE_OTP_MODE        demo | provider               (production: must be provider; "development" is accepted as "demo")
   ASKNONE_IDENTITY_MODE   demo | hospital               (production: must be hospital; "development" is accepted as "demo")
   ASKNONE_DEMO_OTP_CONSOLE  1 (default) prints demo codes to the server console for the local operator; 0 turns that off
-  ASKNONE_APP_SURFACE     all | patient                 (production: must be patient; 'all' adds the unauthenticated staff sections)
+  ASKNONE_APP_SURFACE     all | patient | staff         (production: patient or staff, deployed separately; 'all' (local demo:
+                          patient sign-in + staff sections in one process) is refused in production. 'staff' serves only the
+                          staff sections and, in production, requires ASKNONE_STAFF_AUTH=oidc fully configured)
   ASKNONE_AUTH_SECRET     HMAC key for OTP and phone hashes (production: required, at least 32 characters)
   ASKNONE_SESSION_IDLE_MINUTES (default 15) · ASKNONE_SESSION_ABSOLUTE_HOURS (default 8)
-  ASKNONE_STAFF_AUTH      off | demo | oidc             (default: demo in development, off in production; production refuses demo;
-                          oidc is not built, so it is refused everywhere. ADR-009)
+  ASKNONE_STAFF_AUTH      off | demo | oidc             (default: demo in development, off in production; production refuses demo.
+                          oidc = the hospital identity provider via st.login (staff/oidc.py): needs the [auth] secrets section,
+                          ASKNONE_STAFF_OIDC_ISSUER and vetted library versions. ADR-009)
   ASKNONE_STAFF_DIRECTORY path to the staff directory (default: config/hospitals/<hospital-id>/staff_directory.json)
   ASKNONE_CONFIG_SOURCE   file | registry            (default: file in development, registry in production; production refuses
                           file: a manifest's own approval block is self-declared. ADR-010)
@@ -25,7 +28,7 @@ OTP_MODES = ("demo", "provider")
 IDENTITY_MODES = ("demo", "hospital")
 ALIASES = {"development": "demo"}
 DEMO_NOTICE = "DEMO MODE — TEST IDENTITY, NOT HOSPITAL-VERIFIED"
-SURFACES = ("all", "patient")
+SURFACES = ("all", "patient", "staff")
 STAFF_AUTH_MODES = ("off", "demo", "oidc")
 MIN_SECRET_LENGTH = 32
 
@@ -102,8 +105,13 @@ def session_absolute_hours(env=None) -> int:
 def validate_startup(env=None) -> list:
     """Every reason this configuration must not serve patients. Empty list = may start."""
     problems = []
-    checks = (environment, otp_mode, identity_mode, app_surface, auth_secret, session_idle_minutes, session_absolute_hours,
-              staff_auth_mode)
+    checks = [environment, app_surface, auth_secret, staff_auth_mode]
+    try:
+        serves_patients = app_surface(env) != "staff"
+    except StartupError:
+        serves_patients = True
+    if serves_patients:                       # patient sign-in settings matter only where patients sign in
+        checks += [otp_mode, identity_mode, session_idle_minutes, session_absolute_hours]
     for check in checks:
         try:
             check(env)
@@ -120,12 +128,26 @@ def validate_startup(env=None) -> list:
     if problems:
         return problems
     if is_production(env):
-        if otp_mode(env) != "provider":
-            problems.append("production refuses ASKNONE_OTP_MODE=demo: codes would not be delivered by an approved SMS provider")
-        if identity_mode(env) != "hospital":
-            problems.append("production refuses ASKNONE_IDENTITY_MODE=demo: the fabricated demo accounts are not hospital-verified")
-        if app_surface(env) != "patient":
-            problems.append("production refuses ASKNONE_APP_SURFACE=all: the staff sections have no authentication")
+        surface = app_surface(env)
+        if surface == "all":
+            problems.append("production refuses ASKNONE_APP_SURFACE=all: deploy the patient surface and the staff surface separately")
+        if surface == "patient":
+            if otp_mode(env) != "provider":
+                problems.append("production refuses ASKNONE_OTP_MODE=demo: codes would not be delivered by an approved SMS provider")
+            if identity_mode(env) != "hospital":
+                problems.append("production refuses ASKNONE_IDENTITY_MODE=demo: the fabricated demo accounts are not hospital-verified")
+            if staff_auth_mode(env) != "off":
+                problems.append("production refuses staff sign-in on the patient surface: the staff surface is a separate deployment, "
+                                "so the identity-provider client and its secret never reach the patient-facing process")
+        if surface == "staff":
+            if staff_auth_mode(env) != "oidc":
+                problems.append("the production staff surface needs ASKNONE_STAFF_AUTH=oidc (the hospital identity provider)")
+            else:
+                from ..staff import oidc
+                _cfg, oidc_problems = oidc.validate(oidc.read_auth_section(), env, production=True)
+                problems += oidc_problems
+        if (_env(env).get("AUTHLIB_INSECURE_TRANSPORT") or "").strip():
+            problems.append("production refuses AUTHLIB_INSECURE_TRANSPORT: identity traffic must use HTTPS")
         if (_env(env).get("ASKNONE_DEV_OTP_OUTBOX") or "").strip():
             problems.append("production refuses ASKNONE_DEV_OTP_OUTBOX: codes must never be written to a file")
         if (_env(env).get("ASKNONE_DEMO_IDENTITY_FILE") or "").strip():
@@ -141,14 +163,10 @@ def validate_startup(env=None) -> list:
 
 
 def staff_auth_mode(env=None) -> str:
-    """How staff sign in (ADR-009). 'oidc' is the planned hospital identity-provider route: it is not built or tested, so it is
-    refused rather than half-working."""
+    """How staff sign in (ADR-009): off | demo | oidc. Whether oidc is fully configured is checked by staff/oidc.validate (at
+    startup in production, and by staff/runtime.build everywhere)."""
     default = "off" if is_production(env) else "demo"
-    mode = _choice(env, "ASKNONE_STAFF_AUTH", STAFF_AUTH_MODES, default)
-    if mode == "oidc":
-        raise StartupError("ASKNONE_STAFF_AUTH=oidc: no hospital identity-provider integration is built or tested in this build "
-                           "(ADR-009); staff sign-in cannot be offered")
-    return mode
+    return _choice(env, "ASKNONE_STAFF_AUTH", STAFF_AUTH_MODES, default)
 
 
 def _manifest(env=None):

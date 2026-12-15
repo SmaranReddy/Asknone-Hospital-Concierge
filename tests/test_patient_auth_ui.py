@@ -268,7 +268,11 @@ class SignInUi(unittest.TestCase):
 
 
 class Surfaces(unittest.TestCase):
-    def run_app(self, env, seed=None, seed_provider="test-idp (synthetic)", **state):
+    def run_app(self, env, seed=None, seed_provider=None, **state):
+        from tests.auth_helpers import TEST_ISSUER
+        seed_provider = seed_provider or f"oidc:{TEST_ISSUER}"
+        if env.get("ASKNONE_ENV") == "production":       # the issuer whose approvals production trusts (ADR-009/010)
+            env = {"ASKNONE_STAFF_OIDC_ISSUER": TEST_ISSUER, **env}
         with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, {"ASKNONE_DB_PATH": os.path.join(tmp, "s.db"), **env}):
             if seed:                                    # an approved, active registry version (ADR-010)
                 from tests.auth_helpers import seed_registry
@@ -305,8 +309,9 @@ class Surfaces(unittest.TestCase):
             ({**base, "ASKNONE_CONFIG_SOURCE": "file", "ASKNONE_HOSPITAL_CONFIG": b}, None, "demo", "self-declared"),
             (base, None, "demo", "no hospital configuration has been approved"),               # empty registry
             (base, b, "demo", "demo staff sign-in"),                                           # approved by a demo account
+            (base, b, "oidc:http://localhost:8790", "other than ASKNONE_STAFF_OIDC_ISSUER"),    # approved via a test provider
             (base, os.path.join(os.path.dirname(APP), "config", "hospitals", "demo-hospital", "manifest.json"),
-             "test-idp (synthetic)", "prototype_record"),                                      # synthetic data adapters
+             None, "prototype_record"),                                                        # synthetic data adapters
         )
         for env, seed, provider, reason in cases:
             at = self.run_app(env, seed=seed, seed_provider=provider)
@@ -321,6 +326,28 @@ class Surfaces(unittest.TestCase):
         self.assertFalse(at.exception)
         self.assertEqual(at.sidebar.radio(key="nav").options, ["💬 Patient & family"])
         self.assertEqual(len(at.metric), 0)
+
+    def test_staff_only_surface_never_shows_patient_views(self):
+        """ADR-009: the staff deployment has no patient sign-in, landing page or patient chat, whatever the session says."""
+        for state in ({}, {"view": "select"}, {"view": "landing"}, {"nav": "💬 Patient & family"}, {"auth_token": "planted"}):
+            at = self.run_app({"ASKNONE_APP_SURFACE": "staff"}, **state)
+            self.assertFalse(at.exception, state)
+            self.assertEqual(at.session_state["view"], "app", state)
+            options = at.sidebar.radio(key="nav").options
+            self.assertNotIn("💬 Patient & family", options, state)
+            self.assertEqual(options[0], STAFF_NAV, state)
+            self.assertFalse(any("Demo sign-in codes" in o for o in options), state)
+            self.assertEqual(len(at.chat_input), 0, state)
+            self.assertTrue(any(h.value == "Staff sign-in" for h in at.subheader), state)
+            self.assertEqual(len(at.metric), 0, state)                    # no staff data before a staff session
+
+    def test_production_staff_surface_without_genuine_sign_in_refuses_to_serve(self):
+        at = self.run_app({"ASKNONE_ENV": "production", "ASKNONE_APP_SURFACE": "staff", "ASKNONE_STAFF_AUTH": "oidc",
+                           "ASKNONE_AUTH_SECRET": "s" * 40, "ASKNONE_CONFIG_SOURCE": "registry"},
+                          seed=os.path.join(os.path.dirname(__file__), "fixtures", "hospital_b", "manifest.json"))
+        self.assertFalse(at.exception)
+        self.assertTrue(any("refused to start" in e.value for e in at.error))
+        self.assertEqual(len(at.button) + len(at.text_input) + len(at.metric), 0)   # no demo fallback, no staff screens
 
 
 if __name__ == "__main__":

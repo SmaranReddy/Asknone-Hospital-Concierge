@@ -1,7 +1,9 @@
-"""Shared by the browser checks: sign a demo patient in through the real form, playing the local demo operator.
+"""Shared by the browser checks: sign a demo patient in through the real form, playing the local demo operator, and sign staff in
+through the hospital identity provider flow (ADR-009) against the localhost test provider (tests/oidc_test_idp.py).
 
 The server must run in demo mode with ASKNONE_DEV_OTP_OUTBOX pointing at the file passed here; codes are read from it, typed
-into the sign-in form and never printed.
+into the sign-in form and never printed. Staff sign-in needs ASKNONE_STAFF_AUTH=oidc with the test provider (see staff_oidc_smoke.py
+for the exact server setup); no real credentials exist anywhere in these checks.
 """
 import json
 import re
@@ -63,3 +65,32 @@ def open_staff(page, url):
     settle(page)
     page.get_by_text("🧑‍⚕️ Staff console").first.click()
     settle(page)
+
+
+def staff_console(page, url, surface="all"):
+    """Open the staff console: on the local 'all' surface through the patient sign-in screen, on the 'staff' surface directly."""
+    if surface == "staff":
+        page.goto(url)
+        expect(page.get_by_text("Staff sign-in").first).to_be_visible(timeout=60000)
+        settle(page)
+        return
+    open_staff(page, url)
+
+
+def provider_login(page, url, user, surface="all"):
+    """AskNone's sign-in button -> the test provider's page -> pick `user` -> back on AskNone (a new Streamlit session)."""
+    staff_console(page, url, surface)
+    page.get_by_role("button", name="Sign in with your hospital account").click()
+    page.wait_for_url(re.compile(r".*/authorize.*"), timeout=60000)
+    page.locator(f"#user-{user}").click()
+    page.wait_for_url(lambda u: "/authorize" not in u, timeout=60000)   # the callback: back to AskNone, or a refusal page
+    page.wait_for_load_state()
+    staff_console(page, url, surface)                  # a provider round trip ends in a new Streamlit session
+
+
+def oidc_sign_in(page, url, user, surface="all"):
+    """Hospital sign-in as test-provider `user` (e.g. "st-012"), confirming the AskNone account it maps to."""
+    provider_login(page, url, user, surface)
+    page.locator(".st-key-staff_oidc_continue button").click()
+    settle(page)
+    expect(page.get_by_role("button", name="Staff sign out")).to_be_visible(timeout=60000)

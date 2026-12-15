@@ -6,8 +6,10 @@ which is approved policy. The manifest defines the teams; the directory says who
 
 Sources:
 - demo: `config/hospitals/<id>/staff_directory.json` with `"demo": true`. Fabricated people labelled "(demo)". Refused in production.
-- hospital identity provider: NOT BUILT. In production, roles and teams must come from the hospital's directory / IdP claims
-  (ADR-009). Until one is integrated and tested, there is no production staff sign-in and the staff surface stays off.
+- hospital directory (`"demo": false`), used with OIDC sign-in (ADR-009): the same file shape, plus explicit IDENTITY BINDINGS per
+  account: `"identities": [{"issuer": "<exact iss>", "subject": "<stable subject>"}]`. A person signs in at the hospital's identity
+  provider; AskNone maps the provider's (issuer, subject) to exactly one staff account here. Roles and teams come ONLY from this
+  directory: group, role or email claims from the provider are never used for authorisation, and an email alone never maps.
 
 Roles and permissions below are a conservative DEFAULT (ADR-009 "founder decisions"): a hospital may need a different matrix.
 """
@@ -53,6 +55,7 @@ class StaffAccount:
     roles: tuple
     teams: tuple
     active: bool = True
+    identities: tuple = ()          # ((issuer, subject), ...) bound to this account for OIDC sign-in
 
     @property
     def permissions(self) -> frozenset:
@@ -77,10 +80,10 @@ def validate(raw, hospital) -> list:
         p.append(f"hospital_id {raw['hospital_id']!r} is not {hospital.hospital_id!r}")
     if not isinstance(raw["demo"], bool):
         p.append("demo must be true or false")
-    seen = set()
+    seen, bound = set(), {}
     for i, s in enumerate(raw["staff"] if isinstance(raw["staff"], list) else []):
         where = f"staff[{i}]"
-        if not isinstance(s, dict) or set(s) - {"staff_id", "display_name", "roles", "teams", "active"} or \
+        if not isinstance(s, dict) or set(s) - {"staff_id", "display_name", "roles", "teams", "active", "identities"} or \
                 not {"staff_id", "display_name", "roles", "teams"} <= set(s):
             p.append(f"{where} must have staff_id, display_name, roles, teams (and optionally active)")
             continue
@@ -99,6 +102,19 @@ def validate(raw, hospital) -> list:
             p.append(f"{where}.teams must be teams defined in the hospital manifest")
         if not isinstance(s.get("active", True), bool):
             p.append(f"{where}.active must be true or false")
+        idents = s.get("identities", [])
+        if not isinstance(idents, list):
+            p.append(f"{where}.identities must be a list")
+            idents = []
+        for j, ident in enumerate(idents):
+            if not (isinstance(ident, dict) and set(ident) == {"issuer", "subject"} and all(
+                    isinstance(ident[k], str) and ident[k].strip() and ident[k] == ident[k].strip() for k in ident)):
+                p.append(f"{where}.identities[{j}] must be {{issuer, subject}} with non-empty text and no surrounding spaces")
+                continue
+            key = (ident["issuer"], ident["subject"])
+            if key in bound:                     # one person, two accounts would defeat four-eyes approval (ADR-010)
+                p.append(f"{where}.identities[{j}] is already bound to {bound[key]}: an identity maps to exactly one account")
+            bound[key] = s.get("staff_id")
     if not isinstance(raw["staff"], list) or not raw["staff"]:
         p.append("staff must be a non-empty list")
     return p
@@ -116,6 +132,7 @@ def load(hospital, env=None):
     problems = validate(raw, hospital)
     if problems:
         raise DirectoryError(problems, path)
-    accounts = [StaffAccount(s["staff_id"], s["display_name"].strip(), tuple(s["roles"]), tuple(s["teams"]), s.get("active", True))
+    accounts = [StaffAccount(s["staff_id"], s["display_name"].strip(), tuple(s["roles"]), tuple(s["teams"]), s.get("active", True),
+                             tuple((i["issuer"], i["subject"]) for i in s.get("identities", [])))
                 for s in raw["staff"]]
     return accounts, raw["demo"]

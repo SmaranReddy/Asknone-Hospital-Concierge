@@ -190,6 +190,10 @@ class Store:
                 token_hash TEXT PRIMARY KEY, session_ref TEXT NOT NULL UNIQUE, staff_id TEXT NOT NULL REFERENCES staff_accounts(staff_id),
                 provider TEXT NOT NULL, created_at TEXT NOT NULL, last_seen_at TEXT NOT NULL, idle_expires_at TEXT NOT NULL,
                 absolute_expires_at TEXT NOT NULL, ended_at TEXT, end_reason TEXT);
+            -- OIDC identity bindings (ADR-009): the provider's (issuer, subject) -> exactly one staff account, synced from the directory.
+            CREATE TABLE IF NOT EXISTS staff_identities (
+                issuer TEXT NOT NULL, subject TEXT NOT NULL, staff_id TEXT NOT NULL REFERENCES staff_accounts(staff_id),
+                hospital_id TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 1, updated_at TEXT NOT NULL, PRIMARY KEY (issuer, subject));
             CREATE INDEX IF NOT EXISTS idx_staff_challenges ON staff_challenges(staff_key, created_at);
             CREATE INDEX IF NOT EXISTS idx_otp_phone ON otp_challenges(phone_hmac, created_at);
             CREATE INDEX IF NOT EXISTS idx_delegations_phone ON patient_delegations(attendant_phone);
@@ -202,6 +206,9 @@ class Store:
             # Migrations for databases created by earlier versions of the prototype.
             self._ensure_columns(con, "conversations", {"context_json": "TEXT", "role": "TEXT", "speaker_name": "TEXT"})
             self._ensure_columns(con, "messages", {"sender_role": "TEXT"})
+            # OIDC sessions (ADR-009): which provider login created the session (one session per login), and an opaque identity ref.
+            self._ensure_columns(con, "staff_sessions", {"login_key": "TEXT", "idp_ref": "TEXT"})
+            con.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_staff_sessions_login ON staff_sessions(login_key) WHERE login_key IS NOT NULL")
             self._ensure_columns(con, "handoffs", {
                 "stage": "INTEGER", "reason": "TEXT", "next_step": "TEXT", "due_at": "TEXT", "due_kind": "TEXT",
                 "escalation_level": "INTEGER DEFAULT 0", "assigned_person": "TEXT", "resolved_by": "TEXT",

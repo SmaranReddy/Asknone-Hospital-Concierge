@@ -6,8 +6,9 @@ every later action derives "who" from that session.
 Providers (ASKNONE_STAFF_AUTH):
 - demo: fabricated "(demo)" accounts from a demo directory. A one-time code is shown to the LOCAL OPERATOR only (server
   console; ASKNONE_DEV_OTP_OUTBOX file for browser checks); the person types it in. Refused in production.
-- oidc: the hospital identity provider (OpenID Connect, e.g. via Streamlit's st.login). NOT BUILT and never exercised against an
-  IdP, so selecting it fails closed (ADR-009 evaluates the options).
+- oidc: the hospital identity provider through OpenID Connect (Streamlit st.login + Authlib validate the token; staff/oidc.py
+  applies AskNone's policy). A verified, FRESH provider login whose (issuer, subject) is bound to an active directory account
+  becomes exactly one AskNone session (sign_in_oidc). One-time codes are refused in this mode: there is no fallback to demo.
 
 Rules (same shape as patient sign-in, PATIENT_AUTHENTICATION.md):
 - 6-digit code from `secrets`, 5 minutes, single use, at most 5 wrong attempts, 60 s between requests per account.
@@ -29,7 +30,7 @@ from pathlib import Path
 from typing import Optional
 
 from ..auth.otp import generate_code
-from . import directory
+from . import directory, oidc
 
 CODE_TTL = timedelta(minutes=5)
 MAX_ATTEMPTS = 5
@@ -90,10 +91,13 @@ class DemoStaffDelivery:
 
 class StaffAuth:
     def __init__(self, store, accounts, demo: bool, delivery, secret: bytes, clock=None, idle_minutes: int = 30,
-                 absolute_hours: int = 12):
+                 absolute_hours: int = 12, oidc_settings: Optional[oidc.OidcSettings] = None):
+        if demo and oidc_settings is not None:
+            raise ValueError("demo accounts never sign in through OIDC (ADR-009)")
         self.store = store
         self.demo = demo
-        self.provider = "demo" if demo else "directory"
+        self.oidc = oidc_settings
+        self.provider = "demo" if demo else (oidc_settings.provider_label if oidc_settings else "directory")
         self.delivery = delivery
         self._secret = secret
         self._clock = clock or (lambda: datetime.now(timezone.utc))
@@ -130,6 +134,14 @@ class StaffAuth:
             for row in con.execute("SELECT staff_id FROM staff_accounts WHERE active=1").fetchall():
                 if row["staff_id"] not in listed:
                     con.execute("UPDATE staff_accounts SET active=0, updated_at=? WHERE staff_id=?", (now, row["staff_id"]))
+            # Identity bindings mirror the directory exactly: a binding removed there stops working here at once.
+            hid = self.store.hospital.hospital_id
+            con.execute("UPDATE staff_identities SET active=0, updated_at=? WHERE hospital_id=?", (now, hid))
+            for a in accounts:
+                for issuer, subject in a.identities:
+                    con.execute("""INSERT INTO staff_identities(issuer,subject,staff_id,hospital_id,active,updated_at) VALUES(?,?,?,?,1,?)
+                        ON CONFLICT(issuer,subject) DO UPDATE SET staff_id=excluded.staff_id, hospital_id=excluded.hospital_id,
+                        active=1, updated_at=excluded.updated_at""", (issuer, subject, a.staff_id, hid, now))
 
     def account(self, staff_id: str) -> Optional[directory.StaffAccount]:
         with self.store.connect(write=False) as con:
@@ -149,7 +161,9 @@ class StaffAuth:
 
     # ---------------------------------------------------------------- sign-in
     def request_code(self, staff_id: str) -> str:
-        """'sent' (also for unknown or inactive accounts: no enumeration), or 'cooldown'."""
+        """'sent' (also for unknown or inactive accounts: no enumeration), 'cooldown', or 'unavailable' outside demo mode."""
+        if not self.demo:                       # one-time codes are a demo mechanism only; never a fallback for OIDC
+            return "unavailable"
         staff_id = (staff_id or "").strip().upper()
         now = self.now()
         acct = self.account(staff_id)
@@ -171,7 +185,9 @@ class StaffAuth:
         return "sent"
 
     def verify_code(self, staff_id: str, code: str):
-        """(status, token). status: ok | invalid | expired | locked | none."""
+        """(status, token). status: ok | invalid | expired | locked | none | unavailable (not a demo deployment)."""
+        if not self.demo:
+            return "unavailable", None
         staff_id = (staff_id or "").strip().upper()
         code = (code or "").strip()
         now = self.now()
@@ -199,17 +215,107 @@ class StaffAuth:
             return "invalid", None
         return "ok", self._issue_session(staff_id)
 
-    def _issue_session(self, staff_id: str) -> str:
+    def _issue_session(self, staff_id: str, con=None, login_key=None, idp_ref=None, absolute_cap=None) -> str:
         token = secrets.token_urlsafe(32)
         ref = "SS-" + secrets.token_hex(6)
         now = self.now()
-        with self.store.connect() as con:
-            con.execute("""INSERT INTO staff_sessions(token_hash,session_ref,staff_id,provider,created_at,last_seen_at,idle_expires_at,
-                absolute_expires_at) VALUES(?,?,?,?,?,?,?,?)""",
-                        (self._token_hash(token), ref, staff_id, self.provider, _iso(now), _iso(now), _iso(now + self.idle),
-                         _iso(now + self.absolute)))
-        self._audit(staff_id, "staff.signed_in", {"session": ref, "provider": self.provider})
+        absolute = now + self.absolute if absolute_cap is None else min(now + self.absolute, absolute_cap)
+
+        def write(c):
+            c.execute("""INSERT INTO staff_sessions(token_hash,session_ref,staff_id,provider,created_at,last_seen_at,idle_expires_at,
+                absolute_expires_at,login_key,idp_ref) VALUES(?,?,?,?,?,?,?,?,?,?)""",
+                      (self._token_hash(token), ref, staff_id, self.provider, _iso(now), _iso(now), _iso(min(now + self.idle, absolute)),
+                       _iso(absolute), login_key, idp_ref))
+            self.store._audit(c, None, None, None, f"staff-auth:{staff_id}", "staff.signed_in",
+                              {"session": ref, "provider": self.provider, **({"idp_ref": idp_ref} if idp_ref else {})})
+        if con is not None:
+            write(con)
+        else:
+            with self.store.connect() as c:
+                write(c)
         return token
+
+    # ---------------------------------------------------------------- OIDC (ADR-009)
+    def _oidc_identity(self, claims):
+        iss, sub = claims.get("iss"), claims.get(self.oidc.subject_claim)
+        return iss, sub, oidc.subject_hash(str(iss), str(sub))
+
+    def _bound_account(self, iss, sub):
+        with self.store.connect(write=False) as con:
+            row = con.execute("SELECT staff_id FROM staff_identities WHERE issuer=? AND subject=? AND hospital_id=? AND active=1",
+                              (iss, sub, self.store.hospital.hospital_id)).fetchone()
+        return self.account(row["staff_id"]) if row else None
+
+    def _oidc_check(self, claims):
+        """(status, account, reason) without side effects. status: ok | invalid | stale | replayed | unmapped | inactive."""
+        if self.oidc is None:
+            return "unavailable", None, "this deployment does not use the hospital identity provider"
+        problem = oidc.claims_problem(claims, self.oidc, self.now().timestamp())
+        if problem:
+            return problem[0], None, problem[1]
+        iss, sub, _ref = self._oidc_identity(claims)
+        with self.store.connect(write=False) as con:
+            used = con.execute("SELECT 1 FROM staff_sessions WHERE login_key=?",
+                               (oidc.login_key(iss, sub, claims["iat"], claims["nonce"]),)).fetchone()
+        if used:
+            return "replayed", None, "this sign-in has already been used; sign in again"
+        acct = self._bound_account(iss, sub)
+        if acct is None:
+            return "unmapped", None, "this identity is not linked to an AskNone staff account"
+        if not acct.active:
+            return "inactive", acct, "this staff account is not active"
+        return "ok", acct, ""
+
+    def preview_oidc(self, claims):
+        """Which AskNone account a verified login would open, so the person can confirm it is them before a session exists
+        (a compensating control for login CSRF: Streamlit does not bind OAuth state to the browser that started the login)."""
+        return self._oidc_check(claims)
+
+    def sign_in_oidc(self, claims):
+        """(status, token, reason). Consumes the provider login: one login = at most one AskNone session (atomic, unique index)."""
+        status, acct, reason = self._oidc_check(claims)
+        if status != "ok":
+            if status != "unavailable":
+                iss, _sub, ref = self._oidc_identity(claims if isinstance(claims, dict) else {})
+                self._audit(None, "staff.oidc_rejected", {"status": status, "issuer": str(iss)[:200], "idp_ref": ref})
+            return status, None, reason
+        iss, sub, ref = self._oidc_identity(claims)
+        key = oidc.login_key(iss, sub, claims["iat"], claims["nonce"])
+        cap = datetime.fromtimestamp(claims["iat"], timezone.utc) + self.absolute     # 12 h from the provider login, not from now
+        try:
+            with self.store.connect() as con:
+                token = self._issue_session(acct.staff_id, con, login_key=key, idp_ref=ref, absolute_cap=cap)
+        except Exception as exc:                                # the unique index: a concurrent tab consumed this login first
+            if "UNIQUE" in str(exc).upper():
+                return "replayed", None, "this sign-in has already been used; sign in again"
+            raise
+        return "ok", token, ""
+
+    def oidc_session_matches(self, token, claims) -> bool:
+        """The provider login behind this browser's cookie is still the one that created the AskNone session (it was not
+        replaced by another person's login or removed by signing out elsewhere)."""
+        if self.oidc is None or not isinstance(claims, dict) or claims.get("is_logged_in") is not True:
+            return False
+        iss, sub, _ref = self._oidc_identity(claims)
+        try:
+            key = oidc.login_key(iss, sub, claims["iat"], claims["nonce"])
+        except KeyError:
+            return False
+        with self.store.connect(write=False) as con:
+            row = con.execute("SELECT login_key FROM staff_sessions WHERE token_hash=?", (self._token_hash(str(token or "")),)).fetchone()
+        return bool(row) and row["login_key"] == key
+
+    def end_session(self, token, reason: str) -> bool:
+        """End a session for a reason other than the person signing out (e.g. the provider login behind it changed)."""
+        with self.store.connect() as con:
+            s = con.execute("SELECT * FROM staff_sessions WHERE token_hash=? AND ended_at IS NULL",
+                            (self._token_hash(str(token or "")),)).fetchone()
+            if not s:
+                return False
+            con.execute("UPDATE staff_sessions SET ended_at=?, end_reason=? WHERE token_hash=?", (_iso(self.now()), reason, s["token_hash"]))
+            self.store._audit(con, None, None, None, f"staff-auth:{s['staff_id']}", "staff.session_ended",
+                              {"session": s["session_ref"], "reason": reason})
+        return True
 
     def authenticate(self, token, touch: bool = True) -> Optional[StaffPrincipal]:
         if not token:

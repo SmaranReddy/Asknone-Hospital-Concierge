@@ -63,7 +63,10 @@ def mint_staff_token(staff_id=SUPERVISOR, db_path=None) -> str:
     return staff_auth._issue_session(staff_id)
 
 
-def seed_registry(db_path, manifest_path, provider="test-idp (synthetic)"):
+TEST_ISSUER = "https://idp.hospital.test.invalid"     # a syntactically real HTTPS issuer for production-path tests
+
+
+def seed_registry(db_path, manifest_path, provider=f"oidc:{TEST_ISSUER}"):
     """Write an APPROVED, ACTIVE registry version straight into a test database (ADR-010).
 
     Test-only stand-in for a future hospital identity provider: approval rows name `provider`, which no running AskNone can

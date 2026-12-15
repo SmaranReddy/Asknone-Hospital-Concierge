@@ -27,7 +27,8 @@ _startup_problems = auth_settings.validate_startup()
 if _startup_problems:
     st.error("AskNone refused to start: " + "; ".join(_startup_problems))
     st.stop()
-SURFACE = auth_settings.app_surface()      # "all" (local: patient sign-in + internal staff sections) or "patient" (patient surface only)
+SURFACE = auth_settings.app_surface()      # "all" (local demo: both), "patient" (patient surface only) or "staff" (staff surface only)
+STAFF_ONLY = SURFACE == "staff"            # a separate staff deployment (ADR-009): no patient sign-in, landing page or patient chat
 
 st.markdown("""
 <style>
@@ -103,7 +104,7 @@ def set_view(view):
 # The session token lives only in this browser session's server-side state (Streamlit keeps session_state on the server, one per
 # websocket connection). It is never put in the URL, a cookie or browser storage, so a page reload starts a new session and the
 # patient signs in again. Every patient read and write below goes through PatientScope, which re-validates the token each time.
-auth, auth_error = auth_runtime.build(store)
+auth, auth_error = (None, "patients do not sign in on the staff surface") if STAFF_ONLY else auth_runtime.build(store)
 # Session keys that identify the patient or their conversation: cleared on sign-in, sign-out and expiry. (Widget display preferences
 # such as the detailed-view toggle hold no patient data and stay.)
 PATIENT_STATE_KEYS = ("auth_token", "conversation_id", "conversation_patient_id", "widget_open", "widget_journey", "_live_fp",
@@ -127,19 +128,35 @@ scope = PatientScope(auth, store, _token) if principal else None
 patient = scope.get_patient() if scope else None
 role = principal.role if principal else "patient"
 speaker = principal.display_name if principal else None
-staff_allowed = principal is None and SURFACE == "all"       # staff/internal sections never render inside a patient session
+staff_allowed = principal is None and SURFACE in ("all", "staff")   # staff/internal sections never render inside a patient session
 
 # ---------- Staff authentication (asknone_hospital/staff, ADR-009) ----------
 # Staff sections need a verified staff session. Every staff read and action goes through StaffScope, which re-validates the
 # session, checks role and assignment, acts with the authenticated identity and audits. Never a typed name.
 staff_auth, staff_auth_error = staff_runtime.build(store) if staff_allowed else (None, "not on this surface")
+if STAFF_ONLY and staff_auth is None and auth_settings.is_production():
+    st.error("AskNone refused to start: the staff surface has no working staff sign-in (" + staff_auth_error + ")")
+    st.stop()
+OIDC = bool(staff_auth and staff_auth.oidc)
+# With the hospital identity provider, st.user holds the claims Streamlit + Authlib verified at the last provider login (signed
+# cookie). AskNone uses them only to open ONE session per fresh login (StaffAuth.sign_in_oidc), never as a session by themselves.
+idp_user = (st.user.to_dict() if st.user.is_logged_in else {"is_logged_in": False}) if OIDC else None
 staff = None
 if staff_allowed and st.session_state.get("staff_token"):
-    try:
-        staff = StaffScope(staff_auth, store, st.session_state["staff_token"])
-    except StaffAuthRequired:
+    _staff_token = st.session_state["staff_token"]
+    if OIDC and not staff_auth.oidc_session_matches(_staff_token, idp_user):
+        # the provider login behind this session is gone (signed out elsewhere) or was replaced by another login: end it
+        staff_auth.end_session(_staff_token, "identity_changed")
         st.session_state.pop("staff_token", None)
-        st.session_state["staff_login_notice"] = "Your staff session has ended. Please sign in again."
+        st.session_state["staff_login_notice"] = "Your hospital sign-in changed. Please sign in again."
+    else:
+        try:
+            staff = StaffScope(staff_auth, store, _staff_token)
+        except StaffAuthRequired:
+            st.session_state.pop("staff_token", None)
+            if OIDC and idp_user.get("is_logged_in"):
+                st.logout()             # idle or absolute expiry: also drop the provider cookie, so only a fresh sign-in works
+            st.session_state["staff_login_notice"] = "Your staff session has ended. Please sign in again."
 
 
 def staff_signed_in(token):
@@ -151,6 +168,11 @@ def staff_sign_out():
     if staff:
         staff.logout()
     st.session_state.pop("staff_token", None)
+    if OIDC:
+        # st.logout() only QUEUES a redirect to /auth/logout, which clears Streamlit's provider-login cookie (it does not sign out
+        # of the provider itself). st.rerun() would drop that queued redirect, leaving the cookie behind, so stop instead.
+        st.logout()
+        st.stop()
     st.rerun()
 
 
@@ -213,7 +235,9 @@ def continue_as_visitor():
 
 # Three views of one app: sign-in (first screen of every new load), the AskNone landing page, and the full-screen model website.
 # Switching is done in-session (not by a link) so the signed-in session and the conversation carry over.
-if "view" not in st.session_state:
+if STAFF_ONLY:
+    st.session_state["view"] = "app"         # the staff surface has no patient sign-in or landing page
+elif "view" not in st.session_state:
     st.session_state["view"] = "select"      # a reload is a new session: always start at sign-in
     st.query_params.clear()
 if st.session_state["view"] == "select" and principal is not None:
@@ -237,12 +261,12 @@ ROSTER_NAV = "🗓️ Roster"
 OPS_NAV = "📈 Operations"
 NAV += [ROSTER_NAV, OPS_NAV, CONFIG_NAV]
 DEMO_CODES_NAV = "🔑 Demo sign-in codes (operator)"
-if auth_settings.otp_mode() == "demo":   # demo mode only; never in production (the startup guard refuses demo codes there)
+if SURFACE == "all" and auth_settings.otp_mode_or_none() == "demo":   # local demo only; never on a patient-only or staff surface
     NAV.append(DEMO_CODES_NAV)
 MIMIC_NAV = "🗂️ MIMIC test data (internal)"
 if mimic.enabled():   # only when ASKNONE_MIMIC_DB_PATH points at an imported database; the default app is unchanged
     NAV.append(MIMIC_NAV)
-NAV_SHOWN = NAV if staff_allowed else NAV[:1]
+NAV_SHOWN = (NAV[1:] if STAFF_ONLY else NAV) if staff_allowed else NAV[:1]
 if st.session_state.get("nav") not in NAV_SHOWN:             # a planted or stale section never renders: back to the patient chat
     st.session_state["nav"] = NAV_SHOWN[0]
 
@@ -252,13 +276,16 @@ patient_map = {f"{p['name']} · {p['id']} · {p['specialty']}": p["id"] for p in
 
 with st.sidebar:
     st.markdown("<div class='an-side-title'>Full screen Model website</div>", unsafe_allow_html=True)
-    if st.button("← Hospital website", key="back_to_landing", width="stretch"):
+    if not STAFF_ONLY and st.button("← Hospital website", key="back_to_landing", width="stretch"):
         set_view("landing")
         st.rerun()
     nav = st.radio("Navigate", NAV_SHOWN, key="nav", label_visibility="collapsed")   # the four former tabs, in the collapsible sidebar
     st.markdown("---")
-    st.markdown("<div class='an-side-title'>Concierge</div>", unsafe_allow_html=True)
-    if patient is None:
+    if not STAFF_ONLY:
+        st.markdown("<div class='an-side-title'>Concierge</div>", unsafe_allow_html=True)
+    if STAFF_ONLY:
+        pass
+    elif patient is None:
         st.caption("Not signed in. Patients sign in with their registered mobile number to open their own conversation.")
         if st.button("Sign in", key="sidebar_sign_in", type="primary", width="stretch"):
             set_view("select")
@@ -311,7 +338,7 @@ if nav == NAV[0]:
 
 STAFF_SECTIONS = [n for n in NAV[1:] if n != DEMO_CODES_NAV]
 if staff_allowed and staff is None and nav in STAFF_SECTIONS:
-    staff_login.render(staff_auth, staff_auth_error, staff_signed_in)
+    staff_login.render(staff_auth, staff_auth_error, staff_signed_in, idp_user)
 
 # ---------- Staff console ----------
 if staff and nav == NAV[1]:

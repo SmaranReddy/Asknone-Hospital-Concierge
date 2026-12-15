@@ -156,9 +156,12 @@ class Production(_Base):
     def test_production_refuses_demo_approvals_and_synthetic_adapters(self):
         fp = self.approved(demo_raw(config_version="p"))
         self.reg.activate(self.as_(EDITOR), fp)
-        cfg, problems = cr.runtime_hospital(self.db, {"ASKNONE_ENV": "production"})
+        from tests.auth_helpers import TEST_ISSUER
+        cfg, problems = cr.runtime_hospital(self.db, {"ASKNONE_ENV": "production", "ASKNONE_STAFF_OIDC_ISSUER": TEST_ISSUER})
         self.assertIsNone(cfg)
         self.assertTrue(any("demo staff sign-in" in p for p in problems))
+        _cfg, no_issuer = cr.runtime_hospital(self.db, {"ASKNONE_ENV": "production"})     # nobody to vouch for approvers at all
+        self.assertTrue(any("ASKNONE_STAFF_OIDC_ISSUER" in p for p in no_issuer))
         self.assertTrue(any("prototype_record" in p for p in problems))
         self.assertIsNotNone(cr.runtime_hospital(self.db, {})[0])           # development accepts demo approvals
 
@@ -174,7 +177,8 @@ class Production(_Base):
         with tempfile.TemporaryDirectory() as tmp:
             db = os.path.join(tmp, "b.db")
             seed_registry(db, ROOT / "tests/fixtures/hospital_b/manifest.json")
-            cfg, problems = cr.runtime_hospital(db, {"ASKNONE_ENV": "production"})
+            from tests.auth_helpers import TEST_ISSUER
+            cfg, problems = cr.runtime_hospital(db, {"ASKNONE_ENV": "production", "ASKNONE_STAFF_OIDC_ISSUER": TEST_ISSUER})
             self.assertEqual(problems, [])
             self.assertEqual(cfg.hospital_id, "fixture-hospital-b")
 

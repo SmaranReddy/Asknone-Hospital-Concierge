@@ -1,20 +1,19 @@
 """Real-browser smoke test (Chrome via Playwright). NOT part of `unittest discover` because it needs a running app and Playwright.
 
     pip install playwright            # uses the Chrome already installed on the machine (channel="chrome"); no browser download
-    streamlit run app.py --server.port 8765 --server.headless true   (use a COPY of the demo DB via ASKNONE_DB_PATH, and
-                                                                      ASKNONE_DEV_OTP_OUTBOX=scratch_otp.jsonl for demo sign-in)
-    python tests/browser/browser_smoke.py http://localhost:8765 ./browser_shots scratch_otp.jsonl
+    .venv\\Scripts\\python tests\\browser\\oidc_server.py --app all:8765 --workdir <fresh scratch dir outside the repo>
+    py -3.10 tests/browser/browser_smoke.py http://localhost:8765 ./browser_shots <workdir>/otp.jsonl
 
 It drives the real rendered UI: patient chat in English and Hindi, a danger-sign message, a human takeover with a staff reply, resolve,
 and the patient-confirmation loop, saving a screenshot at each step. The patient signs in with a demo code; staff work happens in a
-second, separate browser session (a patient session never shows the staff console: ADR-007). Exit code 0 means every assertion passed.
+second, separate browser session, signed in through the localhost test identity provider (ADR-009). Exit code 0 means every assertion passed.
 """
 import sys
 from pathlib import Path
 
 from playwright.sync_api import sync_playwright, expect
 
-from demo_signin import open_staff, sign_in
+from demo_signin import oidc_sign_in, sign_in
 
 URL = sys.argv[1] if len(sys.argv) > 1 else "http://localhost:8765"
 OUT = Path(sys.argv[2] if len(sys.argv) > 2 else "browser_shots")
@@ -80,7 +79,9 @@ def main():
 
         staff = browser.new_page(viewport={"width": 1500, "height": 1100})
         staff.on("pageerror", lambda e: errors.append(str(e)))
-        open_staff(staff, URL)
+        oidc_sign_in(staff, URL, "st-005")          # coordinator, insurance/admission desk (synthetic)
+        staff.get_by_text("🧑‍⚕️ Staff console").first.click()
+        settle(staff)
         # Two requests are open: the URGENT danger-sign one (stays PENDING) and the human request. Act only on the human request.
         def human_request_expander():
             return staff.get_by_test_id("stExpander").filter(has_text="human requested").first

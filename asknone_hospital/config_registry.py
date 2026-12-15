@@ -119,9 +119,17 @@ def runtime_hospital(db_path: str, env=None):
     if row["status"] != "APPROVED" or not ok:
         problems.append(f"active configuration {cfg.label()} has no recorded approval")
     if settings.is_production(env):
-        if any(a["provider"] == "demo" for a in ok) or act["provider"] == "demo":
-            problems.append("production refuses a configuration approved or activated through demo staff sign-in "
-                            "(not a hospital-verified identity, ADR-009)")
+        # Only the hospital's identity provider vouches for approvers in production (ADR-009/010): the approval and the
+        # activation must name exactly that issuer. "Not demo" is not enough: a test provider's approvals must not count either.
+        from .staff import oidc
+        issuer = (env.get("ASKNONE_STAFF_OIDC_ISSUER") or "").strip()
+        trusted = f"oidc:{issuer}"
+        if not issuer or oidc.is_loopback_or_plain(issuer):
+            problems.append("production needs ASKNONE_STAFF_OIDC_ISSUER (the hospital identity provider, HTTPS) to verify who "
+                            "approved and activated the configuration")
+        elif any(a["provider"] != trusted for a in ok) or act["provider"] != trusted:
+            problems.append("production refuses a configuration approved or activated through demo staff sign-in or any identity "
+                            "provider other than ASKNONE_STAFF_OIDC_ISSUER (not a hospital-verified identity, ADR-009)")
         problems += [f"production refuses {p}" for p in hc.production_blockers(cfg, check_self_declared=False)]
     return (None if problems else cfg), problems
 

@@ -1,8 +1,9 @@
 """Real-browser check of live updates across TWO independent sessions (patient and staff), plus refresh/reconnection.
 
-    streamlit run app.py --server.port 8766 --server.headless true     (scratch ASKNONE_DB_PATH; demo sign-in with
-                                                                        ASKNONE_DEV_OTP_OUTBOX=scratch_otp.jsonl)
-    python tests/browser/live_update_smoke.py http://localhost:8766 ./live_shots scratch_otp.jsonl
+    .venv\\Scripts\\python tests\\browser\\oidc_server.py --app all:8765 --workdir <scratch dir outside the repo>
+    py -3.10 tests/browser/live_update_smoke.py http://localhost:8765 ./live_shots <workdir>/otp.jsonl
+
+Staff sign in through the localhost test identity provider (ADR-009).
 
 Patient asks for a person in browser context A. Staff accept and reply in browser context B. Context A must show the staff
 member joining and the reply WITHOUT any action by the patient (polling fragment in app.py). Then A reloads the page and must land
@@ -13,7 +14,7 @@ from pathlib import Path
 
 from playwright.sync_api import expect, sync_playwright
 
-from demo_signin import open_staff, sign_in
+from demo_signin import oidc_sign_in, sign_in
 
 URL = sys.argv[1] if len(sys.argv) > 1 else "http://localhost:8766"
 OUT = Path(sys.argv[2] if len(sys.argv) > 2 else "live_shots")
@@ -53,7 +54,9 @@ def main():
         settle(patient)
         expect(patient.get_by_text("When someone accepts it").first).to_be_visible()
 
-        open_staff(staff, URL)
+        oidc_sign_in(staff, URL, "st-005")          # coordinator, insurance/admission desk (synthetic)
+        staff.get_by_text("🧑‍⚕️ Staff console").first.click()
+        settle(staff)
         exp = staff.get_by_test_id("stExpander").filter(has_text="human requested").first
         if not exp.locator("details").first.evaluate("e => e.open"):
             exp.locator("summary").first.click()
