@@ -31,11 +31,15 @@
 - Rate limits are per number only; there are no per-IP or per-device limits.
 - A future SMS provider call happens only for registered numbers. The timing difference would reveal registration unless sends are queued or padded (to fix before production).
 - No staff screen yet to record or revoke attendant delegations.
-- **Staff authentication exists only as a demo provider** (ADR-009):
-  - fabricated "(demo)" directory, one-time codes printed to the server console, hashed server-side sessions (30 min idle, 12 h absolute);
-  - every staff read and action is checked in `StaffScope` (role permissions defined in code, team scope, owner = authenticated `staff_id`); denials, actions and sensitive staff reads are audited;
-  - no production identity provider (`oidc` refuses to start), so production disables the staff surfaces; staff sections still appear only on the `ASKNONE_APP_SURFACE=all` surface.
-- **Configuration approval** (ADR-010): production runs only a registry version approved by a second authenticated person and bound to its SHA-256; the file's `approval` block is informational. Needs a real identity provider to be usable in production.
+- **Staff authentication** (ADR-009): a demo provider for local demos, and **OIDC sign-in through the hospital identity provider, built and tested but not configured for any hospital**:
+  - OIDC: Streamlit `st.login` runs the flow and Authlib 1.9.11 validates the ID token (signature, issuer, expiry, nonce, audience). AskNone adds its own policy: exact issuer, its `client_id` in `aud` (Authlib alone accepts an `azp`-only match), a subject claim, and a login no more than 5 minutes old. AskNone implements no token cryptography.
+  - Staff are identified by (issuer, stable subject) bound in AskNone's directory to exactly one account. Email, name, group and role claims grant nothing; roles, teams and permissions stay in AskNone.
+  - One provider login opens at most one session, with the same hashed server-side session and the same limits (30 min idle, 12 h absolute, the latter capped at the login time). Sign-out and expiry also clear the login cookie. Streamlit's 30-day claims cookie is never treated as a session.
+  - Login CSRF (Streamlit does not bind the OAuth state to the browser) is mitigated by an "Is this you?" confirmation before any session exists. This is a residual risk.
+  - Every staff read and action is still checked in `StaffScope` (unchanged); denials, actions, sign-ins, OIDC rejections (status plus a hash of the subject) and sensitive staff reads are audited. Secrets, tokens and raw subjects are never logged.
+  - Fail closed: the production staff surface needs a complete, HTTPS `[auth]` configuration and vetted library versions or it refuses to serve; there is never a fallback to demo. The production patient surface must run with staff auth off, so the client secret never reaches it. Production refuses the combined `all` surface.
+  - **Gaps:** no hospital identity provider is configured (issuer, client, subject claim and bindings are hospital decisions); signing out of AskNone does not sign out of the provider; disabling an account at the provider takes effect at the next sign-in or when the binding is removed (sessions still end within 12 h). Needs a single replica or sticky sessions, and TLS plus HSTS at the proxy.
+- **Configuration approval** (ADR-010): production runs only a registry version approved by a second authenticated person and bound to its SHA-256; the file's `approval` block is informational. Production accepts only approvals made through the configured hospital identity provider (`oidc:<issuer>`).
 - **Analytics and logs** (ADR-013): metrics read only handoff timings and audit event types, never message text, summaries, audit details or names, and are labelled with one hospital id (one database = one hospital). The JSON event log keeps only allow-listed scalar fields. Gap: the `human.replied` audit event stores the staff reply text (G14).
 - No tenant (hospital) isolation, RBAC, encryption at rest, secret management, general read auditing (only patient-scope denials and MIMIC reads are audited), retention or deletion policy, consent records or TLS.
 - The safety vocabulary and the Hindi templates have not been clinically or natively reviewed.
@@ -55,7 +59,7 @@
 **Mandatory engineering requirements for a pilot:**
 - Patient OTP to the HIS-registered phone.
 - Staff-verified attendant delegation with scopes.
-- Staff OIDC SSO with MFA.
+- Staff OIDC SSO with MFA: the AskNone side is built (ADR-009). The hospital must supply the provider, client registration, subject claim, account bindings and its MFA policy.
 - Role- and attribute-based access, scoped per hospital and per patient.
 - Hospital isolation, enforced in the application with database RLS as a second layer.
 - TLS everywhere. Encryption at rest, plus field encryption for identifiers.

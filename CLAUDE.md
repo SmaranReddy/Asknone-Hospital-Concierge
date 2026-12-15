@@ -48,14 +48,19 @@ There is **one Streamlit prototype process** (`app.py`, `ui/`) that calls the Py
 - A database is bound to one hospital id. `scripts/release_gate.py` checks a manifest.
 - Production refuses an unapproved manifest or synthetic adapters.
 
-**Staff sign-in** (ADR-009, `asknone_hospital/staff/`): demo provider only (fabricated "(demo)" directory, one-time codes to the operator console, hashed sessions). Every staff read and action goes through `StaffScope` (role permissions in code, team scope, owner = authenticated `staff_id`); staff UI must not call Store acting methods (static test). `ASKNONE_STAFF_AUTH` off|demo|oidc (oidc not built; production disables staff surfaces). **Configuration registry** (ADR-010): `ASKNONE_CONFIG_SOURCE=file|registry`; production runs only a version approved by a second authenticated person and bound to its content hash. Data ports cover insurance, billing, visit, diagnostics, inpatient and discharge (ADR-011). **Roster** (ADR-012) assigns on-duty people. **Metrics** (ADR-013) never read message text or audit details. ADR-014: FastAPI/PostgreSQL is the target, built only when a trigger is real.
+**Staff sign-in** (ADR-009, `asknone_hospital/staff/`): `ASKNONE_STAFF_AUTH` off|demo|oidc.
+- demo: a fabricated "(demo)" directory, one-time codes to the operator console; refused in production.
+- oidc: built and tested, no hospital provider configured. `st.login` plus Authlib validate the token; AskNone's own policy (`staff/oidc.py`) adds the exact issuer, its `client_id` in `aud`, and a login at most 5 minutes old. (issuer, subject) is bound in the directory to exactly one account; claims never grant roles. One provider login opens one hashed session (30 min idle, 12 h absolute). Never falls back to demo. Secrets live in `[auth]` via `--secrets.files`, outside the repo.
+- Surfaces: `ASKNONE_APP_SURFACE` all (local only) | patient (production: staff auth off) | staff (production: oidc required).
+- Every staff read and action goes through `StaffScope` (role permissions in code, team scope, owner = authenticated `staff_id`); staff UI must not call Store acting methods (static test). Production config approvals must come from `oidc:<ASKNONE_STAFF_OIDC_ISSUER>`.
+- Pinned: Streamlit 1.54.0, Authlib 1.9.11 (vetted; OIDC refuses older versions). **Configuration registry** (ADR-010): `ASKNONE_CONFIG_SOURCE=file|registry`; production runs only a version approved by a second authenticated person and bound to its content hash. Data ports cover insurance, billing, visit, diagnostics, inpatient and discharge (ADR-011). **Roster** (ADR-012) assigns on-duty people. **Metrics** (ADR-013) never read message text or audit details. ADR-014: FastAPI/PostgreSQL is the target, built only when a trigger is real.
 
-717 `unittest` tests exist.
+750 `unittest` tests exist.
 
 **It does not have:**
 - an HTTP API;
 - production patient sign-in (no SMS provider and no hospital identity source exist; production refuses demo settings and fails closed);
-- production staff authentication (only the demo staff provider exists; staff sections appear only on the local `ASKNONE_APP_SURFACE=all` surface, never in a patient session);
+- a configured hospital identity provider (OIDC staff sign-in is built, but the issuer, client, subject claim and account bindings are hospital decisions; until they exist the production staff surface refuses to serve);
 - a durable job queue (`scripts/worker.py` runs the jobs on a timer; page renders still run SLA escalation too);
 - any real hospital integration (system events are simulated);
 - a production-ready LLM layer (Claude is optional, off by default, `anthropic` is pinned, request shapes are tested against the real SDK over a mock transport; `scripts/llm_smoke.py` passed 7/7 against the live API once, on 12 Dec 2026, with synthetic text only).
@@ -120,7 +125,7 @@ The production backend in `BACKEND_ARCHITECTURE_AND_IMPLEMENTATION_PLAN.md` is a
 ```powershell
 .\run_demo.bat                                            # create .venv, install requirements, start the app
 .venv\Scripts\python -m streamlit run app.py              # http://localhost:8501  (health: /_stcore/health)
-.venv\Scripts\python -m unittest discover -s tests -v     # full suite: 717 tests, ~8-18 min, no network
+.venv\Scripts\python -m unittest discover -s tests -v     # full suite: 750 tests, ~8-18 min, no network (localhost only for the OIDC round-trip test)
 .venv\Scripts\python scripts\worker.py --once                # one scheduler tick (SLA, follow-ups, bill check) on ASKNONE_DB_PATH
 .venv\Scripts\python scripts\ops_report.py                  # outcome metrics as JSON (no patient text)
 .venv\Scripts\python -I scripts\import_mimic.py --source data\external\src\mimic-iv-clinical-database-demo-2.2   # MIMIC import
@@ -132,7 +137,7 @@ $env:ASKNONE_DB_PATH = "$PWD\scratch.db"                  # ALWAYS set before a 
 ```
 
 - **Opening the default DB migrates `data/asknone_demo.db` in place.** Tests use temporary DBs (`tests/helpers.py`). Manual runs must set `ASKNONE_DB_PATH`.
-- Optional browser checks (Playwright is not a dependency): run the server with `ASKNONE_DEV_OTP_OUTBOX=<scratch file>`, then `tests/browser/patient_auth_smoke.py <url> <outbox> <outdir>` (12-step sign-in). `browser_smoke.py` and `live_update_smoke.py` are broken since staff sign-in (ADR-009): they need a staff sign-in step (G20).
+- Optional browser checks (Playwright is not a dependency; `py -3.10` has it): `.venv\Scripts\python tests\browser\oidc_server.py --app all:8765 --app staff:8767 --workdir <scratch dir outside the repo>` starts the localhost test identity provider plus the app, with per-run secrets. Then run `py -3.10 tests\browser\staff_oidc_smoke.py http://localhost:8765 http://localhost:8767 <workdir> <outdir>` (9 checks). Use a fresh workdir per script, because their patient requests would merge. `browser_smoke.py` and `live_update_smoke.py` take `<url> <outdir> <workdir>\otp.jsonl`. `patient_auth_smoke.py` is unchanged (demo staff panel).
 - Demo sign-in: type a demo number (+1 202 555 0101 … 0108). The code is printed to the server console. The staff-side "🔑 Demo sign-in codes (operator)" panel shows it only when `ASKNONE_DEMO_OPERATOR_KEY` is set and typed in. The browser check needs the same key in its environment.
 - Demo staff sign-in: pick a demo staff account (e.g. ST-012 Rahul Verma (demo), supervisor); the code is printed to the server console as `[AskNone DEMO STAFF CODE]`. Tests mint sessions with `tests/auth_helpers.mint_staff_token`.
 - There are no backend, Alembic or PostgreSQL commands yet. Add them here once they exist **and have been run**.

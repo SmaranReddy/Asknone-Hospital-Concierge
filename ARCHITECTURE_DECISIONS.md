@@ -234,29 +234,70 @@ Record every significant technical decision here: what was decided, why, and wha
 
 - **Status note (2026-12-14, ADR-010):** "Accepted" above was recorded by the engineering session that built it, not by the founder or clinical governance. The engineering design stands. Two parts are superseded or pending: the self-declared `approval` block is no longer evidence of approval in production (**ADR-010**); the 15-minute safety-floor ceiling and the safety vocabulary still await clinical-governance confirmation. The independent review of this work and its fixes are in `PLATFORM_EVOLUTION_PLAN.md` §9.
 
-## ADR-009: Staff sign-in, sessions and a StaffScope service boundary (demo provider first)
+## ADR-009: Staff sign-in, sessions and a StaffScope service boundary (demo provider, then OIDC)
 
-- **Status:** Accepted for the demo provider (2026-12-14). Production identity provider: **open, needs a hospital/founder decision**.
-- **Requirement:** Staff identity was a free-text name typed into the console. Anyone could accept, reply, resolve, approve doctor content, run jobs or read the audit log, and the audit trail recorded whatever name was typed. Authorisation must be enforced at the service boundary, not in the UI, and must not rest on a typed or self-declared identity.
+- **Status:** Accepted. Demo provider: 2026-12-14. **OIDC through the hospital identity provider: built and tested 2026-12-15** (unit, end-to-end HTTP and real-browser runs against a localhost test provider). **No hospital identity provider is configured**, so production staff sign-in stays blocked until a hospital supplies one (see "Hospital decisions" below).
+- **Requirement:** Staff identity was a free-text name typed into the console. Anyone could accept, reply, resolve, approve doctor content, run jobs or read the audit log, and the audit trail recorded whatever name was typed. Authorisation must be enforced at the service boundary, not in the UI, and must not rest on a typed or self-declared identity. Production needs a genuine, standards-based staff identity that works with a hospital's own identity provider, or a managed one for a pilot hospital without SSO.
 - **Options considered (identity source):**
-  - (a) **OIDC through Streamlit's `st.login`** (Entra ID, Google Workspace, Okta, Keycloak). It fits hospitals that already run Microsoft 365 or Google. Not built: it needs a real tenant, client secret and redirect URI to verify, and none exist. The setting value `oidc` is reserved and **refuses to start**.
-  - (b) **Reverse-proxy headers** (oauth2-proxy and similar). Simple, but the app must then trust a header, and a misconfigured proxy means a forged identity. Rejected as the first option.
-  - (c) **SAML through a broker** (Keycloak in front of AD FS). Common in hospitals; it presents as (a) to the app.
-  - (d) **Own passwords.** Rejected: password storage, reset and MFA are a liability we do not need.
-  - (e) **Demo provider.** A fabricated staff directory file plus one-time codes delivered to the local operator only, with server-side sessions. Chosen for now.
-- **Decision:**
-  - `asknone_hospital/staff/`:
-    - `directory.py`: accounts, roles, teams. A role maps to permissions in **code** (`ROLE_PERMISSIONS`); the directory cannot invent a permission. Teams must be manifest teams, and demo accounts must be labelled "(demo)".
-    - `service.py` (`StaffAuth`): one-time codes (5 min, 5 attempts, 60 s resend cooldown; unknown accounts get the same answer), sessions stored as hashes (30 min idle, 12 h absolute; the account is re-checked on every request).
-    - `scope.py` (`StaffScope`): **every** staff read and action goes through it. It checks the permission and, for request actions, team membership, then calls the Store with the authenticated `staff_id`. Denials are audited (`staff.denied`); actions are audited (`staff.action`); sensitive reads are audited at most once per 15 minutes per object (`staff.viewed_*`).
-  - The Store records `accepted_by_id`. Reply, return and resolve require the same `staff_id` that accepted, not a matching name.
-  - Roles (demo): coordinator, doctor (adds `content.review`), supervisor (all teams, reassign, audit, ops, scheduler, roster), auditor (audit, ops, config view), config_editor, config_approver.
-  - `ASKNONE_STAFF_AUTH` = `off` | `demo` | `oidc`. Default: `demo` in development, `off` in production. Production refuses `demo`; `oidc` refuses everywhere until built.
-  - `app.py` no longer calls any Store acting method directly (static test).
-- **Consequences:**
-  - In production the staff surfaces are unavailable until an identity provider is chosen and built. This is deliberate.
-  - **Founder/hospital decisions needed:** which identity provider; the role-to-permission matrix (who may approve doctor content, who may reassign or see all teams); whether doctors must use a second factor.
-  - The MIMIC access identity (ADR-006) is still self-asserted; it now sits behind `patient.view_all`, but the grants file still names typed identities.
+  - (a) **OIDC through Streamlit's `st.login`, token validation by Authlib.** Works with Entra ID, Google Workspace, Okta, Keycloak, Auth0 and any standards-compliant provider. **Chosen.** AskNone builds no protocol and validates no token signatures itself.
+  - (b) **Reverse-proxy headers** (oauth2-proxy and similar). Simple, but the app must then trust a header, and a misconfigured proxy means a forged identity. Rejected as the primary option.
+  - (c) **SAML.** Not implemented in AskNone. A hospital that has only SAML (for example AD FS) puts an established broker in front (Keycloak, Entra ID, Okta, Auth0), which presents OIDC to AskNone. A second protocol stack inside the app would double the attack surface for no gain.
+  - (d) **Own passwords.** Rejected: password storage, reset and MFA are a liability we do not need. MFA belongs to the identity provider.
+  - (e) **Demo provider.** A fabricated staff directory plus one-time codes delivered to the local operator only. Kept for local demos, and **refused in production**.
+- **Decision: the boundary (unchanged).** `asknone_hospital/staff/`:
+  - `directory.py`: accounts, roles, teams. A role maps to permissions in **code** (`ROLE_PERMISSIONS`); the directory cannot invent a permission. Teams must be manifest teams; demo accounts must be labelled "(demo)".
+  - `scope.py` (`StaffScope`, **not changed** by the OIDC work): every staff read and action goes through it. Permission and team checks; the Store is called with the authenticated `staff_id`; denials, actions and sensitive reads are audited.
+  - The Store records `accepted_by_id`; reply, return and resolve require the same `staff_id` that accepted.
+  - Roles (demo): coordinator, doctor, supervisor, auditor, config_editor, config_approver.
+- **Decision: OIDC sign-in** (`staff/oidc.py`, `staff/service.py`, `staff/runtime.py`, `ui/staff_login.py`, `app.py`):
+  - **Who validates what.** Streamlit runs the authorization-code flow (state, nonce). Authlib validates the ID token: signature against the provider's JWKS, issuer from discovery, `exp`, `iat`, `nonce`, audience and `azp`. AskNone then applies its **own policy** on the verified claims (`oidc.claims_problem`), because the library accepts things AskNone must not:
+    - `iss` must equal `ASKNONE_STAFF_OIDC_ISSUER`;
+    - `aud` must contain AskNone's `client_id`. Authlib accepts a token whose audience is another client if `azp` names ours, and the browser run confirmed it (`B_azp_only_refused_by_asknone`);
+    - the subject claim must be present (`sub` by default, configurable with `ASKNONE_STAFF_OIDC_SUBJECT_CLAIM`, for example Entra ID `oid`), plus a nonce and a numeric `iat`;
+    - **freshness:** `iat` at most 5 minutes old (2 minutes of clock skew). Streamlit keeps verified claims in a signed cookie for about 30 days and accepted a token issued 3 hours earlier in testing. AskNone never treats that cookie as a session.
+  - **Identity mapping.** The directory binds `(issuer, subject)` pairs to accounts (`identities`); each pair maps to **exactly one** account (validated; one person with two accounts would defeat four-eyes approval). Bindings are mirrored to `staff_identities`, scoped by hospital, and re-synced on start; a removed binding stops new sign-ins. **Email, name, group and role claims are never used**: roles, teams and permissions come only from AskNone's directory and code.
+  - **Bridge to a normal session.** A verified, fresh, mapped login opens one ordinary `StaffAuth` session (the same hashed token, 30-minute idle limit and 12-hour absolute limit as before, both kept). Further rules:
+    - the absolute limit is capped at `iat` + 12 h;
+    - **one login opens at most one session.** `login_key` = sha256(iss, sub, iat, nonce) is stored under a unique index, so a reload, a second tab or the old cookie after sign-out is refused ("already used"). Each new session needs a new provider round trip;
+    - the session is tied to the login that created it (`oidc_session_matches`). If the cookie disappears or changes, the session is ended;
+    - sign-out, expiry or a mismatch also clears Streamlit's login cookie (`st.logout`). This does not sign the person out of the identity provider itself.
+  - **Login-CSRF compensating control.** Streamlit 1.54 stores the OAuth state in a server-side cache that is not bound to the browser that started the login. Before any session exists, AskNone shows the staff account a login maps to and asks "Is this you?"; "This is not me" signs out without creating a session.
+  - **Audit.** `staff.signed_in` (provider `oidc:<issuer>`), `staff.oidc_rejected` (status plus a 16-character hash of issuer and subject, never the raw subject), `staff.session_ended`, `staff.signed_out`. Secrets, tokens and raw subjects are never logged; the browser run checked the app log and the audit table for this.
+- **Decision: surfaces and fail-closed startup** (`auth/settings.py`):
+  - `ASKNONE_APP_SURFACE` = `all` (local demo only) | `patient` | `staff`. **Production refuses `all`**: patient and staff surfaces are separate deployments.
+  - The production patient surface requires `ASKNONE_STAFF_AUTH=off`, so the identity-provider client secret never reaches the patient-facing process.
+  - The production staff surface requires `ASKNONE_STAFF_AUTH=oidc` plus a complete `[auth]` secrets section that passes `oidc.validate` (HTTPS, non-loopback redirect URI, metadata URL and issuer; no `AUTHLIB_INSECURE_TRANSPORT`; a cookie secret of at least 32 characters; the vetted library versions). It needs no patient SMS or identity settings.
+  - At runtime, OIDC mode refuses the demo directory, a directory with no account bound to the configured issuer, and (in production) loopback or plain-HTTP bindings. Any failure means **no staff sign-in at all**: there is never a fallback to demo, and a production staff surface without working sign-in refuses to serve.
+  - Demo and OIDC cannot both be active: `StaffAuth` raises, and one-time codes return `unavailable` in OIDC mode.
+- **Decision: library versions.** Streamlit **1.50.0 → 1.54.0**; **Authlib 1.9.11** pinned (it brings `joserfc`).
+  - Streamlit 1.50 works only with Authlib ≤ 1.6.5. Those Authlib releases carry the JWS signature-bypass (CVE-2026-96760), HMAC algorithm-confusion (CVE-2026-114615) and login-CSRF (CVE-2025-68158) advisories, all fixed in 1.9.x. Streamlit 1.50 and 1.52 also carry CVE-2026-33682 (Windows SSRF) and CVE-2026-10804.
+  - 1.54.0 is the smallest Tornado-based release that runs Authlib 1.9 and has no known advisories (checked on OSV). 1.68 moves to Starlette and was rejected as too large a change.
+  - The full suite (717 tests) passed on 1.54.0 before any code change. `oidc.dependency_problems` refuses OIDC mode on older versions.
+- **Deployment requirements (engineering, not hospital policy):**
+  - TLS termination plus HSTS at the proxy: the Streamlit login cookie has no `Secure` flag of its own.
+  - **A single replica, or sticky sessions**: the OAuth state cache is in-process.
+  - Minimal scopes (`openid` plus what the provider needs): the claims cookie is limited to about 4 KB.
+  - Secrets come from `--secrets.files <path>` (a TOML file or a Kubernetes secrets directory) or the platform secret store, never from the repository or `.env`. `config.load` copies only allow-listed `ASKNONE_*` keys into the environment, never `[auth]`.
+- **Testing without real credentials:**
+  - `tests/oidc_test_idp.py` is a localhost-only provider with synthetic users and deliberately bad tokens. Its key and client secret are generated per run.
+  - `tests/test_staff_oidc.py` covers policy, mapping, sessions, separation, four-eyes approval and isolation.
+  - `tests/test_staff_oidc_flow.py` runs real login round trips against `app.py`.
+  - `tests/browser/oidc_server.py` plus `staff_oidc_smoke.py` form the browser matrix.
+- **Consequences and hospital decisions:**
+  - **Hospital/founder decisions needed** (nothing here is invented):
+    - which identity provider (the hospital's own, or a managed one for a pilot);
+    - the issuer, client registration and redirect URI;
+    - which claim is the stable subject;
+    - the directory bindings (who maps to which AskNone account);
+    - whether to force re-authentication or MFA (`client_kwargs` such as `prompt`, `max_age`, `acr_values`);
+    - the role-to-permission matrix;
+    - whether doctors need a second factor;
+    - whether 30-minute idle and 12-hour absolute limits fit the hospital's policy.
+  - **Residual risks:**
+    - login CSRF is reduced by the confirmation step, not eliminated;
+    - signing out of AskNone does not sign out of the identity provider;
+    - provider-side account disablement takes effect only at the next sign-in or when the directory binding is removed (sessions still end within 12 hours, and within 30 minutes of inactivity).
+  - The MIMIC access identity (ADR-006) is still self-asserted, behind `patient.view_all`.
 
 ## ADR-010: Configuration registry: versions bound to a content hash, four-eyes approval, activation and rollback
 
@@ -270,7 +311,7 @@ Record every significant technical decision here: what was decided, why, and wha
   - **propose** (`config.propose`): validates, runs the conformance gate on a throwaway database, stores the content and its fingerprint, and records which sections changed. A proposal that fails the gate cannot be approved.
   - **approve / reject** (`config.approve`): the approver must not be the proposer, a note is required, and the approval names the fingerprint. Sensitive sections (`routing`, `escalation`, `teams`, `journey`, `data_domains`, `thresholds`) are flagged for the approver.
   - **activate** (`config.activate`): only an approved version. **Rollback is activating an earlier approved version**; history is never rewritten.
-  - **Runtime** (`ASKNONE_CONFIG_SOURCE` = `file` | `registry`; default `registry` in production): the app loads the active version, **re-hashes it** and refuses it if the content no longer matches (tampering), or if it has no approval row. In production it also refuses approvals or activations made under the demo staff provider and synthetic adapters. Production refuses `file` mode.
+  - **Runtime** (`ASKNONE_CONFIG_SOURCE` = `file` | `registry`; default `registry` in production): the app loads the active version, **re-hashes it** and refuses it if the content no longer matches (tampering), or if it has no approval row. In production it also refuses synthetic adapters, and accepts an approval or activation only if it was made through the configured hospital identity provider: provider `oidc:<ASKNONE_STAFF_OIDC_ISSUER>`, an HTTPS, non-loopback issuer (2026-12-15; demo or test-provider approvals are refused). Production refuses `file` mode.
 - **Consequences:**
   - Production can only run configuration approved by two authenticated people, so production needs ADR-009's real identity provider first. That is intended.
   - The `approval` block in the file is now informational.

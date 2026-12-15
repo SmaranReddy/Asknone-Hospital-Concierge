@@ -1,6 +1,28 @@
 # Test Report
 
-## Current baseline (14 Dec 2026, branch `feat/platform-hardening`, ADR-009 to ADR-014)
+## Current baseline (15 Dec 2026, branch `feat/platform-hardening`, OIDC staff sign-in, ADR-009 updated)
+
+| Check | Command | Result |
+|---|---|---|
+| Whole suite on Streamlit 1.54.0 + Authlib 1.9.11, before any code change | `python -m unittest discover -s tests` (scratch venv) | **717 OK** (upgrade alone breaks nothing) |
+| Whole suite, final tree | `.venv\Scripts\python -m unittest discover -s tests` | **Ran 750 tests, OK** (459 s) |
+| Rules-only simulation | `python -m simulation.run` (`ASKNONE_USE_LLM=0`, scratch DB) | **503/512 (98.2%)**, held-out 155/163, safety 110/111: unchanged |
+| Release gates | `scripts/release_gate.py` (demo), `--target production` (demo), `--manifest tests/fixtures/hospital_b/manifest.json --target production` | demo **PASSED**; demo production **BLOCKED** by design; hospital B production **PASSED** |
+| Browser: `browser_smoke.py` | `oidc_server.py --app all:8765` + `py -3.10 tests/browser/browser_smoke.py http://localhost:8765 <shots> <workdir>/otp.jsonl` | **PASSED** (staff sign in through the test identity provider) |
+| Browser: `live_update_smoke.py` | same harness | **PASSED** |
+| Browser: `staff_oidc_smoke.py` | `oidc_server.py --app all:8765 --app staff:8767` (fresh workdir) + `py -3.10 tests/browser/staff_oidc_smoke.py http://localhost:8765 http://localhost:8767 <workdir> <shots>` | **PASSED, 9/9**: A staff surface has no patient entry; B 8 malformed responses open nothing, stale and unlinked logins are refused (the `azp`-only token passed Streamlit and Authlib and was refused by AskNone's policy); C "not me"; D reload refused; E role limits; F team scope, assignment, ownership, live update across surfaces; G four-eyes config approval; H expiry; I sign-out. App log and audit table checked: no secrets, no raw subjects. |
+| Not run | live Claude, Docker build, any real identity provider (none exists for this project) | n/a |
+
+**Defect found by the browser run:** "Staff sign out" ended the AskNone session but left Streamlit's login cookie, because `st.rerun()` dropped the redirect that `st.logout()` had queued. A reload then showed "already used" (no access was possible). Fixed in `app.py` (`st.stop()` after `st.logout()`) and re-verified by check I.
+
+**New tests (33):**
+- `test_staff_oidc.py` (25): configuration and startup validation (missing keys, short cookie secret, wrong callback path, nested providers, unvetted library versions, production HTTPS/loopback/`AUTHLIB_INSECURE_TRANSPORT`, surfaces); fail-closed builds with no demo fallback; mapping (issuer and subject; email, group and role claims ignored; unbound, removed, inactive, duplicate, other hospital); claims policy (foreign issuer, `azp`-only audience, missing or odd subject, nonce and iat, future or stale login, configured subject claim); sessions (one login → one session, also after sign-out and under 4 concurrent attempts; idle limit; absolute limit from the login time; tied to the login; audit); authorisation after login (team, owner by staff id); demo/OIDC separation; four-eyes approval through the identity provider (and the issuer-bound production check); patient/staff session isolation.
+- `test_staff_oidc_flow.py` (6): real login round trips through `app.py` on the staff surface against the localhost test provider. A valid login yields the claims AskNone needs; 7 bad responses set no cookie; a replayed callback is refused; stale and `azp`-only tokens pass Streamlit and are refused by AskNone's policy (pinning which checks are AskNone's own).
+- `test_patient_auth_ui.py` (2): the staff surface never shows patient views, whatever the session state; a production staff surface without working sign-in refuses to serve.
+
+**Existing tests changed on purpose (3):** `test_staff_auth` (oidc no longer refuses outright; production now reports the missing `[auth]` configuration), `test_config_registry` and `test_patient_auth_ui.Surfaces` (production approvals must name the configured issuer `oidc:<ASKNONE_STAFF_OIDC_ISSUER>`; a test-provider approval is now also refused).
+
+## Previous baseline (14 Dec 2026, branch `feat/platform-hardening`, ADR-009 to ADR-014)
 
 | Check | Command | Result |
 |---|---|---|

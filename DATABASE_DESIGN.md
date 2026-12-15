@@ -32,7 +32,8 @@ Added 14 Dec 2026 on `feat/platform-hardening`, all additive (`CREATE TABLE IF N
 |---|---|---|
 | `staff_accounts` | `staff_id` PK, hospital_id, display_name, roles_json, teams_json, active, source, updated_at | Synced from the staff directory file (ADR-009). |
 | `staff_challenges` | id, staff_key, `code_hmac`, attempts, status, created_at, expires_at, closed_at | One-time codes stored only as HMACs. |
-| `staff_sessions` | `token_hash` PK, `session_ref` UNIQUE, staff_id, provider, created_at, last_seen_at, idle_expires_at, absolute_expires_at, ended_at, end_reason | 30 min idle, 12 h absolute. |
+| `staff_sessions` | `token_hash` PK, `session_ref` UNIQUE, staff_id, provider, created_at, last_seen_at, idle_expires_at, absolute_expires_at, ended_at, end_reason, login_key (UNIQUE where set), idp_ref | 30 min idle, 12 h absolute (OIDC: capped at the provider login's `iat` + 12 h). `login_key` = sha256 of the OIDC login (issuer, subject, iat, nonce): one provider login opens at most one session. `idp_ref` = 16-character hash of issuer and subject (never the raw subject). |
+| `staff_identities` | (`issuer`, `subject`) PK, staff_id, hospital_id, active, updated_at | OIDC bindings (ADR-009), synced from the directory's `identities`; one pair maps to exactly one account; rows of a removed binding are set inactive. |
 | `handoffs.accepted_by_id` | staff id of the owner | Owner checks compare this, not the display name. |
 | `handoffs.assigned_staff_id`, `assignment_basis`, `tried_staff_json` | roster assignment (ADR-012) | basis: `roster` / `configured_contact` / `nobody_on_duty`. |
 | `roster_shifts` | id, hospital_id, staff_id, team, starts_at, ends_at (UTC), role `primary`/`backup`, source, created_by, cancelled_at/by/reason | Cancel, never delete. |
