@@ -1,0 +1,380 @@
+{
+  "hospital_id": "hospital-b-advanced",
+  "demo": true,
+  "staff": [
+    {
+      "staff_id": "ST-B01",
+      "display_name": "Jatin Rao (demo)",
+      "roles": [
+        "coordinator"
+      ],
+      "teams": [
+        "Patient relations"
+      ]
+    },
+    {
+      "staff_id": "ST-B02",
+      "display_name": "Aarav Das (demo)",
+      "roles": [
+        "coordinator"
+      ],
+      "teams": [
+        "Patient relations"
+      ]
+    },
+    {
+      "staff_id": "ST-B03",
+      "display_name": "Jatin Das (demo)",
+      "roles": [
+        "coordinator"
+      ],
+      "teams": [
+        "Department coordination"
+      ]
+    },
+    {
+      "staff_id": "ST-B04",
+      "display_name": "Chetan Fernandes (demo)",
+      "roles": [
+        "coordinator"
+      ],
+      "teams": [
+        "Department coordination"
+      ]
+    },
+    {
+      "staff_id": "ST-B05",
+      "display_name": "Kunal Ghosh (demo)",
+      "roles": [
+        "coordinator"
+      ],
+      "teams": [
+        "OPD nursing"
+      ]
+    },
+    {
+      "staff_id": "ST-B06",
+      "display_name": "Isha Mishra (demo)",
+      "roles": [
+        "coordinator"
+      ],
+      "teams": [
+        "OPD nursing"
+      ]
+    },
+    {
+      "staff_id": "ST-B07",
+      "display_name": "Tanvi Upadhyay (demo)",
+      "roles": [
+        "coordinator"
+      ],
+      "teams": [
+        "OPD nursing"
+      ]
+    },
+    {
+      "staff_id": "ST-B08",
+      "display_name": "Pooja Verghese (demo)",
+      "roles": [
+        "coordinator"
+      ],
+      "teams": [
+        "Financial counselling"
+      ]
+    },
+    {
+      "staff_id": "ST-B09",
+      "display_name": "Lalit Mishra (demo)",
+      "roles": [
+        "coordinator"
+      ],
+      "teams": [
+        "Financial counselling"
+      ]
+    },
+    {
+      "staff_id": "ST-B10",
+      "display_name": "Uday Rao (demo)",
+      "roles": [
+        "coordinator"
+      ],
+      "teams": [
+        "Billing"
+      ]
+    },
+    {
+      "staff_id": "ST-B11",
+      "display_name": "Chetan Rao (demo)",
+      "roles": [
+        "coordinator"
+      ],
+      "teams": [
+        "Billing"
+      ]
+    },
+    {
+      "staff_id": "ST-B12",
+      "display_name": "Bhavna Upadhyay (demo)",
+      "roles": [
+        "coordinator"
+      ],
+      "teams": [
+        "TPA & pre-authorisation desk"
+      ]
+    },
+    {
+      "staff_id": "ST-B13",
+      "display_name": "Ananya Nair (demo)",
+      "roles": [
+        "coordinator"
+      ],
+      "teams": [
+        "TPA & pre-authorisation desk"
+      ]
+    },
+    {
+      "staff_id": "ST-B14",
+      "display_name": "Varsha Saxena (demo)",
+      "roles": [
+        "coordinator"
+      ],
+      "teams": [
+        "TPA & pre-authorisation desk"
+      ]
+    },
+    {
+      "staff_id": "ST-B15",
+      "display_name": "Jaya Mishra (demo)",
+      "roles": [
+        "coordinator"
+      ],
+      "teams": [
+        "Ward nursing"
+      ]
+    },
+    {
+      "staff_id": "ST-B16",
+      "display_name": "Lalit Upadhyay (demo)",
+      "roles": [
+        "coordinator"
+      ],
+      "teams": [
+        "Ward nursing"
+      ]
+    },
+    {
+      "staff_id": "ST-B17",
+      "display_name": "Tanvi Das (demo)",
+      "roles": [
+        "coordinator"
+      ],
+      "teams": [
+        "Ward nursing"
+      ]
+    },
+    {
+      "staff_id": "ST-B18",
+      "display_name": "Uday Yadav (demo)",
+      "roles": [
+        "coordinator"
+      ],
+      "teams": [
+        "Ward nursing"
+      ]
+    },
+    {
+      "staff_id": "ST-B19",
+      "display_name": "Qasim Yadav (demo)",
+      "roles": [
+        "coordinator"
+      ],
+      "teams": [
+        "Ward nursing"
+      ]
+    },
+    {
+      "staff_id": "ST-B20",
+      "display_name": "Varsha Kapoor (demo)",
+      "roles": [
+        "coordinator"
+      ],
+      "teams": [
+        "Ward nursing"
+      ]
+    },
+    {
+      "staff_id": "ST-B21",
+      "display_name": "Aarav Agarwal (demo)",
+      "roles": [
+        "coordinator"
+      ],
+      "teams": [
+        "Discharge coordination"
+      ]
+    },
+    {
+      "staff_id": "ST-B22",
+      "display_name": "Gauri Qureshi (demo)",
+      "roles": [
+        "coordinator"
+      ],
+      "teams": [
+        "Discharge coordination"
+      ]
+    },
+    {
+      "staff_id": "ST-B23",
+      "display_name": "Rekha Nair (demo)",
+      "roles": [
+        "coordinator"
+      ],
+      "teams": [
+        "Care navigation"
+      ]
+    },
+    {
+      "staff_id": "ST-B24",
+      "display_name": "Mansi Joshi (demo)",
+      "roles": [
+        "coordinator"
+      ],
+      "teams": [
+        "Care navigation"
+      ]
+    },
+    {
+      "staff_id": "ST-B25",
+      "display_name": "Sameer Verghese (demo)",
+      "roles": [
+        "doctor"
+      ],
+      "teams": [
+        "Treating consultant"
+      ]
+    },
+    {
+      "staff_id": "ST-B26",
+      "display_name": "Lalit Ghosh (demo)",
+      "roles": [
+        "doctor"
+      ],
+      "teams": [
+        "Treating consultant"
+      ]
+    },
+    {
+      "staff_id": "ST-B27",
+      "display_name": "Chetan Iyengar (demo)",
+      "roles": [
+        "doctor"
+      ],
+      "teams": [
+        "Treating consultant"
+      ]
+    },
+    {
+      "staff_id": "ST-B28",
+      "display_name": "Hema Joshi (demo)",
+      "roles": [
+        "doctor"
+      ],
+      "teams": [
+        "Rapid response team"
+      ]
+    },
+    {
+      "staff_id": "ST-B29",
+      "display_name": "Bharat Chandra (demo)",
+      "roles": [
+        "doctor"
+      ],
+      "teams": [
+        "Rapid response team"
+      ]
+    },
+    {
+      "staff_id": "ST-B30",
+      "display_name": "Tanvi Bose (demo)",
+      "roles": [
+        "doctor"
+      ],
+      "teams": [
+        "Rapid response team"
+      ]
+    },
+    {
+      "staff_id": "ST-B31",
+      "display_name": "Tanvi Ghosh (demo)",
+      "roles": [
+        "supervisor"
+      ],
+      "teams": [
+        "Duty manager"
+      ]
+    },
+    {
+      "staff_id": "ST-B32",
+      "display_name": "Chetan Mishra (demo)",
+      "roles": [
+        "supervisor"
+      ],
+      "teams": [
+        "Duty manager"
+      ]
+    },
+    {
+      "staff_id": "ST-B33",
+      "display_name": "Irfan Qureshi (demo)",
+      "roles": [
+        "supervisor"
+      ],
+      "teams": [
+        "Duty manager"
+      ]
+    },
+    {
+      "staff_id": "ST-B34",
+      "display_name": "Deepa Chandra (demo)",
+      "roles": [
+        "supervisor"
+      ],
+      "teams": [
+        "Chief operating officer"
+      ]
+    },
+    {
+      "staff_id": "ST-B35",
+      "display_name": "Bharat Ghosh (demo)",
+      "roles": [
+        "coordinator"
+      ],
+      "teams": [
+        "Language services"
+      ]
+    },
+    {
+      "staff_id": "ST-B36",
+      "display_name": "Deepa Das (demo)",
+      "roles": [
+        "auditor"
+      ],
+      "teams": []
+    },
+    {
+      "staff_id": "ST-B37",
+      "display_name": "Ananya Upadhyay (demo)",
+      "roles": [
+        "config_editor"
+      ],
+      "teams": []
+    },
+    {
+      "staff_id": "ST-B38",
+      "display_name": "Pooja Upadhyay (demo)",
+      "roles": [
+        "config_approver"
+      ],
+      "teams": []
+    }
+  ]
+}

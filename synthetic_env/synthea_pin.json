@@ -1,0 +1,34 @@
+{
+  "_comment": "Pinned Synthea run for the AskNone synthetic hospital environment (ADR-015). Changing any value changes the dataset: bump dataset_id.",
+  "dataset_id": "asknone-synthea-2026-12-15.1",
+  "synthea": {
+    "version": "v4.0.0",
+    "release_published_at": "2026-03-05T22:37:08Z",
+    "jar_url": "https://github.com/synthetichealth/synthea/releases/download/v4.0.0/synthea-with-dependencies.jar",
+    "jar_sha256": "ed43c20ad40ba5c3bc724503a5af032715fe3c491620b766148e7c2361e6ecc1",
+    "jar_sha256_source": "GitHub release API asset digest (api.github.com/repos/synthetichealth/synthea/releases/tags/v4.0.0); matched the downloaded file on 16 Dec 2026",
+    "jar_size_bytes": 201164144,
+    "licence": "Apache-2.0 (software). No separate licence for generated data was found in the README or LICENSE; see DATASET_GOVERNANCE.md",
+    "min_java": 17
+  },
+  "run": {
+    "seed": 20261216,
+    "clinician_seed": 20261216,
+    "reference_date": "20261215",
+    "population": 40,
+    "state": "Massachusetts",
+    "config": {
+      "exporter.fhir.export": "true",
+      "exporter.csv.export": "true",
+      "exporter.years_of_history": "5",
+      "exporter.hospital.fhir.export": "false",
+      "exporter.practitioner.fhir.export": "false",
+      "exporter.fhir.bulk_data": "false",
+      "exporter.ccda.export": "false",
+      "exporter.text.export": "false",
+      "generate.only_alive_patients": "true"
+    },
+    "java_timezone": "Asia/Kolkata",
+    "_java_timezone_note": "Synthea writes timestamps in the JVM default zone; pinning it makes output independent of the machine's zone (found 16 Dec 2026)."
+  }
+}

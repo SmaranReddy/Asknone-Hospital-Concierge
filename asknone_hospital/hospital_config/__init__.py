@@ -58,7 +58,13 @@ APPROVAL_STATUSES = ("demo", "draft", "approved")
 # Data domains served through ports (asknone_hospital/ports): every hospital-sourced field of the patient record. Journey stage,
 # specialty and identity are core; last_doctor_update is clinical narrative, not a port domain (PLATFORM_EVOLUTION_PLAN §9).
 DATA_DOMAINS = ("insurance", "billing", "visit", "diagnostics", "inpatient", "discharge")
-IMPLEMENTED_ADAPTERS = ("prototype_record", "unavailable", "staff_entered")
+IMPLEMENTED_ADAPTERS = ("prototype_record", "unavailable", "staff_entered", "synthetic_ops", "synthea_fhir_r4")
+# Adapters that serve SYNTHETIC data (demo records, generated sources). A manifest may name them for development and testing;
+# production refuses every one of them (production_blockers, the startup guard and the release gate share this set).
+SYNTHETIC_ADAPTERS = frozenset({"prototype_record", "synthetic_ops", "synthea_fhir_r4"})
+# Adapters that can serve only some domains. Naming one for another domain is a manifest error, not a silent "unavailable"
+# (ADR-015: incompatible external data is never forced into a domain).
+ADAPTER_DOMAINS = {"synthea_fhir_r4": ("visit", "diagnostics")}
 PLANNED_ADAPTERS = ("fhir_r4", "hl7v2_inbox", "vendor_api", "file_import")     # in the architecture plan; no code exists
 
 _ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{1,62}$")
@@ -326,6 +332,8 @@ def validate(raw) -> list:
                 p.append(f"{where}.adapter {d['adapter']!r} is not implemented in this build (implemented: {list(IMPLEMENTED_ADAPTERS)})")
             elif d["adapter"] not in IMPLEMENTED_ADAPTERS:
                 p.append(f"{where}.adapter {d['adapter']!r} is unknown")
+            elif name not in ADAPTER_DOMAINS.get(d["adapter"], DATA_DOMAINS):
+                p.append(f"{where}.adapter {d['adapter']!r} cannot serve {name} (it serves {list(ADAPTER_DOMAINS[d['adapter']])})")
             if d["owner_team"] not in teams:
                 p.append(f"{where}.owner_team {d['owner_team']!r} is not a defined team")
             age = d.get("max_age_minutes")
@@ -343,9 +351,9 @@ def production_blockers(cfg: "HospitalConfig", check_self_declared: bool = True)
     if check_self_declared and not cfg.approved:
         problems.append(f"hospital manifest {cfg.hospital_id} {cfg.config_version}: approval status is {cfg.approval.get('status')!r}, "
                         "not 'approved' (demo roster, SLAs and escalation are not hospital policy)")
-    synthetic = sorted(d for d, pol in cfg.data_domains.items() if pol.adapter == "prototype_record")
+    synthetic = sorted(f"{d} ({pol.adapter})" for d, pol in cfg.data_domains.items() if pol.adapter in SYNTHETIC_ADAPTERS)
     if synthetic:
-        problems.append(f"the prototype_record adapter (synthetic demo data) serves data domain(s) {synthetic}")
+        problems.append(f"a synthetic adapter (demo or generated data, never hospital records) serves data domain(s) {synthetic}")
     return problems
 
 

@@ -171,9 +171,10 @@ def _check_domain(h, w, domain, demo=False):
         pol = h.domain(domain)
         pid, question, routed_types = DOMAIN_CASES[domain]
         raw = w.store.get_patient(pid)
+        status = _status(h, raw, domain)
         r, _ = w.send(question, patient=pid)
         hd = w.store.get_handoff(r["handoff_id"]) if r["handoff_id"] else None
-        if pol.adapter == "prototype_record":
+        if status == ports.AVAILABLE:          # prototype_record, or a synthetic source that answered (ADR-015)
             _expect(not hd or hd["handoff_type"] != f"{domain}_information_request", "routed although the data is available")
             return f"answered from {pol.adapter} (synthetic)"
         spec = ports.DOMAIN_FIELDS[domain]
@@ -193,6 +194,11 @@ def _check_domain(h, w, domain, demo=False):
         return f"{pol.adapter}: stated, routed to {hd['assigned_to']}"
 
 
+def _status(h, raw, domain):
+    """What the data port reports for this patient and domain right now (the same read the core makes)."""
+    return ports.governed_view(raw, h)["data_domains"][domain]["status"]
+
+
 def _patient_scope_governed(h, w):
     """Every patient screen reads through PatientScope: it must show only what the ports provide (the 5929d7a leak)."""
     from .auth import runtime
@@ -201,8 +207,9 @@ def _patient_scope_governed(h, w):
     _expect(auth is not None, f"demo sign-in unavailable for the check: {err}")
     seen = PatientScope(auth, w.store, auth._issue_session(PATIENT, "patient", None)).get_patient()
     leaks = []
+    raw = w.store.get_patient(PATIENT)
     for domain, spec in ports.DOMAIN_FIELDS.items():
-        if h.domain(domain).adapter == "prototype_record":
+        if _status(h, raw, domain) == ports.AVAILABLE:
             continue
         leaks += [c for c in spec["columns"] if seen.get(c) is not None] + [k for k in spec["facts"] if k in seen.get("facts", {})]
     _expect(not leaks, f"the patient scope exposes fields of non-available domains: {leaks}")
@@ -215,7 +222,7 @@ def _demo_mode_does_not_invent(h, w):
     checked = []
     with mock.patch.dict(os.environ, {"ASKNONE_DEMO": "1"}):
         for domain in DOMAIN_CASES:
-            if h.domain(domain).adapter != "prototype_record":
+            if _status(h, w.store.get_patient(DOMAIN_CASES[domain][0]), domain) != ports.AVAILABLE:
                 try:
                     _check_domain(h, w, domain, demo=True)
                 except _Fail as exc:

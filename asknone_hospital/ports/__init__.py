@@ -9,6 +9,9 @@ Adapters in this build:
 - unavailable: the hospital cannot provide this domain. The core says so and routes the question to the domain's owner team.
 - staff_entered: a person supplies the answer. The core opens an owned staff task and the person replies in free text. For
   billing and insurance a person never types a value that becomes a structured fact (ADR-003 D8).
+- synthetic_ops / synthea_fhir_r4 (ports/synthetic_source.py, ADR-015): read a generated, read-only SYNTHETIC hospital source
+  (operational exports and Synthea FHIR R4 resources) so the contract, freshness and failure paths are exercised end to end.
+  verification='synthetic'; production refuses them (hospital_config.SYNTHETIC_ADAPTERS).
 Known but not implemented: fhir_r4, hl7v2_inbox, vendor_api, file_import (hospital_config.PLANNED_ADAPTERS; manifests naming
 them are rejected).
 
@@ -99,7 +102,10 @@ class StaffEnteredAdapter:
         return DomainResult(domain, self.name, STAFF_TASK, reason="a person answers this; it is never stored as a structured fact")
 
 
-ADAPTERS = {a.name: a for a in (PrototypeRecordAdapter(), UnavailableAdapter(), StaffEnteredAdapter())}
+from .synthetic_source import SyntheaFhirR4Adapter, SyntheticOpsAdapter  # noqa: E402  (needs the classes above)
+
+ADAPTERS = {a.name: a for a in (PrototypeRecordAdapter(), UnavailableAdapter(), StaffEnteredAdapter(), SyntheticOpsAdapter(),
+                                SyntheaFhirR4Adapter())}
 
 
 def _parse(ts):
@@ -122,23 +128,29 @@ HEALTH: dict = {}
 _HEALTH_LOCK = threading.Lock()
 
 
-def read_domain(policy, record: dict, now: Optional[datetime] = None, adapters=None) -> DomainResult:
-    """Read one domain through its configured adapter. Never raises: any failure is reported as UNAVAILABLE."""
-    result = _read_domain(policy, record, now, adapters)
+def read_domain(policy, record: dict, now: Optional[datetime] = None, adapters=None, hospital_id: Optional[str] = None) -> DomainResult:
+    """Read one domain through its configured adapter. Never raises: any failure is reported as UNAVAILABLE.
+
+    `hospital_id` is passed only to tenant-aware adapters (`tenant_aware = True`), which must refuse a source built for another
+    hospital; other adapters keep the original read(domain, record) signature."""
+    result = _read_domain(policy, record, now, adapters, hospital_id)
     outcome = "failed" if result.reason.startswith(("adapter error", "adapter returned", "adapter not available")) else result.status
     with _HEALTH_LOCK:
         HEALTH.setdefault((policy.adapter, policy.name), Counter())[outcome] += 1
     return result
 
 
-def _read_domain(policy, record: dict, now: Optional[datetime] = None, adapters=None) -> DomainResult:
+def _read_domain(policy, record: dict, now: Optional[datetime] = None, adapters=None, hospital_id=None) -> DomainResult:
     adapters = ADAPTERS if adapters is None else adapters
     domain = policy.name
     adapter = adapters.get(policy.adapter)
     if adapter is None:
         return DomainResult(domain, policy.adapter, UNAVAILABLE, reason="adapter not available in this build")
     try:
-        result = adapter.read(domain, dict(record))
+        if getattr(adapter, "tenant_aware", False):
+            result = adapter.read(domain, dict(record), hospital_id=hospital_id)
+        else:
+            result = adapter.read(domain, dict(record))
     except Exception as exc:                                     # never let an integration failure become a guess or a crash
         log.warning("adapter %s failed for domain %s: %s", policy.adapter, domain, exc.__class__.__name__)
         return DomainResult(domain, policy.adapter, UNAVAILABLE, reason=f"adapter error ({exc.__class__.__name__})")
@@ -169,7 +181,7 @@ def governed_view(patient: dict, hospital, now: Optional[datetime] = None, adapt
     for domain in DATA_DOMAINS:
         spec = DOMAIN_FIELDS[domain]
         policy = hospital.domain(domain)
-        result = read_domain(policy, patient, now, adapters)
+        result = read_domain(policy, patient, now, adapters, hospital_id=hospital.hospital_id)
         for col in spec["columns"]:
             view[col] = None
         for key in spec["facts"]:

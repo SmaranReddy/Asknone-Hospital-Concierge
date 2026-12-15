@@ -7,7 +7,7 @@ Steps:
 1. Validate the manifest (schema, cross-references, safety floor).
 2. Run the port contract suite against every adapter.
 3. Run the conformance scenarios on a throwaway database. The real core runs with synthetic patients only, and the model is off.
-4. For --target production only: the manifest must be approved, and no domain may use the synthetic prototype_record adapter.
+4. For --target production only: the manifest must be approved, and no domain may use a synthetic adapter (prototype_record, synthetic_ops, synthea_fhir_r4; ADR-015).
 
 Exit code 0 = every step passed for the target, 1 = blocked, 2 = usage error. Never touches data/asknone_demo.db. Never calls a
 model or a network. The report holds no patient data, only check names and short reasons.
