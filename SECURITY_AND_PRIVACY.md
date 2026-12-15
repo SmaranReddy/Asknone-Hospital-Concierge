@@ -94,3 +94,11 @@ The full gate is in the plan §G.12.
 - Use only synthetic data. Never commit secrets (`.streamlit/secrets.toml` and `data/*.db` are git-ignored).
 - Treat patient text as untrusted input.
 - Never connect to hospital production systems or real patient data without explicit written authorisation.
+
+## Datasets and the synthetic environment (16 Dec 2026, ADR-015)
+
+- **MIMIC is quarantined.** The project owner is not authorised to use it. The code-level lock refuses every access path, and no setting or self-asserted identity lifts it. Local files are in `data/quarantine/` (git- and docker-ignored).
+- **Synthetic adapters cannot reach production.** `synthetic_ops` and `synthea_fhir_r4` are in `hospital_config.SYNTHETIC_ADAPTERS`. The startup guard, the configuration registry and the release gate all refuse them.
+- **The synthetic source is read-only and tenant-bound.** Adapters open it with `mode=ro`. A source built for another hospital is refused. A cross-patient FHIR record fails the whole domain closed.
+- **No LLM path.** The dataset tooling and the synthetic adapters cannot import an LLM module or `asknone_hospital.mimic` (static test). No dataset is sent to any external provider.
+- **Unconfirmed sources** (SPARCS, NidaanKosha-100k): nothing is downloaded or processed until their terms are verified (`DATASET_GOVERNANCE.md`).

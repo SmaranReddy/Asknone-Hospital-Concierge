@@ -1,6 +1,27 @@
 # DATASETS.md — external datasets used by AskNone
 
-## MIMIC-IV Clinical Database Demo v2.2
+## Source inventory (16 Dec 2026)
+
+| Source | Status | Used for | Terms checked | Where |
+|---|---|---|---|---|
+| **Synthea v4.0.0** (MITRE), generated locally | **In use** (synthetic) | Synthetic FHIR R4 clinical records behind Hospital B's `visit` and `diagnostics` ports; data-quality validation | Software: Apache-2.0 (LICENSE and README, read 16 Dec 2026). **No separate licence or terms for generated data were found** in the README or LICENSE; the MITRE site (synthea.mitre.org) could not be read (TLS error). See `DATASET_GOVERNANCE.md`. | Jar: `tools/synthea/` (git-ignored). Output: `data/synthetic/synthea/<dataset_id>/` (git-ignored). Pin: `synthetic_env/synthea_pin.json` |
+| **AskNone synthetic operational data** (`synthetic_env/operational.py`) | **In use** (fabricated, seeded) | Staff directories, rosters, TPA/pre-authorisation, billing (INR), ADT/bed, OPD appointments; scenario fixtures | Our own; no third-party terms | Generated into `data/synthetic/sources/` (git-ignored); directories and manifests committed under `config/hospitals/hospital-a-low-maturity/`, `hospital-b-advanced/` |
+| Hand-written Synthea-shaped test fixture (`tests/synthea_fixture.py`) | In use (tests) | Unit tests without Java or Synthea output | Our own; **not** Synthea output | In the repository |
+| **MIMIC-IV Clinical Database Demo v2.2** | **QUARANTINED** (ADR-015) | Nothing. The project owner is not authorised to use MIMIC for AskNone | — | Local files moved to `data/quarantine/mimic/` (git- and docker-ignored); code refuses to read them |
+| **SPARCS** (New York State inpatient de-identified data) | **Not used.** Potential future validation source | — | Commercial-use permission and data-use conditions **unconfirmed**. Do not download, import or process until exact terms, provenance and permitted uses are verified in writing | — |
+| **NidaanKosha-100k** | **Not used.** Potential future validation source | — | Commercial-use permission, provenance and data-use conditions **unconfirmed**. Same rule as SPARCS | — |
+
+No dataset, record or patient text from any source is sent to Anthropic or any other external provider. The synthetic adapters
+and the dataset tooling cannot import an LLM module (test). Details, rules and the review procedure: `DATASET_GOVERNANCE.md`.
+Environment architecture and how to run it: `SYNTHETIC_ENVIRONMENT.md`.
+
+## MIMIC-IV Clinical Database Demo v2.2 — QUARANTINED
+
+> **Quarantined on 16 Dec 2026 (ADR-015).** The project owner has stated that they are not authorised to use MIMIC for AskNone.
+> `asknone_hospital/mimic` has a code-level lock (`QUARANTINED = True`): the integration cannot be switched on by any setting,
+> and the importer, reader and both scripts refuse to run. The local files were moved unchanged to `data/quarantine/mimic/`.
+> Self-asserted identity (ADR-006) is not dataset authorisation. The record below is kept as history for the governance review;
+> it no longer describes permitted use.
 
 | Item | Value |
 |---|---|
@@ -12,7 +33,7 @@
 | Content | 100 de-identified patients of Beth Israel Deaconess Medical Center (Boston, US). `hosp/` (22 tables) and `icu/` (9 tables). No free-text notes. Dates shifted into roughly 2100–2200. |
 | Downloaded | 2026-12-12 from `https://physionet.org/content/mimic-iv-demo/get-zip/2.2/` (zip SHA256 `97301a03820e8f41af211cf3462ddc19aefe75bbed05f11753859affaafeb8ec`) |
 | Integrity | All 34 files match `SHA256SUMS.txt`. The bundled file is byte-identical to the one published at `https://physionet.org/files/mimic-iv-demo/2.2/SHA256SUMS.txt`. The importer re-checks every file on each run. |
-| Local location | Raw files: `data/external/src/mimic-iv-clinical-database-demo-2.2/` (unchanged). Imported copy: `data/mimic_iv_demo.sqlite`. Both are **git-ignored and docker-ignored**. |
+| Local location | **Quarantined:** moved to `data/quarantine/mimic/external/` and `data/quarantine/mimic/mimic_iv_demo.sqlite` on 16 Dec 2026 (previously `data/external/src/…` and `data/mimic_iv_demo.sqlite`). Git-ignored and docker-ignored. |
 
 ### Required attribution (cite when presenting work that uses it)
 

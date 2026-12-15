@@ -29,6 +29,7 @@ from ..hospital_config import DATA_DOMAINS
 
 log = logging.getLogger("asknone.ports")
 
+FUTURE_SKEW = timedelta(minutes=5)       # tolerated clock difference between a source and AskNone
 AVAILABLE, STALE, UNAVAILABLE, STAFF_TASK = "available", "stale", "unavailable", "staff_task"
 STATUSES = (AVAILABLE, STALE, UNAVAILABLE, STAFF_TASK)
 
@@ -166,6 +167,9 @@ def _read_domain(policy, record: dict, now: Optional[datetime] = None, adapters=
         if observed is None or current - observed > timedelta(minutes=policy.max_age_minutes):
             return DomainResult(domain, policy.adapter, STALE, source=result.source, verification=result.verification,
                                 observed_at=result.observed_at, reason=f"older than {policy.max_age_minutes} min or undated")
+        if observed - current > FUTURE_SKEW:            # a clock-skewed or mis-stamped source would otherwise never go stale (ADR-015)
+            return DomainResult(domain, policy.adapter, STALE, source=result.source, verification=result.verification,
+                                observed_at=result.observed_at, reason="observation time is in the future")
     return result
 
 

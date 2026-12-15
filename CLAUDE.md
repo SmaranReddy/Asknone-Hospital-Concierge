@@ -39,12 +39,13 @@ The PDF says "corrections train the agent". Implement that as reviewed changes t
 
 ## 3. Current state, in brief (detail lives in `IMPLEMENTATION_STATUS.md`)
 
-There is **one Streamlit prototype process** (`app.py`, `ui/`) that calls the Python package `asknone_hospital/` directly. Streamlit is the only frontend (ADR-004). It uses SQLite with deterministic keyword/regex NLU and English and Hindi templates; optional Claude wording/understanding through `llm_client.py`. Optional, internal MIMIC-IV Demo test data in a separate read-only SQLite (`asknone_hospital/mimic/`, off unless `ASKNONE_MIMIC_DB_PATH` is set; `DATASETS.md`). Every MIMIC read goes through `mimic/access.py` (grants file `ASKNONE_MIMIC_ACCESS_FILE`, deny by default; the identity is self-asserted, not authenticated; ADR-006). **Patient sign-in** (`asknone_hospital/auth/`, ADR-007, `PATIENT_AUTHENTICATION.md`): phone plus one-time code plus a server-side session, **demo mode only**. It uses 8 fabricated accounts on reserved fictional numbers (+1 202 555 0101 … 0108 → PT-1001 … PT-1008). No SMS is ever sent; codes go to the local operator only (server console; optional staff-side panel locked by `ASKNONE_DEMO_OPERATOR_KEY`). Patient screens reach data only through `PatientScope`. Family access needs a verified delegation. **Hospital manifest and data ports** (ADR-008, `PLATFORM_EVOLUTION_PLAN.md`):
+There is **one Streamlit prototype process** (`app.py`, `ui/`) that calls the Python package `asknone_hospital/` directly. Streamlit is the only frontend (ADR-004). It uses SQLite with deterministic keyword/regex NLU and English and Hindi templates; optional Claude wording/understanding through `llm_client.py`. **MIMIC is QUARANTINED** (ADR-015): the owner is not authorised to use it; `asknone_hospital/mimic` has a code-level lock (`QUARANTINED = True`) that no setting lifts, the scripts refuse to run, local files sit in `data/quarantine/` (`DATASET_GOVERNANCE.md`). **Synthetic hospital environment** (ADR-015, `SYNTHETIC_ENVIRONMENT.md`): `synthetic_env/` (dataset tooling, never imported by the app) runs pinned Synthea v4.0.0 and a seeded operational generator into a read-only per-hospital source; adapters `synthetic_ops` and `synthea_fhir_r4` (`ports/synthetic_source.py`, `ports/fhir_r4_mapping.py`) read it via `ASKNONE_SYNTHETIC_SOURCE_DB`; fictional `hospital-a-low-maturity` and `hospital-b-advanced` manifests; production refuses every synthetic adapter (`hospital_config.SYNTHETIC_ADAPTERS`). **Patient sign-in** (`asknone_hospital/auth/`, ADR-007, `PATIENT_AUTHENTICATION.md`): phone plus one-time code plus a server-side session, **demo mode only**. It uses 8 fabricated accounts on reserved fictional numbers (+1 202 555 0101 … 0108 → PT-1001 … PT-1008). No SMS is ever sent; codes go to the local operator only (server console; optional staff-side panel locked by `ASKNONE_DEMO_OPERATOR_KEY`). Patient screens reach data only through `PatientScope`. Family access needs a verified delegation. **Hospital manifest and data ports** (ADR-008, `PLATFORM_EVOLUTION_PLAN.md`):
 - Everything hospital-specific (teams, contacts, routing and SLAs per handoff type, stage owners, escalation, thresholds, follow-up days, hospital info, the adapter per data domain) lives in `config/hospitals/<id>/manifest.json`, validated by `asknone_hospital/hospital_config` and read by core code as `store.hospital`, **never** from `constants.py`, whose old names are a read-only view of the demo manifest.
 - Insurance and billing facts come through `asknone_hospital/ports`:
   - `prototype_record` (synthetic);
   - `unavailable`;
-  - `staff_entered`.
+  - `staff_entered`;
+  - `synthetic_ops`, `synthea_fhir_r4` (generated synthetic sources, ADR-015; production refuses them).
 - A database is bound to one hospital id. `scripts/release_gate.py` checks a manifest.
 - Production refuses an unapproved manifest or synthetic adapters.
 
@@ -55,7 +56,7 @@ There is **one Streamlit prototype process** (`app.py`, `ui/`) that calls the Py
 - Every staff read and action goes through `StaffScope` (role permissions in code, team scope, owner = authenticated `staff_id`); staff UI must not call Store acting methods (static test). Production config approvals must come from `oidc:<ASKNONE_STAFF_OIDC_ISSUER>`.
 - Pinned: Streamlit 1.54.0, Authlib 1.9.11 (vetted; OIDC refuses older versions). **Configuration registry** (ADR-010): `ASKNONE_CONFIG_SOURCE=file|registry`; production runs only a version approved by a second authenticated person and bound to its content hash. Data ports cover insurance, billing, visit, diagnostics, inpatient and discharge (ADR-011). **Roster** (ADR-012) assigns on-duty people. **Metrics** (ADR-013) never read message text or audit details. ADR-014: FastAPI/PostgreSQL is the target, built only when a trigger is real.
 
-750 `unittest` tests exist.
+805 `unittest` tests exist.
 
 **It does not have:**
 - an HTTP API;
@@ -77,7 +78,7 @@ The production backend in `BACKEND_ARCHITECTURE_AND_IMPLEMENTATION_PLAN.md` is a
 6. **Isolation.** A conversation is never used for another patient. Always reload the patient from storage. An unverified requester sees no record data and cannot write memory. Patient identity comes only from the server-side session (`PatientScope`), never from the browser, a URL, a typed name or a model. Patient-facing UI must not call `Store` directly (static test). Never put demo OTP codes on a patient screen or in logs, except the demo console line. Production adds hospital (tenant) isolation.
 7. **Missing data is stated as missing** and routed to a person. Never invent waits, bills, rules or updates, and never claim an action happened when it has not.
 8. **HIS/EMR:** connect only through hospital-approved APIs, interface engines or standards (FHIR, HL7 v2, vendor APIs). **Never write to undocumented hospital tables.** Start read-only. Writes need hospital approval, idempotency and an audit trail.
-9. **MIMIC data never reaches an LLM.** Modules that can call Claude must not import `asknone_hospital.mimic`. MIMIC records are historical and internal: never show them to patients or families, and never present them as current status. The raw files and the imported DB stay out of git and Docker (`DATASETS.md`).
+9. **MIMIC is quarantined (ADR-015): do not access, import, process or display it, and never lift the lock without a recorded governance decision.** SPARCS and NidaanKosha-100k must not be downloaded or processed until their terms are verified (`DATASET_GOVERNANCE.md`). Synthetic data stays labelled synthetic. Historically: **MIMIC data never reaches an LLM.** Modules that can call Claude must not import `asknone_hospital.mimic`. MIMIC records are historical and internal: never show them to patients or families, and never present them as current status. The raw files and the imported DB stay out of git and Docker (`DATASETS.md`).
 10. **No identifiable patient data goes to Anthropic or any other external provider** without an approved arrangement (`SECURITY_AND_PRIVACY.md`). Use synthetic data and authorised sandboxes only.
 11. **Never do these without explicit approval:** access real patient records, connect to hospital production systems, deploy to production, change live databases, invent hospital policy or clinical instructions, or make legal or clinical approval decisions. Never claim compliance, certification or clinical validation without evidence.
 
@@ -125,11 +126,12 @@ The production backend in `BACKEND_ARCHITECTURE_AND_IMPLEMENTATION_PLAN.md` is a
 ```powershell
 .\run_demo.bat                                            # create .venv, install requirements, start the app
 .venv\Scripts\python -m streamlit run app.py              # http://localhost:8501  (health: /_stcore/health)
-.venv\Scripts\python -m unittest discover -s tests -v     # full suite: 750 tests, ~8-18 min, no network (localhost only for the OIDC round-trip test)
+.venv\Scripts\python -m unittest discover -s tests -v     # full suite: 805 tests, ~8-18 min, no network (localhost only for the OIDC round-trip test)
 .venv\Scripts\python scripts\worker.py --once                # one scheduler tick (SLA, follow-ups, bill check) on ASKNONE_DB_PATH
 .venv\Scripts\python scripts\ops_report.py                  # outcome metrics as JSON (no patient text)
-.venv\Scripts\python -I scripts\import_mimic.py --source data\external\src\mimic-iv-clinical-database-demo-2.2   # MIMIC import
-.venv\Scripts\python -I scripts\validate_mimic.py --source data\external\src\mimic-iv-clinical-database-demo-2.2   # real-data validation, counts only
+# MIMIC import/validate scripts are QUARANTINED (ADR-015): they refuse to run
+.venv\Scripts\python scripts\build_synthetic_env.py all       # synthetic env: fetch Synthea jar, generate, build sources, validate, scenarios (Java 17+)
+.venv\Scripts\python scripts\build_synthetic_env.py prepare-db --hospital hospital-b-advanced --db "$PWD\scratch_b.db"   # app on a synthetic hospital
 .venv\Scripts\python scripts\llm_smoke.py                 # LIVE Claude check, synthetic text, needs credentials
 .venv\Scripts\python -m compileall -q asknone_hospital app.py tests
 .venv\Scripts\python scripts\release_gate.py [--manifest <path>] [--target production]   # manifest + adapter contracts + conformance
@@ -159,11 +161,13 @@ $env:ASKNONE_DB_PATH = "$PWD\scratch.db"                  # ALWAYS set before a 
 | `PLATFORM_EVOLUTION_PLAN.md` | How the architecture plan PDF (`AskNone_Architecture_Plan_Complete.pdf`) is being brought into this code: done, next, deferred |
 | `config/hospitals/README.md` | Hospital manifests: what they hold, how to onboard a hospital, what they cannot change |
 | `ARCHITECTURE.md` | Prototype architecture: pipeline, handoff state machine, memory model |
-| `ARCHITECTURE_DECISIONS.md` | ADRs: accepted decisions and open proposals (ADR-009 staff auth, 010 config registry, 011 data domains, 012 roster, 013 metrics/worker, 014 backend timing) |
+| `ARCHITECTURE_DECISIONS.md` | ADRs: accepted decisions and open proposals (ADR-009 staff auth, 010 config registry, 011 data domains, 012 roster, 013 metrics/worker, 014 backend timing, 015 synthetic environment + MIMIC quarantine) |
 | `DATABASE_DESIGN.md` | Current SQLite schema and the planned production schema direction |
 | `API_REFERENCE.md` | Current in-process interface, and the **draft v1** HTTP contract: behaviour, ownership state machine, SSE, auth matrix (not implemented) |
 | `openapi/asknone-api-v1.yaml` | Draft v1 wire shapes (OpenAPI 3.1). Check with `openapi/check_contract.py` |
-| `DATASETS.md`, `DATA_DICTIONARY.md`, `MIMIC_IMPORT_GUIDE.md` | MIMIC-IV Demo: source, licence, rules, tables, import steps |
+| `DATASETS.md`, `DATASET_GOVERNANCE.md` | Source inventory; provenance, terms, quarantine (MIMIC), unconfirmed sources (SPARCS, NidaanKosha-100k) |
+| `SYNTHETIC_ENVIRONMENT.md` | Synthetic hospital environment: architecture, mappings, hospitals A/B, scenarios, how to run, implementation report |
+| `DATA_DICTIONARY.md`, `MIMIC_IMPORT_GUIDE.md` | MIMIC-IV Demo history (quarantined) |
 | `SECURITY_AND_PRIVACY.md` | Current controls, gaps, production requirements, LLM data gate |
 | `PATIENT_AUTHENTICATION.md` | Patient sign-in: demo mode, OTP rules, sessions, delegations, `PatientScope`, configuration, known limits |
 | `SAFETY_AND_SCOPE.md` | Clinical and financial safety boundaries and routing behaviour |

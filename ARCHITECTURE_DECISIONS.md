@@ -394,3 +394,41 @@ Record every significant technical decision here: what was decided, why, and wha
   4. The worker moves to a Postgres job table (`SKIP LOCKED`).
   5. Streamlit becomes an internal console that calls the API, or is retired once a frontend reaches parity.
 - **Consequences:** Nothing is built now. **Founder question:** does a separately developed frontend exist or have a date? That is the most likely first trigger.
+
+## ADR-015: Synthetic hospital environment, synthetic source adapters and the MIMIC quarantine
+
+- **Status:** Accepted (2026-12-16). Details: `SYNTHETIC_ENVIRONMENT.md`, `DATASET_GOVERNANCE.md`.
+- **Requirement:** Exercise the six data ports, the patient and staff interfaces, roster assignment, SLAs and escalation against realistic, reproducible data for hospitals of different digital maturity, without real patient data, without rewriting the core, and without using datasets we are not authorised to use.
+- **Decision 1: quarantine MIMIC.** The project owner is not authorised to use MIMIC for AskNone.
+  - A code-level lock (`mimic.QUARANTINED`) replaces the env-var switch.
+  - The importer, reader and scripts refuse to run, and the operator sees a refusal.
+  - Local files move to `data/quarantine/`.
+  - Options rejected:
+    - deleting the code: irreversible before the review;
+    - an env-var override: self-asserted, the same weakness as ADR-006's identity.
+  - The quarantined code's tests stay, on fabricated data.
+- **Decision 2: data sources.**
+  - **Synthea v4.0.0** for synthetic clinical records (FHIR R4 preferred over CSV: it is what a hospital interface would expose, and the mapping can be reused by a future `fhir_r4` adapter). The jar, seed, reference date and **JVM time zone** are pinned.
+  - **AskNone's own seeded operational generator** covers what clinical data lacks: staff, rosters, TPA, billing in INR, ADT and appointments.
+  - Rejected for now: SPARCS and NidaanKosha-100k (terms unconfirmed).
+- **Decision 3: adapters, not a demo database.** Two new adapters read a generated, read-only, per-hospital source SQLite:
+  - `synthetic_ops`, for any domain;
+  - `synthea_fhir_r4`, for visit and diagnostics only.
+  - They report `verification='synthetic'`. They fail closed on unlinked, foreign-tenant, malformed, conflicting or cross-patient data.
+  - Options rejected:
+    - (a) filling `prototype_record` columns from Synthea: it would bypass the port contract and push USD and payer data into INR and insurance fields;
+    - (b) a FHIR server (HAPI) in Docker: infrastructure without a requirement; the mapping, not the transport, is what needs testing.
+- **Decision 4: minimal core changes.**
+  - `read_domain` passes the hospital id to `tenant_aware` adapters only.
+  - `SYNTHETIC_ADAPTERS` is refused in production by `production_blockers`, which the startup guard, the registry and the release gate share.
+  - `ADAPTER_DOMAINS` validation.
+  - Conformance judges domains by port status on its own clock.
+  - Future-dated observations are stale when a freshness limit applies (a defect found by the environment).
+- **Decision 5: separation.**
+  - Generation lives in `synthetic_env/`, which the app never imports (test).
+  - Generated output stays local and git-ignored. Synthea output is not redistributed, because its generated-data terms are unverified. Tests use a hand-written fixture.
+- **Consequences:**
+  - Two fictional hospitals run on one core with no workflow code of their own.
+  - Seven deterministic scenarios and a validator cover the requested quality dimensions.
+  - The domain model is unchanged. Proposals for `inpatient.admitted_at` and `discharge.expected_at`, and for per-field adapters, are recorded and not built.
+  - None of this validates real hospital workflows.

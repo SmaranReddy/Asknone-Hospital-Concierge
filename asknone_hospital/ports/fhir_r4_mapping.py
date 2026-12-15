@@ -90,8 +90,6 @@ def _resources(resources, rtype, patient_id, skipped):
     out = []
     for r in resources:
         if not isinstance(r, dict) or r.get("resourceType") != rtype:
-            if not (isinstance(r, dict) and isinstance(r.get("resourceType"), str)):
-                skipped.append("not a FHIR resource")
             continue
         ref = _ref_patient(r)
         if not ref:
@@ -105,6 +103,7 @@ def _resources(resources, rtype, patient_id, skipped):
 
 def map_visit(resources, patient_id: str, skipped: list) -> list:
     """[(field, value, observed_at_iso, record_ref)] for the visit domain."""
+    _count_junk(resources, skipped)
     appts = []
     for a in _resources(resources, "Appointment", patient_id, skipped):
         start = parse_time(a.get("start"))
@@ -141,6 +140,7 @@ def map_visit(resources, patient_id: str, skipped: list) -> list:
 
 
 def map_diagnostics(resources, patient_id: str, skipped: list) -> list:
+    _count_junk(resources, skipped)
     reports = []
     for d in _resources(resources, "DiagnosticReport", patient_id, skipped):
         cats = {c.get("code") for cat in (d.get("category") or []) if isinstance(cat, dict)
@@ -166,6 +166,10 @@ def map_diagnostics(resources, patient_id: str, skipped: list) -> list:
         return []
     seen = _last_updated(d) or (d.get("issued") or when.isoformat())
     return [("diagnostics_note", text, seen, f"DiagnosticReport/{d.get('id')}")]
+
+
+def _count_junk(resources, skipped):
+    skipped.extend("not a FHIR resource" for r in resources if not (isinstance(r, dict) and isinstance(r.get("resourceType"), str)))
 
 
 def _last_updated(resource):

@@ -196,7 +196,7 @@ def _check_domain(h, w, domain, demo=False):
 
 def _status(h, raw, domain):
     """What the data port reports for this patient and domain right now (the same read the core makes)."""
-    return ports.governed_view(raw, h)["data_domains"][domain]["status"]
+    return ports.governed_view(raw, h, T0)["data_domains"][domain]["status"]     # the same clock the checks send on
 
 
 def _patient_scope_governed(h, w):

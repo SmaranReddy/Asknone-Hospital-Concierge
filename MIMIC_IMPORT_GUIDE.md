@@ -1,5 +1,7 @@
 # MIMIC_IMPORT_GUIDE.md — set up the MIMIC-IV Demo test data
 
+> **QUARANTINED (16 Dec 2026, ADR-015).** Do not follow this guide. The project owner is not authorised to use MIMIC for AskNone; `scripts/import_mimic.py` and `scripts/validate_mimic.py` refuse to run, and no setting lifts the lock. Kept as history for the governance review (`DATASET_GOVERNANCE.md`).
+
 Internal testing only. Read `DATASETS.md` first for the licence and our rules. Commands are for Windows PowerShell, run from the repository root.
 
 ## 1. Download the official open demo (about 16 MB)

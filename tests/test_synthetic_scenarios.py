@@ -62,6 +62,13 @@ class SyntheticScenarios(Base):
 
 class ScenariosOnALinkedTestCase(Base):
     def test_scenarios_on_a_mimic_test_case_route_and_state_missing_data(self):
+        # ADR-015: MIMIC is quarantined; this exercises the quarantined code on the FABRICATED fixture only, lifting the lock
+        # inside this test alone.
+        from unittest import mock
+        from asknone_hospital import mimic
+        lift = mock.patch.object(mimic, "QUARANTINED", False)
+        lift.start()
+        self.addCleanup(lift.stop)
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         src = fx.write(Path(tmp.name) / "src")

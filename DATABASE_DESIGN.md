@@ -67,3 +67,18 @@ Conventions the proposal sets out (still to be confirmed):
 - Versioned, reversible Alembic migrations.
 
 When the production schema is built, replace this section with the real schema and the migration commands.
+
+## Synthetic hospital source (ADR-015): not the application database
+
+`data/synthetic/sources/<hospital-id>.sqlite` is built by `synthetic_env/build.py` and opened **read-only** by the synthetic adapters (`ASKNONE_SYNTHETIC_SOURCE_DB`). It stands in for hospital systems and never receives application data. The schema, documented in `asknone_hospital/ports/synthetic_source.py`, has these tables:
+
+| Table | Holds | Keys |
+|---|---|---|
+| `source_meta` | `schema_version`, `hospital_id`, `synthetic`, `generator`, `generated_as_of` | — |
+| `patient_links` | `asknone_patient_id` → `source_patient_ref`, with the link basis | one link per patient, in both directions |
+| `feeds` | `status`, `last_sync_at` | PK (`domain`, `adapter`) |
+| `ops_facts` | field, JSON value, unit, `source_system`, `observed_at` | one row per (patient, domain, field) |
+| `fhir_resources` | origin (`synthea` or `asknone_ops`), JSON | PK (`resource_type`, `resource_id`) |
+
+- The application database schema is **unchanged** by this work.
+- The scratch databases that `environment.prepare` creates hold roster rows with `source = 'synthetic_roster'`.

@@ -22,10 +22,11 @@ from pathlib import Path
 from asknone_hospital import ports, roster
 from asknone_hospital.staff import runtime as staff_runtime
 from asknone_hospital.staff.scope import StaffScope
-from asknone_hospital.storage import Store, default_db_path
+from asknone_hospital.storage import Store
 
 from . import build, operational
 
+DEMO_DB = Path(__file__).resolve().parent.parent / "data" / "asknone_demo.db"      # never prepared (CLAUDE.md section 6)
 PORT_COLUMNS = sorted({c for s in ports.DOMAIN_FIELDS.values() for c in s["columns"]})
 PORT_FACTS = sorted({k for s in ports.DOMAIN_FIELDS.values() for k in s["facts"]})
 
@@ -57,7 +58,7 @@ class Environment:
 
 def prepare(hospital_id: str, db_path, source_path, shifts=None) -> Environment:
     db_path, source_path = Path(db_path), Path(source_path)
-    if db_path.resolve() == Path(default_db_path()).resolve():
+    if db_path.resolve() == DEMO_DB.resolve():
         raise ValueError("refusing to prepare the default demo database; use a scratch ASKNONE_DB_PATH")
     if not source_path.is_file():
         raise FileNotFoundError(f"synthetic source not built: {source_path}")

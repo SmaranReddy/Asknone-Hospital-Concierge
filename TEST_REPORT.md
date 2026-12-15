@@ -1,6 +1,31 @@
 # Test Report
 
-## Current baseline (15 Dec 2026, branch `feat/platform-hardening`, OIDC staff sign-in, ADR-009 updated)
+## Current baseline (16 Dec 2026, branch `feat/synthetic-hospital-env`, ADR-015 synthetic environment + MIMIC quarantine)
+
+| Check | Command | Result |
+|---|---|---|
+| Whole suite, final tree | `.venv\Scripts\python -m unittest discover -s tests` | **Ran 805 tests, OK** (514 s). The first full run had **1 error**: `test_synthetic_scenarios.ScenariosOnALinkedTestCase` called the MIMIC importer and hit the new quarantine lock. Fixed by lifting the lock inside that test only (fabricated fixture). |
+| Rules-only simulation | `python -m simulation.run` (`ASKNONE_USE_LLM=0`, scratch DB) | **503/512 (98.2%)**, held-out 155/163, safety 110/111: unchanged |
+| Synthetic pipeline on real Synthea v4.0.0 | `scripts/build_synthetic_env.py all` | exit 0. Re-run comparison: 56 files identical, 2 unused CSVs differ. Validation: Synthea 11/11, A source 14/14, A staffing 10/10, B source 19/19, B staffing 10/10. Scenarios: 7/7 (47/47 steps). B source digest `1496cfc5df522a8b` reproduced from a fresh Synthea run. |
+| Release gates | `scripts/release_gate.py` for the demo, A and B (`--manifest`), development and `--target production`; B also with `ASKNONE_SYNTHETIC_SOURCE_DB` | demo **PASSED**; A, B development **PASSED**; B with source **PASSED**; A, B production **BLOCKED** by design (demo approval, synthetic adapters) |
+| Compile | `python -m compileall -q asknone_hospital app.py tests synthetic_env scripts` | OK |
+| Not run | browser smokes (no browser-facing code changed except the MIMIC refusal banner, covered by AppTest), live Claude, Docker build | n/a |
+
+**New tests (55):**
+- `test_synthetic_env.py` (48):
+  - Adapters: source checks, tenant, links, feeds, malformed values, units, duplicates, freshness, future skew, FHIR cross-patient.
+  - FHIR mapping: appointment vs encounter, note-type reports ignored, status only.
+  - Pipeline: fixture import, linking, deterministic build.
+  - Data quality: validator positive and negative cases.
+  - Scenarios: all 7 on the fixture.
+  - Environment prep: refuses the demo DB.
+  - Boundaries: the app does not import `synthetic_env`; no LLM or MIMIC imports; no restricted dataset referenced; production refuses synthetic adapters; manifests equal their generator.
+- `test_synthetic_env_ui.py` (3): Hospital B patient chat answered from the synthetic source with provenance; a Hospital B discharge coordinator accepts through the staff console; the MIMIC refusal is shown to the operator.
+- `test_mimic.py` (+4): the quarantine lock refuses the importer, the reader and both scripts, and no env var lifts it.
+
+**Existing tests changed on purpose:** `test_mimic*.py` and `test_synthetic_scenarios.py` lift the lock in-process, on the fabricated fixture only. `test_synthetic_scenarios` gained no assertions.
+
+## Previous baseline (15 Dec 2026, branch `feat/platform-hardening`, OIDC staff sign-in, ADR-009 updated)
 
 | Check | Command | Result |
 |---|---|---|

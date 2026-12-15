@@ -1,0 +1,130 @@
+"""Build and check the AskNone synthetic hospital environment (ADR-015, SYNTHETIC_ENVIRONMENT.md). Synthetic data only.
+
+    .venv\\Scripts\\python scripts\\build_synthetic_env.py all            fetch + generate + build + validate + scenarios
+    .venv\\Scripts\\python scripts\\build_synthetic_env.py fetch          download the pinned Synthea jar (checksum-verified)
+    .venv\\Scripts\\python scripts\\build_synthetic_env.py generate [--compare]   run Synthea; --compare re-runs and reports drift
+    .venv\\Scripts\\python scripts\\build_synthetic_env.py manifests      rewrite the two hospital manifests and staff directories
+    .venv\\Scripts\\python scripts\\build_synthetic_env.py build          build data/synthetic/sources/<hospital>.sqlite
+    .venv\\Scripts\\python scripts\\build_synthetic_env.py validate       data-quality checks (counts only)
+    .venv\\Scripts\\python scripts\\build_synthetic_env.py scenarios      run the end-to-end journey scenarios
+    .venv\\Scripts\\python scripts\\build_synthetic_env.py prepare-db --hospital hospital-b-advanced --db scratch_b.db
+                                    a scratch app database for `streamlit run app.py` (prints the environment to set)
+
+Needs Java 17+ for fetch/generate only. Writes only under data/synthetic/ and tools/synthea/ (both git-ignored), except
+`manifests`, which rewrites committed config files. Exit code 1 if any check or scenario fails.
+"""
+import argparse
+import json
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+from synthetic_env import build, environment, manifests, operational, scenarios, synthea, validate  # noqa: E402
+
+HOSPITALS = tuple(manifests.HOSPITALS)
+REPORT = ROOT / "data" / "synthetic" / "validation_report.json"
+
+
+def fhir_dir(pin):
+    return synthea.OUT_ROOT / pin["dataset_id"] / "fhir"
+
+
+def cmd_generate(pin, compare):
+    out = synthea.generate(pin)
+    print(f"Synthea {pin['synthea']['version']} -> {out}")
+    if compare:
+        again = synthea.generate(pin, out_root=ROOT / "data" / "synthetic" / "synthea_rerun")
+        r = synthea.compare_runs(out, again)
+        print(json.dumps({k: (len(v) if k != "different" else v) for k, v in r.items() if k != "excluded"}, indent=1))
+        return r
+    return None
+
+
+def cmd_build(pin):
+    reports = {}
+    for h in HOSPITALS:
+        r = build.build_source(h, fhir_dir=fhir_dir(pin), synthea_pin=pin)
+        reports[h] = r
+        print(f"{h}: {r['counts']} digest {r['content_digest'][:16]} unmatched={r['unmatched']}")
+    return reports
+
+
+def _print_checks(title, checks):
+    bad = [c for c in checks if not c.ok]
+    print(f"{title}: {len(checks) - len(bad)}/{len(checks)} checks passed")
+    for c in bad:
+        print(f"   FAILED [{c.category}] {c.name}: {c.detail}")
+    return bad
+
+
+def cmd_validate(pin):
+    results, failed = {}, 0
+    syn, stats = validate.validate_synthea(fhir_dir(pin))
+    failed += len(_print_checks("synthea", syn))
+    results["synthea"] = {"stats": stats, "checks": [c.__dict__ for c in syn]}
+    for h in HOSPITALS:
+        for name, checks in (("source", validate.validate_source(h, build.OUT_DIR / f"{h}.sqlite")), ("staffing", validate.validate_staffing(h))):
+            failed += len(_print_checks(f"{h} {name}", checks))
+            results[f"{h}/{name}"] = [c.__dict__ for c in checks]
+    REPORT.parent.mkdir(parents=True, exist_ok=True)
+    REPORT.write_text(json.dumps(results, indent=1, ensure_ascii=False), encoding="utf-8")
+    return failed
+
+
+def cmd_scenarios():
+    res = scenarios.run_all({h: build.OUT_DIR / f"{h}.sqlite" for h in HOSPITALS})
+    failed = 0
+    for name, steps in res.items():
+        bad = [s for s in steps if not s.ok]
+        failed += len(bad)
+        print(f"{name}: {len(steps) - len(bad)}/{len(steps)} steps passed")
+        for s in bad:
+            print(f"   FAILED {s.name}: {s.detail}")
+    return failed
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("command", choices=["all", "fetch", "generate", "manifests", "build", "validate", "scenarios", "prepare-db"])
+    ap.add_argument("--compare", action="store_true", help="generate: run Synthea twice and report differences")
+    ap.add_argument("--hospital", choices=HOSPITALS)
+    ap.add_argument("--db", help="prepare-db: scratch database path (never data/asknone_demo.db)")
+    a = ap.parse_args(argv)
+    pin = synthea.load_pin()
+    failed = 0
+    if a.command in ("fetch", "all"):
+        print("jar:", synthea.fetch(pin))
+    if a.command in ("generate", "all"):
+        cmd_generate(pin, a.compare or a.command == "all")
+    if a.command == "manifests":
+        for p in manifests.write_all():
+            print("wrote", p)
+        for h in HOSPITALS:
+            p = manifests.path_for(h).with_name("staff_directory.json")
+            p.write_text(json.dumps(operational.staff_directory(h), indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+            print("wrote", p)
+    if a.command in ("build", "all"):
+        cmd_build(pin)
+    if a.command in ("validate", "all"):
+        failed += cmd_validate(pin)
+    if a.command in ("scenarios", "all"):
+        failed += cmd_scenarios()
+    if a.command == "prepare-db":
+        if not (a.hospital and a.db):
+            ap.error("prepare-db needs --hospital and --db")
+        src = build.OUT_DIR / f"{a.hospital}.sqlite"
+        environment.prepare(a.hospital, a.db, src)
+        print("Prepared. Run the app with:")
+        print(f'  $env:ASKNONE_DB_PATH = "{Path(a.db).resolve()}"')
+        print(f'  $env:ASKNONE_HOSPITAL_CONFIG = "{manifests.path_for(a.hospital)}"')
+        print(f'  $env:ASKNONE_SYNTHETIC_SOURCE_DB = "{src}"')
+        print("  .venv\\Scripts\\python -m streamlit run app.py")
+        print(f"Note: the source's clock is {operational.AS_OF.isoformat()}; domains with a freshness limit read as stale once the real "
+              "clock is past it (stated as 'not available' and routed to staff). That is the designed behaviour.")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
