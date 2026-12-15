@@ -43,16 +43,16 @@ Environment architecture and how to run it: `SYNTHETIC_ENVIRONMENT.md`.
 
 The UI footer also carries the notice "de-identified historical records from the MIMIC-IV Clinical Database Demo v2.2 (PhysioNet, ODbL v1.0)" whenever the section is switched on.
 
-### What the licence means for us
+### What the licence means for us (historical; the licence does not override the quarantine)
 
-- **Internal use** (our case) is allowed. Keep copyright and licence notices intact.
+- Historically: **internal use** was allowed by the licence. That is moot while the owner lacks authorisation (ADR-015). Keep copyright and licence notices intact.
 - **Derived database.** `data/mimic_iv_demo.sqlite` is an ODbL *Derivative Database*. It is never published. If it, or a database or work produced from it, is ever **publicly** used or conveyed:
   - share-alike applies (ODbL or a compatible licence);
   - the attribution notice is required;
   - a machine-readable copy or change file must be offered.
 - No further restrictions may be imposed on licensed rights. A breach terminates the licence automatically.
 
-### Our own rules (stricter than the licence)
+### Our own rules (historical, before the quarantine)
 
 - **Internal testing only.** Never shown to patients or attendants. Never presented as current clinical status, as a live record, or as doctor-approved content.
 - **Never sent to Anthropic or any other external model provider.** Enforced by code structure and by tests: see "Separation" below.
