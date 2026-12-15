@@ -272,6 +272,18 @@ class Sessions(_World):
                 break
         self.assertLessEqual(self.now, T0 - timedelta(minutes=4) + timedelta(hours=12) + timedelta(minutes=20))
         self.assertIsNone(self.auth.authenticate(token))
+        with self.store.connect() as con:                  # the cap itself: login time + 12 h, not session creation + 12 h
+            row = con.execute("SELECT created_at, absolute_expires_at FROM staff_sessions WHERE staff_id='ST-012' "
+                              "ORDER BY rowid DESC LIMIT 1").fetchone()   # the session just created
+        self.assertEqual(datetime.fromisoformat(row[1]), T0 - timedelta(minutes=4) + timedelta(hours=12))
+        self.assertEqual(datetime.fromisoformat(row[0]), T0)
+        self.now = T0
+        token = self.sign_in(nonce="n-3", at=T0 - timedelta(minutes=4))
+        self.now = T0 + timedelta(hours=11, minutes=58)    # past login + 12 h, before creation + 12 h
+        with self.store.connect() as con:                  # keep it active so only the absolute limit can apply
+            con.execute("UPDATE staff_sessions SET idle_expires_at=? WHERE ended_at IS NULL",
+                        ((self.now + timedelta(minutes=30)).isoformat(),))
+        self.assertIsNone(self.auth.authenticate(token))
 
     def test_a_session_is_tied_to_the_login_that_created_it(self):
         token = self.sign_in()

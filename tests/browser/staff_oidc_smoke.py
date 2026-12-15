@@ -71,6 +71,14 @@ def signed_out(page):
     assert not page.get_by_role("button", name="Staff sign out").count(), "a staff session is still shown"
 
 
+def login_cookie_cleared(page):
+    """The sign-in button alone proves nothing: st.logout() clears the session's user info at once, even if its redirect to
+    /auth/logout never reaches the browser. Check the browser really dropped Streamlit's login cookies."""
+    page.wait_for_timeout(1500)
+    left = [c["name"] for c in page.context.cookies() if c["name"].startswith("_streamlit_user")]
+    assert not left, f"login cookie still set: {left}"
+
+
 def handoff(page, text="human requested"):
     return page.get_by_test_id("stExpander").filter(has_text=text).first
 
@@ -119,6 +127,10 @@ def main():
                 expect(page.get_by_text(text).first).to_be_visible(timeout=30000)
                 assert not page.locator(".st-key-staff_oidc_continue").count(), user
                 shot(page, f"B_{user}_refused")
+                page.locator(".st-key-staff_oidc_retry button").click()        # "sign out ... and try again"
+                settle(page)
+                login_cookie_cleared(page)
+                signed_out(page)
                 page.context.close()
             assert db("SELECT COUNT(*) FROM staff_sessions")[0][0] == before, "a refused login created a session"
 
@@ -130,7 +142,12 @@ def main():
             shot(page, "C_confirm_account")
             page.locator(".st-key-staff_oidc_not_me button").click()
             settle(page)
+            login_cookie_cleared(page)                         # the login-CSRF control must really drop the forged login
+            page.reload()
+            settle(page)
             signed_out(page)
+            assert not page.locator(".st-key-staff_oidc_continue").count(), "the rejected login is offered again"
+            assert not page.get_by_text("already been used").count(), "the rejected login is still in the browser"
             assert db("SELECT COUNT(*) FROM staff_sessions WHERE staff_id='ST-012'")[0][0] == before
             page.context.close()
 
@@ -251,6 +268,7 @@ def main():
             # st.logout() reloads the page (a new Streamlit session), so the "session ended" notice does not survive; what matters
             # is the outcome: signed out, and the provider cookie is gone too (no account preview, a new provider login is needed)
             signed_out(page)
+            login_cookie_cleared(page)
             assert not page.locator(".st-key-staff_oidc_continue").count()
             shot(page, "H_expired")
             page.context.close()
@@ -264,6 +282,7 @@ def main():
             settle(page)
             signed_out(page)
             assert live_sessions("ST-013") == before - 1
+            login_cookie_cleared(page)
             page.reload()
             settle(page)
             signed_out(page)

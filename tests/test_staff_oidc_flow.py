@@ -137,8 +137,7 @@ class LoginRoundTrips(unittest.TestCase):
         for user, reason in (("stale", "stale"), ("azp-only", "invalid")):
             status, s, _ = self.login(user)
             c = cookie_claims(s)
-            if c is None:                       # rejected upstream too: fine, but surface it so the docs stay right
-                continue
+            self.assertIsNotNone(c, f"{user}: now refused upstream; update ADR-009, which says the library accepts it")
             self.assertEqual(oidc.claims_problem(c, cfg, time.time())[0], reason, user)
 
     def test_the_staff_surface_is_up_and_serves_no_patient_entry_point(self):
