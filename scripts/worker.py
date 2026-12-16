@@ -23,13 +23,18 @@ def tick(now=None) -> dict:
     from asknone_hospital import config_registry
     from asknone_hospital.storage import Store, default_db_path
     from asknone_hospital.workflow import run_all
+    from asknone_hospital.auth import settings
+    try:
+        settings.coordination_clock()          # ADR-016: same rules as the app (no simulation in production or on the demo DB)
+    except settings.StartupError as exc:
+        raise SystemExit(f"worker refused to run: {exc}")
     hospital = None
     if config_registry.source() == "registry":
         hospital, problems = config_registry.runtime_hospital(default_db_path())
         if problems:
             raise SystemExit("worker refused to run: " + "; ".join(problems))
     store = Store(hospital=hospital)
-    res = run_all(store, now or datetime.now(timezone.utc))
+    res = run_all(store, now or store.now())    # coordination clock (ADR-016); "ts" stays real
     out = {"ts": datetime.now(timezone.utc).isoformat(timespec="seconds"), "hospital_id": store.hospital.hospital_id,
            **{k: (len(v) if isinstance(v, (list, tuple)) else v) for k, v in res.items()}}
     store.audit(None, None, None, "worker", "worker.tick", {k: v for k, v in out.items() if k != "ts"})

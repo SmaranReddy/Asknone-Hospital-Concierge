@@ -133,7 +133,7 @@ def add_shift(store, scope, staff_id: str, team: str, starts: datetime, ends: da
             raise RosterError(f"{staff_id} is not an active member of {team!r}")
         cur = con.execute("""INSERT INTO roster_shifts(hospital_id,staff_id,team,starts_at,ends_at,role,source,created_by,created_at)
             VALUES(?,?,?,?,?,?,?,?,?)""", (store.hospital.hospital_id, staff_id, team, _iso(starts), _iso(ends), role,
-                                         "staff_entered", p.staff_id, _iso(datetime.now(timezone.utc))))
+                                         "staff_entered", p.staff_id, _iso(store.now())))
         store._audit(con, None, None, None, p.label, "roster.shift_added",
                      {"shift": cur.lastrowid, "staff_id": staff_id, "team": team, "starts_at": _iso(starts), "ends_at": _iso(ends),
                       "role": role, "by": p.staff_id})
@@ -148,7 +148,7 @@ def cancel_shift(store, scope, shift_id: int, reason: str) -> bool:
     with store.connect() as con:
         ensure_schema(con)
         cur = con.execute("""UPDATE roster_shifts SET cancelled_at=?, cancelled_by=?, cancel_reason=? WHERE id=? AND hospital_id=?
-            AND cancelled_at IS NULL""", (_iso(datetime.now(timezone.utc)), p.staff_id, reason, shift_id, store.hospital.hospital_id))
+            AND cancelled_at IS NULL""", (_iso(store.now()), p.staff_id, reason, shift_id, store.hospital.hospital_id))
         if cur.rowcount != 1:
             return False
         store._audit(con, None, None, None, p.label, "roster.shift_cancelled", {"shift": shift_id, "reason": reason, "by": p.staff_id})

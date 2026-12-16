@@ -11,7 +11,7 @@ def render(staff, staff_auth):
     st.subheader("Roster and on-duty coverage")
     st.caption("Times are UTC. A team with no roster entries falls back to its configured contact; a team with entries but nobody "
                "on duty is shown as uncovered: requests stay in the team queue and escalate along the chain.")
-    now = datetime.now(timezone.utc)
+    now = staff.now()                     # the coordination clock (ADR-016): simulation time in a synthetic demo
     cov = staff.roster_coverage(now)
     st.dataframe([{"Team": c["team"], "On duty now": ", ".join(c["on_duty"]) or "—",
                    "Basis": {"roster": "roster", "configured_contact": "configured contact (no roster)",

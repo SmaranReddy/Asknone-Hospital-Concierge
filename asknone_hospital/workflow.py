@@ -40,7 +40,7 @@ def raise_system_event(store, patient_id: str, kind: str, detail: str = "", now:
     patient = store.get_patient(patient_id)
     if patient is None:
         raise KeyError(patient_id)
-    patient = ports.governed_view(patient, hospital, now)
+    patient = ports.governed_view(patient, hospital, now or store.now())
     htype = EVENT_TYPES[kind]
     team, prio, _a, _r, reason, step = hospital.profile(htype)
     team = hospital.team_for(htype, patient["stage"])
@@ -61,7 +61,7 @@ def raise_system_event(store, patient_id: str, kind: str, detail: str = "", now:
 
 def run_followups(store, now: Optional[datetime] = None) -> dict:
     """Prompt due day-1/3/7/30 check-ins and detect missed ones. Idempotent for a given date."""
-    now = now or datetime.now(timezone.utc)
+    now = now or store.now()
     today = now.date()
     prompted, missed = [], []
     for patient in store.list_patients():
@@ -93,7 +93,7 @@ def check_bill_overruns(store, now: Optional[datetime] = None, percent: Optional
     percent = store.hospital.bill_overrun_percent if percent is None else percent
     flagged = []
     for raw in store.list_patients():
-        p = ports.governed_view(raw, store.hospital, now)
+        p = ports.governed_view(raw, store.hospital, now or store.now())
         if ports.domain_status(p, "billing") != ports.AVAILABLE:
             continue
         est, bill = p.get("estimate_inr"), p.get("running_bill_inr")
@@ -107,6 +107,7 @@ def check_bill_overruns(store, now: Optional[datetime] = None, percent: Optional
 
 def run_all(store, now: Optional[datetime] = None) -> dict:
     """One scheduler tick: escalate overdue handoffs, prompt follow-ups, flag missed follow-ups and bill overruns."""
+    now = now or store.now()                 # one coordination time for the whole tick (ADR-016)
     escalated = store.escalate_overdue(now)
     result = run_followups(store, now)
     result["escalated"] = escalated

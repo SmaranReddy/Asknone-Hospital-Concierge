@@ -25,6 +25,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
+from .. import clock
 from ..hospital_config import DATA_DOMAINS
 
 log = logging.getLogger("asknone.ports")
@@ -163,7 +164,7 @@ def _read_domain(policy, record: dict, now: Optional[datetime] = None, adapters=
         return DomainResult(domain, policy.adapter, UNAVAILABLE, reason="adapter returned facts with a non-available status")
     if result.status == AVAILABLE and policy.max_age_minutes:
         observed = _parse(result.observed_at)
-        current = now or datetime.now(timezone.utc)
+        current = now or clock.now()                    # the coordination clock: real time unless a simulation is configured (ADR-016)
         if observed is None or current - observed > timedelta(minutes=policy.max_age_minutes):
             return DomainResult(domain, policy.adapter, STALE, source=result.source, verification=result.verification,
                                 observed_at=result.observed_at, reason=f"older than {policy.max_age_minutes} min or undated")

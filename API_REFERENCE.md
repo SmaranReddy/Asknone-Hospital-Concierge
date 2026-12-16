@@ -34,6 +34,7 @@ There is no HTTP API today. The Streamlit UI (`app.py`, `ui/`) calls Python func
 | `Store.list_handoffs(statuses, patient_id)` / `get_handoff` | Staff queue |
 | `Store.accept_handoff(id, reviewer)` / `human_reply` / `return_to_ai` / `resolve_handoff` / `reassign_handoff` / `confirm_resolution` / `reopen_handoff` | Handoff state machine. Each returns `False` when the transition is not allowed. |
 | `Store.escalate_overdue(now)` | SLA escalation |
+| `Store(db_path, hospital, clock=None)` / `Store.now()` / `StaffScope.now()` | The coordination clock (ADR-016): real time, or the simulation time set by `ASKNONE_SIMULATED_TIME`. Every `now=None` default of the calls above uses it. Sessions and codes use the real clock. A `Store` on the other timeline raises `TimelineMismatch`. |
 | `Store.list_content` / `review_content(id, reviewer, action, edited_body)` | Doctor review of drafts |
 | `workflow.run_all(store, now)` / `raise_system_event(store, patient_id, kind, …)` | Scheduler tick; simulated hospital events |
 

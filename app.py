@@ -72,6 +72,15 @@ except Exception as exc:  # database cannot be opened/migrated: show a clear mes
     st.error(f"The local demo database could not be opened: {exc}")
     st.stop()
 
+# A synthetic demonstration may run on SIMULATION TIME (ADR-016). Say so on every page of both surfaces, with the simulated and the
+# real time side by side, so nobody mistakes the simulated timeline (or its data's freshness) for the real one.
+if store.clock.simulated:
+    from asknone_hospital.scheduling import to_local as _to_local
+    _sim = store.now()
+    st.warning(f"**SIMULATION TIME: {_to_local(_sim):%d %b %Y %H:%M} IST ({_sim:%H:%M} UTC)** · real time "
+               f"{datetime.now(timezone.utc):%d %b %Y %H:%M} UTC. Synthetic demonstration: data freshness, SLAs and the roster are judged "
+               "on the simulated clock. Never hospital data.", icon="⏱")
+
 
 def safe_send(patient, conv_id, text, role, speaker):
     """STAFF-side sends (MIMIC test-case scenarios): run the agent; a failure is shown and never reported as success."""
@@ -364,8 +373,8 @@ if staff and nav == NAV[1]:
             tick_col, event_col = st.columns(2)
             with tick_col:
                 st.markdown("**Run SLA escalation and follow-up check-ins**")
-                tick_date = st.date_input("Demo date", value=datetime.now(timezone.utc).date(), key="tick_date")
-                tick_time = st.time_input("Demo time (UTC)", value=datetime.now(timezone.utc).time().replace(microsecond=0), key="tick_time")
+                tick_date = st.date_input("Demo date", value=store.now().date(), key="tick_date")
+                tick_time = st.time_input("Demo time (UTC)", value=store.now().time().replace(microsecond=0), key="tick_time")
                 if st.button("Run scheduler tick", key="run_tick"):
                     try:
                         res = staff.run_scheduler(datetime.combine(tick_date, tick_time, tzinfo=timezone.utc))

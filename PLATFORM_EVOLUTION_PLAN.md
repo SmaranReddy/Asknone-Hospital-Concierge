@@ -143,7 +143,7 @@ Not in the gate yet: `simulation/run.py` (tuned to demo-mode data), LLM evaluati
 | Finding | Severity | Fix |
 |---|---|---|
 | `ports.domain_status` returned "available" for a domain missing from the view (fail open) | High | Defaults to unavailable (`8cc5e5a`) |
-| `PatientScope.get_patient` evaluated freshness on the wall clock, not the service clock | Medium | Uses the auth clock |
+| `PatientScope.get_patient` evaluated freshness on the wall clock, not the service clock | Medium | Uses the auth clock; since ADR-016 the coordination clock (`store.now()`) |
 | An unavailable deposit was shown as "none" in the bed reply | Medium | Stated as not available |
 | `reassign_handoff` accepted any string as a team | Medium | Only manifest teams |
 | `approved_at` parsed loosely (a date prefix passed) | Low | Full ISO parse |

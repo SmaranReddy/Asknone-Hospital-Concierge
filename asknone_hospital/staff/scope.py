@@ -58,7 +58,7 @@ class StaffScope:
         return p
 
     def _audit_read(self, p, event, patient_id=None, handoff_id=None):
-        since = (datetime.now(timezone.utc) - READ_AUDIT_WINDOW).isoformat(timespec="seconds")
+        since = (self._store.now() - READ_AUDIT_WINDOW).isoformat(timespec="seconds")
         with self._store.connect() as con:
             seen = con.execute("""SELECT 1 FROM audit_events WHERE actor=? AND event_type=? AND COALESCE(patient_id,'')=?
                 AND COALESCE(handoff_id,'')=? AND created_at>=? LIMIT 1""",
@@ -220,20 +220,24 @@ class StaffScope:
         return report
 
     # ------------------------------------------------------------------ roster (ADR-012)
+    def now(self):
+        """Coordination time (ADR-016): what roster coverage, SLA and the scheduler tick are judged on. Not a session clock."""
+        return self._store.now()
+
     def roster_coverage(self, now=None) -> list:
         from .. import roster
         p = self.principal
         if not (p.can("roster.manage") or p.can("ops.view")):
             self._deny(p, "view the roster")
         with self._store.connect(write=False) as con:
-            return roster.coverage(con, self._store.hospital, now or datetime.now(timezone.utc))
+            return roster.coverage(con, self._store.hospital, now or self._store.now())
 
     def roster_shifts(self, now=None, hours: int = 24) -> list:
         from .. import roster
         p = self.principal
         if not (p.can("roster.manage") or p.can("ops.view")):
             self._deny(p, "view the roster")
-        return roster.list_shifts(self._store, now or datetime.now(timezone.utc), hours)
+        return roster.list_shifts(self._store, now or self._store.now(), hours)
 
     def add_shift(self, staff_id, team, starts, ends, role="primary") -> int:
         from .. import roster
@@ -250,7 +254,7 @@ class StaffScope:
         p = self.require("roster.manage")
         if settings.is_production() or self._auth.provider != "demo":
             self._deny(p, "seed demo shifts outside a demo")
-        n = roster.seed_demo_roster(self._store, day or datetime.now(timezone.utc))
+        n = roster.seed_demo_roster(self._store, day or self._store.now())
         self._act(p, True, f"roster.demo_seeded:{n}")
         return n
 

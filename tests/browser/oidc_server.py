@@ -10,6 +10,16 @@ secret are generated per run and written ONLY to <workdir>/secrets-<surface>-<po
 printed); the database, demo-code outbox and staff directory (the tests/fixtures/oidc bindings) live in <workdir>. It prints each
 app URL and the outbox path, then runs until interrupted. Development settings only: production refuses a loopback/plain-HTTP
 provider and AUTHLIB_INSECURE_TRANSPORT, and this harness sets neither (Authlib allows plain HTTP to loopback by itself).
+
+Synthetic hospitals (ADR-015/016):
+
+    .venv\\Scripts\\python tests\\browser\\oidc_server.py --app all:8765 --app staff:8767 --workdir <dir> --hospital hospital-b-advanced
+
+prepares <workdir>/app.db for that hospital (synthetic_env.environment.prepare), serves a PRIVATE COPY of its built source
+(<workdir>/source.sqlite, so a run may take a feed down without touching data/synthetic/), and binds every account of the
+hospital's fabricated "(demo)" directory to a test-provider subject (sub-<staff id>, e.g. sub-st-b07). By default the apps run on
+SIMULATION TIME from the environment's AS_OF (--clock real to use the real clock; --sim-start to start elsewhere); the value is
+printed so the browser script computes the same simulation time.
 """
 import argparse
 import json
@@ -18,7 +28,9 @@ import secrets
 import subprocess
 import sys
 import threading
+import shutil
 import time
+from datetime import datetime
 from pathlib import Path
 
 import requests
@@ -30,7 +42,7 @@ from tests import oidc_test_idp  # noqa: E402
 IDP_PORT = 8790
 
 
-def _start(surface, port, work, provider, cookie_secret, client_secret, log):
+def _start(surface, port, work, provider, cookie_secret, client_secret, log, extra_env=None):
     app = f"http://localhost:{port}"
     secrets_file = work / f"secrets-{surface}-{port}.toml"
     secrets_file.write_text(
@@ -42,16 +54,44 @@ def _start(surface, port, work, provider, cookie_secret, client_secret, log):
     env.update(ASKNONE_DB_PATH=str(work / "app.db"), ASKNONE_APP_SURFACE=surface, ASKNONE_STAFF_AUTH="oidc",
                ASKNONE_STAFF_OIDC_ISSUER=provider.issuer, ASKNONE_STAFF_DIRECTORY=str(work / "staff.json"),
                ASKNONE_DEV_OTP_OUTBOX=str(work / "otp.jsonl"), ASKNONE_USE_LLM="0", ASKNONE_NO_DOTENV="1")
+    env.update(extra_env or {})
     proc = subprocess.Popen([sys.executable, "-m", "streamlit", "run", str(ROOT / "app.py"), "--server.port", str(port),
                              "--server.headless", "true", "--secrets.files", str(secrets_file),
                              "--browser.gatherUsageStats", "false"], cwd=str(ROOT), env=env, stdout=log, stderr=log)
     return app, proc
 
 
+def _synthetic_hospital(a, work, provider):
+    """Prepare a synthetic hospital's scratch database and its OIDC test directory. Returns (directory, extra app env)."""
+    from asknone_hospital import clock
+    from synthetic_env import build, environment, manifests, operational
+    src = work / "source.sqlite"
+    shutil.copyfile(build.OUT_DIR / f"{a.hospital}.sqlite", src)        # private copy: the run may change feeds
+    extra = {"ASKNONE_HOSPITAL_CONFIG": str(manifests.path_for(a.hospital)), "ASKNONE_SYNTHETIC_SOURCE_DB": str(src)}
+    if a.clock == "simulated":
+        start = datetime.fromisoformat(a.sim_start) if a.sim_start else operational.AS_OF
+        extra[clock.ENV] = clock.simulation_spec(start)
+        os.environ[clock.ENV] = extra[clock.ENV]                     # prepare() binds app.db to the simulated timeline
+        (work / "clock.txt").write_text(extra[clock.ENV], encoding="utf-8")     # the browser script computes the same time
+    else:
+        os.environ.pop(clock.ENV, None)
+    environment.prepare(a.hospital, work / "app.db", src)
+    raw = json.loads(manifests.path_for(a.hospital).with_name("staff_directory.json").read_text(encoding="utf-8"))
+    raw["demo"] = False                                              # OIDC refuses a demo directory; names keep "(demo)"
+    for s in raw["staff"]:
+        key = s["staff_id"].lower()
+        s["identities"] = [{"issuer": provider.issuer, "subject": f"sub-{key}"}]
+        oidc_test_idp.USERS[key] = (f"{s['display_name']} · {', '.join(s['roles'])} · {', '.join(s['teams'])}", f"sub-{key}", None)
+    return raw, extra
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--app", action="append", default=[], help="surface:port, e.g. all:8765 or staff:8767 (repeatable)")
     ap.add_argument("--workdir", required=True)
+    ap.add_argument("--hospital", help="serve a synthetic hospital (hospital-a-low-maturity or hospital-b-advanced)")
+    ap.add_argument("--clock", choices=["simulated", "real"], default="simulated", help="with --hospital: coordination clock")
+    ap.add_argument("--sim-start", help="with --hospital: simulation start (ISO 8601 with offset); default the environment's AS_OF")
     a = ap.parse_args()
     apps = [(x.split(":")[0], int(x.split(":")[1])) for x in (a.app or ["all:8765"])]
     if any(surface not in ("all", "staff") for surface, _ in apps):
@@ -64,13 +104,17 @@ def main():
     provider, idp = oidc_test_idp.serve(IDP_PORT, "asknone-test", client_secret,
                                         [f"http://localhost:{port}/oauth2callback" for _, port in apps])
     threading.Thread(target=idp.serve_forever, daemon=True).start()
-    raw = json.loads((ROOT / "tests/fixtures/oidc/staff_directory.json").read_text(encoding="utf-8"))
+    extra_env = {}
+    if a.hospital:
+        raw, extra_env = _synthetic_hospital(a, work, provider)
+    else:
+        raw = json.loads((ROOT / "tests/fixtures/oidc/staff_directory.json").read_text(encoding="utf-8"))
     (work / "staff.json").write_text(json.dumps(raw), encoding="utf-8")
     log = open(work / "app.log", "w", encoding="utf-8")
     procs = []
     try:
         for surface, port in apps:                        # one at a time: the first creates and migrates the shared database
-            url, proc = _start(surface, port, work, provider, cookie_secret, client_secret, log)
+            url, proc = _start(surface, port, work, provider, cookie_secret, client_secret, log, extra_env)
             procs.append(proc)
             for _ in range(120):
                 try:
@@ -83,6 +127,9 @@ def main():
             requests.get(url, timeout=30)
             print(f"READY {surface} {url}", flush=True)
         print(f"READY outbox={work / 'otp.jsonl'} db={work / 'app.db'}", flush=True)
+        if a.hospital:
+            print(f"READY hospital={a.hospital} source={extra_env['ASKNONE_SYNTHETIC_SOURCE_DB']} "
+                  f"clock={extra_env.get('ASKNONE_SIMULATED_TIME', 'real')}", flush=True)
         procs[0].wait()
     except KeyboardInterrupt:
         pass

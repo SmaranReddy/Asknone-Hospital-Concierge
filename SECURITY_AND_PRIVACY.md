@@ -24,6 +24,8 @@
 - **Prompt-injection text is logged** and cannot change behaviour, because replies are templates.
 - **Optional Claude extractor:** off by default. When enabled it sends only the message text, truncated to 2,000 characters. **Free text can still contain identifiers and health data, so this is not real data minimisation.**
 
+- **Two clocks (ADR-016).** Session expiry, one-time codes, OIDC login freshness and configuration approvals always use the real clock. Only the coordination clock (freshness, SLAs, roster) can run on a simulation time. Production refuses `ASKNONE_SIMULATED_TIME`, and so does the default demo database. Data is never re-stamped to look fresh.
+
 ## 2. Known gaps (prototype)
 
 - **Patient sign-in exists only in demo mode.** There is no approved SMS provider and no hospital identity source. Both fail closed, and the demo accounts are test identities.

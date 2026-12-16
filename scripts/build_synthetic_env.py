@@ -8,7 +8,8 @@
     .venv\\Scripts\\python scripts\\build_synthetic_env.py validate       data-quality checks (counts only)
     .venv\\Scripts\\python scripts\\build_synthetic_env.py scenarios      run the end-to-end journey scenarios
     .venv\\Scripts\\python scripts\\build_synthetic_env.py prepare-db --hospital hospital-b-advanced --db scratch_b.db
-                                    a scratch app database for `streamlit run app.py` (prints the environment to set)
+                                    a scratch app database for `streamlit run app.py` (prints the environment to set);
+                                    on simulation time from the environment's AS_OF by default (--clock real to opt out, ADR-016)
 
 Needs Java 17+ for fetch/generate only. Writes only under data/synthetic/ and tools/synthea/ (both git-ignored), except
 `manifests`, which rewrites committed config files. Exit code 1 if any check or scenario fails.
@@ -91,6 +92,13 @@ def main(argv=None):
     ap.add_argument("--compare", action="store_true", help="generate: run Synthea twice and report differences")
     ap.add_argument("--hospital", choices=HOSPITALS)
     ap.add_argument("--db", help="prepare-db: scratch database path (never data/asknone_demo.db)")
+    ap.add_argument("--clock", choices=["simulated", "real"], default="simulated",
+                    help="prepare-db: run the demo on simulation time starting at --sim-start (default), or on the real clock, "
+                         "where the snapshot goes stale as real time passes (ADR-016)")
+    ap.add_argument("--sim-start", help="prepare-db: simulation start, ISO 8601 with offset (default: the environment's AS_OF, "
+                                        f"{operational.AS_OF.isoformat()})")
+    ap.add_argument("--source", help="prepare-db: the synthetic source to serve (default: the built source; pass a private copy "
+                                     "if the run will simulate feed changes)")
     a = ap.parse_args(argv)
     pin = synthea.load_pin()
     failed = 0
@@ -114,12 +122,24 @@ def main(argv=None):
     if a.command == "prepare-db":
         if not (a.hospital and a.db):
             ap.error("prepare-db needs --hospital and --db")
-        src = build.OUT_DIR / f"{a.hospital}.sqlite"
+        import os
+        from datetime import datetime
+        from asknone_hospital import clock
+        src = Path(a.source).resolve() if a.source else build.OUT_DIR / f"{a.hospital}.sqlite"
+        spec = None
+        if a.clock == "simulated":
+            start = datetime.fromisoformat(a.sim_start) if a.sim_start else operational.AS_OF
+            spec = clock.simulation_spec(start)
+            os.environ[clock.ENV] = spec            # the scratch database is bound to the simulated timeline (Store.bind_timeline)
+        else:
+            os.environ.pop(clock.ENV, None)
         environment.prepare(a.hospital, a.db, src)
         print("Prepared. Run the app with:")
         print(f'  $env:ASKNONE_DB_PATH = "{Path(a.db).resolve()}"')
         print(f'  $env:ASKNONE_HOSPITAL_CONFIG = "{manifests.path_for(a.hospital)}"')
         print(f'  $env:ASKNONE_SYNTHETIC_SOURCE_DB = "{src}"')
+        if spec:
+            print(f'  $env:{clock.ENV} = "{spec}"      # simulation time; keep the same value for every process on this database')
         print("  .venv\\Scripts\\python -m streamlit run app.py")
         print(f"Note: the source's clock is {operational.AS_OF.isoformat()}; domains with a freshness limit read as stale once the real "
               "clock is past it (stated as 'not available' and routed to staff). That is the designed behaviour.")

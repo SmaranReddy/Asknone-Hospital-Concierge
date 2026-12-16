@@ -166,6 +166,7 @@ def handle_message(store, patient, conversation_id: str, text: str, role: Option
         store.audit(patient["id"], conversation_id, None, "system", "privacy.cross_patient_write_blocked",
                     {"conversation_patient": conv["patient_id"]})
         raise PermissionError("This conversation belongs to a different patient.")
+    now = now or store.now()     # one coordination time for the whole turn: freshness, scheduling, SLAs, labels (ADR-016)
     # Always the stored record, never a stale caller copy; port-backed fields come through the hospital's adapters (ADR-008).
     patient = ports.governed_view(store.get_patient(patient["id"]), store.hospital, now)
     text = (text or "").strip()

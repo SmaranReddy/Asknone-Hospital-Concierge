@@ -11,6 +11,32 @@ The single source of truth for what exists. **Update it in the same change that 
 
 Last verified: **16 Dec 2026** (see the first dated entry below); earlier: **11 Dec 2026** on branch `integration/asknone-prototype` (merge of `feat/phase-1-api-contract` and `aahil/ui-ai-booking`), by reading the code and running the suite: `python -m unittest discover -s tests` → **Ran 462 tests, OK**. Also run on 11 Dec: app start + `/_stcore/health` = `ok`; real-Chrome `tests/browser/browser_smoke.py` **PASSED** and `tests/browser/live_update_smoke.py` **PASSED** (two browser sessions, reload) against scratch DBs; restart persistence checked; one launch configured only through `.env`. **Not** run: a live Anthropic API call (no credentials on the dev machine), a Docker build (daemon not running), `openapi/check_contract.py` (PyYAML not installed; contract unchanged).
 
+**16 Dec 2026 (later), demo-readiness review, same branch, uncommitted at the time of writing (ADR-016):**
+- **Coordination clock and simulation time (Implemented).** `asknone_hospital/clock.py`; `store.now()` drives freshness, SLAs, escalation, roster, scheduling, follow-ups and coordination-record timestamps. Sessions, codes, OIDC and approvals stay on the real clock.
+  - `ASKNONE_SIMULATED_TIME="<start>@<real anchor>"` advances at the real rate.
+  - It is refused in production, on the default demo database and when malformed.
+  - A database keeps one timeline (`TimelineMismatch`).
+  - A "SIMULATION TIME" banner is shown on both surfaces.
+  - `prepare-db` and the browser harness default to simulation time from `AS_OF`.
+  - 22 tests in `tests/test_clock.py`. Full suite: **Ran 828 tests, OK**. Simulation unchanged (503/512).
+  - The patient screen's freshness now uses the coordination clock. This supersedes the review fix that used the auth clock, and its test was strengthened.
+- **Provenance fix (Implemented).** FHIR facts name their origin (`synthea` or `asknone_ops`). AskNone-generated appointments were labelled the same as Synthea output.
+- **Synthea integration, measured (see `SYNTHETIC_ENVIRONMENT.md` §3):**
+  - Patient identities are the 8 AskNone seed patients in both hospitals.
+  - Hospital A has no Synthea data.
+  - Hospital B serves Synthea Encounters for 2 of 8 patients' visit status and Synthea DiagnosticReports for 7 of 8 patients' diagnostics status. Everything else comes from AskNone's generator.
+  - The link is age-only; sex consistency is not checked (the seed has no sex field).
+- **Real-browser validation (Implemented, synthetic only).** Real Chrome, OIDC through the localhost test provider:
+  - `tests/browser/synthetic_hospital_smoke.py`: Hospital A and B, parts main (13), shift (3) and night (2);
+  - `tests/browser/cross_hospital_smoke.py` (4);
+  - `oidc_server.py --hospital`;
+  - `patient_auth_smoke.py` re-run (12/12).
+  - Results: `TEST_REPORT.md`.
+- **Found, not fixed (documented):**
+  - On the real clock, a past "booked" FHIR appointment is still described as booked; this needs a hospital rule (`SYNTHETIC_ENVIRONMENT.md` §7).
+  - Chat timestamps are shown in UTC, not IST (pre-existing).
+  - The team-name phrasing "asked the billing to check" (pre-existing).
+
 **16 Dec 2026, branch `feat/synthetic-hospital-env` (cut from `feat/platform-hardening` at `3d8fbeb`; ADR-015, `SYNTHETIC_ENVIRONMENT.md`, `DATASET_GOVERNANCE.md`):**
 - **MIMIC quarantined.** The project owner is not authorised to use MIMIC for AskNone.
   - A code-level lock (`mimic.QUARANTINED`); no env var, file or identity lifts it.

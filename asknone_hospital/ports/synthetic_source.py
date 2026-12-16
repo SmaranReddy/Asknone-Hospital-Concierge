@@ -195,8 +195,10 @@ class SyntheaFhirR4Adapter:
                 return _unavailable(domain, self.name, "malformed patient link")
             patient_id = ref.split("/", 1)[1]
             ph = ",".join("?" for _ in self.TYPES)
-            resources = []
-            for r in con.execute(f"SELECT json FROM fhir_resources WHERE patient_ref=? AND resource_type IN ({ph})", (ref, *self.TYPES)):
+            resources, origins = [], {}
+            for r in con.execute(f"SELECT resource_type, resource_id, origin, json FROM fhir_resources WHERE patient_ref=? "
+                                 f"AND resource_type IN ({ph})", (ref, *self.TYPES)):
+                origins[f"{r['resource_type']}/{r['resource_id']}"] = r["origin"]
                 try:
                     resources.append(json.loads(r["json"]))
                 except ValueError:
@@ -207,7 +209,10 @@ class SyntheaFhirR4Adapter:
             except fhir.CrossPatientRecord:
                 return _unavailable(domain, self.name, "a source record belongs to another patient")
             origin = "synthea_fhir_r4"
-            facts = tuple(Fact(domain, field, value, f"{origin}:{rec}", VERIFICATION, seen) for field, value, seen, rec in mapped)
+            # Provenance names the resource's origin: 'synthea' (Synthea output) or 'asknone_ops' (AskNone's own generator), so a
+            # generated record is never presented as Synthea output, nor the other way round.
+            facts = tuple(Fact(domain, field, value, f"{origin}:{origins.get(rec) or 'unknown'}:{rec}", VERIFICATION, seen)
+                          for field, value, seen, rec in mapped)
             observed = _oldest(facts)
             if not facts:
                 observed = con.execute("SELECT last_sync_at FROM feeds WHERE domain=? AND adapter=?",

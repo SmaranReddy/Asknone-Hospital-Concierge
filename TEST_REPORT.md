@@ -1,6 +1,42 @@
 # Test Report
 
-## Current baseline (16 Dec 2026, branch `feat/synthetic-hospital-env`, ADR-015 synthetic environment + MIMIC quarantine)
+## Current baseline (16 Dec 2026, later: demo-readiness review, ADR-016 coordination clock; uncommitted tree on `feat/synthetic-hospital-env`)
+
+The pre-change baseline was taken first, on a clean worktree of `85cfa92`: **Ran 805 tests, OK (1 skipped)**, simulation 503/512, three development gates PASSED, scenarios 47/47.
+
+| Check | Command | Result (final tree) |
+|---|---|---|
+| Whole suite | `.venv\Scripts\python -m unittest discover -s tests` | **Ran 828 tests, OK** (475 s). The first run after the change had **1 failure and 1 error**, both caused by this change and both investigated. (1) A real defect: a mechanical edit put `self` into a static migration method (`_migrate_reported`); fixed. (2) `test_review_fixes.PatientScopeClock` asserted freshness on the auth clock. ADR-016 deliberately moves it to the coordination clock, so the test now injects the coordination clock and also proves the session clock does **not** decide (strengthened, not weakened). (3) Found in review after that run: `handle_message` still gave the turn `now=None`, so slot search, "today" labels and the record's upcoming bookings used the wall clock on a simulated hospital. Booking would have failed once real time passed the simulated week. Fixed (one turn clock; `Store._patient_dict` uses `store.now()`). `test_booking_and_the_patient_record_use_simulation_time_not_the_wall_clock` pins the wall clock to March 2027, and it fails if either fix is reverted (checked). |
+| Rules-only simulation | `python -m simulation.run` (`ASKNONE_USE_LLM=0`, scratch DB) | **503/512 (98.2%)**, held-out 155/163, safety 110/111. Its output is identical to the pre-change baseline's (timings excluded), on the final tree. |
+| Release gates | `scripts/release_gate.py --manifest …` for demo, A, B; `--target production`; B with its source | development **PASSED** ×3; B with source **PASSED**; production **BLOCKED** ×3 (unchanged from the baseline: demo approval, synthetic adapters) |
+| Scenarios | `scripts/build_synthetic_env.py scenarios` | 7/7, **47/47 steps** |
+| Source validation | `scripts/build_synthetic_env.py validate` | Synthea 11/11, A source 14/14, A staffing 10/10, B source 19/19, B staffing 10/10 |
+| Compile | `python -m compileall -q asknone_hospital app.py ui tests synthetic_env scripts` | OK |
+| **Real Chrome**: Hospital B | `oidc_server.py --hospital hospital-b-advanced` + `synthetic_hospital_smoke.py … main / shift / night` | main **13/13** (three runs; the last on the final tree, with S2's post-accept ownership check); shift **3/3** (start 14:57 IST, ward change at 15:00); night **2/2** (start 23:25 IST) |
+| **Real Chrome**: Hospital A | the same with `hospital-a-low-maturity` | main **13/13** (the last run on the final tree); shift **3/3** (start 19:57 IST, ward change at 20:00); night **2/2**. The first main run failed at F1: the **script** expected the wrong handoff type (`report_delay` is correct) and matched text too loosely. The script was fixed, not the app. |
+| **Real Chrome**: cross-hospital | `cross_hospital_smoke.py` | **4/4**: another hospital's DB refused; another hospital's source gives nothing (stated, routed); simulated DB refuses the real clock; production refuses a simulation |
+| **Real Chrome**: patient sign-in | `patient_auth_smoke.py` (demo settings, operator key, port 8766) | **12/12** (not re-run in the previous increment; no script changes needed) |
+| **Real Chrome**: demo hospital | `staff_oidc_smoke.py`, `browser_smoke.py`, `live_update_smoke.py` | **9/9**, PASSED, PASSED |
+| Not re-run on the final tree | shift and night parts (A and B), the demo-hospital browser scripts, `patient_auth_smoke.py` and `cross_hospital_smoke.py` all passed on the tree before the last fix (one turn clock and a post-accept ownership check in the script). That fix does not touch sign-in, the staff OIDC flow, the roster or the night routing. | — |
+| Not run | live Claude (`llm_smoke.py`), Docker build, `mimic_*_smoke.py` (MIMIC quarantined), a fresh Synthea generation (the existing sources were used) | n/a |
+
+**What the browser parts cover** (`synthetic_hospital_smoke.py`; expected facts come from the run's private source copy, not from AskNone's replies):
+- **main:**
+  - P1–P4, patient: sign-in under the "SIMULATION TIME" banner; billing from the hospital's feed; insurance (B from the TPA export; A routed to the desk, which answers manually); discharge request to the rostered on-duty person, with the AI still in charge.
+  - S1–S4, staff: another team does not see the request; OIDC sign-in and accept; after the accept, a supervisor sees the owner's name but has no reply, resolve or take-over button; reply and live update to the family; resolve, "no" reopens, "yes" closes; a missed accept moves within the team, then up the chain (SLA breach shown).
+  - U1: an unlinked identity gets no session; the signed-out staff surface shows nothing.
+  - F1: unavailable data is stated and routed. A diagnostics → OPD nursing; B has no unavailable domain, and its outage case is F3.
+  - F2: stale billing is not shown and is routed.
+  - F3: feed down, then recovery.
+  - I1: cross-patient isolation.
+- **shift:** a missed accept after the ward shift change goes to the incoming nurse, who accepts.
+- **night:** an uncovered team gets no invented person (`handoff.unstaffed`); danger signs get the emergency instruction and an URGENT request to the team rostered at night.
+
+**How time moves in the browser runs:** the simulation advances at the real rate. A missed accept is produced by moving the request's due time into the past in the scratch database. That is the same technique as `staff_oidc_smoke.py` H, which moves a session deadline.
+
+**New tests (23):** `tests/test_clock.py` (22): booking on simulation time, clock unit, startup guards incl. the worker, timeline binding, freshness at the limit, future-dated, stale on real time, Hospital A's 24 h limit, patient screen on the coordination clock, SLA and escalation, roster, and a clock change that re-stamps nothing. `test_synthetic_env.py` (+1): FHIR provenance names the origin.
+
+## Previous baseline (16 Dec 2026, branch `feat/synthetic-hospital-env`, ADR-015 synthetic environment + MIMIC quarantine)
 
 | Check | Command | Result |
 |---|---|---|

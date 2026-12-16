@@ -87,7 +87,11 @@ class BedDepositUnderUnavailableBilling(_World):
 
 
 class PatientScopeClock(_World):
-    def test_freshness_uses_the_auth_clock_not_the_wall_clock(self):
+    def test_freshness_uses_the_coordination_clock_not_the_wall_or_session_clock(self):
+        """Review fix: the patient screen judged freshness on the wall clock; it then used the (injectable) auth clock. ADR-016 moves
+        it to the coordination clock, store.now(): the same injectable clock as SLAs, the roster and the assistant, so a synthetic
+        demonstration on simulation time is coherent. Sessions keep the real clock, so the session clock must NOT decide freshness:
+        here it is set to give the opposite answer."""
         raw = _demo_raw()
         raw["data_domains"]["insurance"]["max_age_minutes"] = 60
         self.store.hospital = hc.from_dict(raw)
@@ -95,8 +99,20 @@ class PatientScopeClock(_World):
         auth, err = runtime.build(self.store, {})
         self.assertIsNotNone(auth, err)
         updated = ports._parse(self.store.get_patient(PID)["updated_at"])
-        for offset, want in ((timedelta(minutes=5), ports.AVAILABLE), (timedelta(days=2), ports.STALE)):
-            auth._clock = lambda o=offset: updated + o
+
+        class At:
+            simulated, mode = True, "simulated"
+
+            def __init__(self, at):
+                self.at = at
+
+            def now(self):
+                return self.at
+
+        fresh, old = timedelta(minutes=5), timedelta(days=2)
+        for offset, want in ((fresh, ports.AVAILABLE), (old, ports.STALE)):
+            self.store.clock = At(updated + offset)
+            auth._clock = lambda o=(old if offset == fresh else fresh): updated + o       # the opposite answer
             scope = PatientScope(auth, self.store, auth._issue_session(PID, "patient", None))
             self.assertEqual(scope.get_patient()["data_domains"]["insurance"]["status"], want, offset)
 

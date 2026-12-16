@@ -11,6 +11,13 @@ Inventory: `DATASETS.md`. Environment: `SYNTHETIC_ENVIRONMENT.md`.
 4. **Nothing goes to an LLM provider.** No dataset, record or patient text from any source is sent to Anthropic or another external provider. The dataset tooling (`synthetic_env/`) and the synthetic adapters cannot import an LLM module (test: `Boundaries`). MIMIC was already separated (ADR-006) and is now quarantined.
 5. **No claims beyond the evidence.** Synthetic data exercises software behaviour. It does not validate clinical correctness or real hospital workflows. That needs hospital staff and a design partner.
 
+### Distinctions this project keeps (reviewed 16 Dec 2026)
+
+- **A software licence is not a data licence.** Synthea's Apache 2.0 licence covers the generator's code. It says nothing about the records the generator produces. Those terms are unverified (§2), so Synthea output is not committed, redistributed, published in screenshots or shared, and no claim is made that it may be used commercially.
+- **Synthetic is not de-identified.** Synthea records were never real people, so de-identification law does not describe them. They are also not evidence of clinical realism, least of all for India (a US-modelled population). MIMIC is the opposite case: de-identified records of real people, under a data-use agreement. Its quarantine is about authorisation, not about re-identification risk alone.
+- **Publicly available is not authorised.** "Open access", a public download page or a public dataset card is not permission for our use. SPARCS and NidaanKosha-100k stay untouched until their terms are confirmed in writing (§2). MIMIC was downloadable, and its use is still unauthorised for this project.
+- **Our own generator is ours.** `synthetic_env/operational.py` output is invented by AskNone and contains no third-party data. Generated FHIR resources are tagged `asknone_ops`, and their facts carry `…:asknone_ops:…` provenance. They are never presented as Synthea output, nor Synthea output as ours.
+
 ## 2. Per-source record
 
 ### Synthea (MITRE), v4.0.0
@@ -78,7 +85,14 @@ Inventory: `DATASETS.md`. Environment: `SYNTHETIC_ENVIRONMENT.md`.
 
 ## 4. Review
 
-The project owner reviews this file whenever a dataset is added, its terms change, or a quarantine is lifted. Open items as of 16 Dec 2026:
+The project owner reviews this file whenever a dataset is added, its terms change, or a quarantine is lifted.
+
+Verification on 16 Dec 2026 (demo-readiness review). Only file metadata was checked; no MIMIC content was opened:
+- MIMIC lock: `QUARANTINED = True`. `enabled()` was False under development, demo and production settings with `ASKNONE_MIMIC_DB_PATH` pointing at the quarantined file. Both scripts refused.
+- The 72 tests that lift the lock in-process use the fabricated fixture. The lock was `True` again in the same process after they ran.
+- Quarantined files: sizes and modification times unchanged since 12 Dec 2026. `git check-ignore` matches `data/quarantine/`. `.dockerignore` lists it. `git log --all` shows no commit of any quarantine, MIMIC or `*.sqlite` path.
+
+Open items as of 16 Dec 2026:
 1. Synthea generated-data terms (MITRE site unreadable).
 2. MIMIC governance review.
 3. SPARCS terms.

@@ -432,3 +432,35 @@ Record every significant technical decision here: what was decided, why, and wha
   - Seven deterministic scenarios and a validator cover the requested quality dimensions.
   - The domain model is unchanged. Proposals for `inpatient.admitted_at` and `discharge.expected_at`, and for per-field adapters, are recorded and not built.
   - None of this validates real hospital workflows.
+
+## ADR-016: A coordination clock with an explicit simulation time for synthetic demonstrations
+
+- **Status:** Accepted (2026-12-16).
+- **Context:** The synthetic sources (ADR-015) are a snapshot stamped around 15 Dec 2026 10:00 IST. The app judged freshness, SLAs, the roster and scheduling on the real clock. So the snapshot went stale a few hours after it was built. The generated roster (14–17 Dec 2026) also lapsed, and every team then read as unstaffed. "Booked" appointments became past appointments. A reproducible demonstration therefore needed a rebuild every day. Two constraints apply: freshness validation must not be weakened, and stale data must never look fresh in production.
+- **Options considered:**
+  - (a) Re-stamp the source's timestamps to "now" on startup. **Rejected.** It fabricates freshness: a record would claim an observation that never happened. It also breaks the content digest that proves reproducibility, and the same code path could one day make stale hospital data look current.
+  - (b) Disable or widen the freshness limits for synthetic hospitals. **Rejected.** It weakens exactly the checks the environment exists to exercise.
+  - (c) Rebuild the source daily. This is reproducible only per day, and it still leaves the roster and appointments out of step during a demo.
+  - (d) **An injectable coordination clock.** It runs on real time by default. An explicit simulation time can be configured for synthetic demonstrations only. **Chosen.**
+- **Decision** (`asknone_hospital/clock.py`):
+  - **Two clocks.** The *security* clock is always real. It governs patient and staff sessions, one-time codes, OIDC `iat` freshness, configuration-registry approvals and log timestamps. The *coordination* clock (`store.now()`) governs data-port freshness, SLA due times and escalation, roster coverage and assignment, scheduling, follow-ups, the scheduler tick and the timestamps of coordination records (messages, handoffs, their audit events). In a simulation the whole coordination timeline is in simulation time, so every SLA comparison is simulation time against simulation time.
+  - **Configuration.** `ASKNONE_SIMULATED_TIME="<simulation start>@<real anchor>"`, both ISO 8601 with an offset. The clock *advances* at the real rate from that pair: `now = start + (real now − real anchor)`.
+    - Both anchors are explicit, so the patient surface, the staff surface and `scripts/worker.py` compute the same time on a shared database. Anchoring on process start would let them drift apart.
+    - It never freezes (a frozen clock never breaches an SLA) and has no rate setting.
+    - Without the variable, behaviour is unchanged.
+  - **Guards** (`auth.settings.coordination_clock`, in `validate_startup` and the worker):
+    - production refuses any simulation;
+    - a simulation needs an explicit scratch `ASKNONE_DB_PATH`, never `data/asknone_demo.db`;
+    - a malformed value refuses to start and never falls back to real time.
+  - **A database keeps one timeline** (`deployment_meta.timeline`, `Store.bind_timeline`, `TimelineMismatch`):
+    - simulated records are never read on the real clock, and real-time records never on a simulated clock;
+    - databases from before ADR-016 that hold records count as `system`;
+    - the binding is audited as `clock.simulated`.
+  - **Freshness rules are unchanged.** `ports.read_domain` still applies the domain's age limit and the 5-minute future-skew rule. They are judged against the coordination clock. Nothing is re-stamped: a snapshot reads as it did at generation time, and goes stale in simulation time exactly as a feed would in real time.
+  - **Visibility.** Every page of both surfaces shows a "SIMULATION TIME" banner with the simulated time (IST and UTC) beside the real time. `prepare-db` and the browser harness start the simulation at the environment's `AS_OF` by default; `--clock real` opts out.
+- **Consequences:**
+  - The synthetic hospitals can be demonstrated on any day, reproducibly. Shift changes and night cover can be shown by starting the simulation at that time (`--sim-start`).
+  - A simulation moves forward only at the real rate. To demonstrate a missed accept, an operator either waits for the SLA or moves the request's due time in the scratch database, as the browser checks do. A fast-forward control was not built: no requirement yet.
+  - **Supersedes one review fix** (`PLATFORM_EVOLUTION_PLAN.md`: "PatientScope.get_patient evaluated freshness on the wall clock … uses the auth clock"). The patient screen now judges freshness on the coordination clock. In production both clocks are the real clock, so behaviour there is unchanged. On a simulated clock the session clock would have made every synthetic domain stale. The test now also proves the session clock does *not* decide (`test_review_fixes.PatientScopeClock`).
+  - Message and audit timestamps of a simulated database are simulation time. That is consistent within the scratch database, and production can never be in that mode.
+  - Still open: the FHIR visit mapping has no clock. On the *real* clock, a generated "booked" appointment whose date has passed is still described as booked, with its date. Hospital B's visit domain has no freshness limit. A future `fhir_r4` adapter that reuses the mapping needs a hospital decision on how to treat past appointments (`SYNTHETIC_ENVIRONMENT.md` §7).

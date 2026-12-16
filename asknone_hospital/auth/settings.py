@@ -102,10 +102,31 @@ def session_absolute_hours(env=None) -> int:
     return _int(env, "ASKNONE_SESSION_ABSOLUTE_HOURS", 8, 1, 24)
 
 
+def coordination_clock(env=None) -> str:
+    """ADR-016: the coordination clock's mode. A simulation is a synthetic-demonstration tool: refused in production, refused on the
+    default demo database (its records would carry simulated timestamps), and a malformed value refuses to start rather than falling
+    back to the real clock."""
+    from .. import clock
+    try:
+        c = clock.from_env(_env(env))
+    except clock.ClockError as exc:
+        raise StartupError(str(exc)) from None
+    if c.simulated:
+        if is_production(env):
+            raise StartupError(f"production refuses {clock.ENV}: simulation time is for synthetic demonstrations only; production "
+                               "always runs on the real clock")
+        from pathlib import Path
+        db = (_env(env).get("ASKNONE_DB_PATH") or "").strip()
+        demo_db = Path(__file__).resolve().parents[2] / "data" / "asknone_demo.db"
+        if not db or Path(db).resolve() == demo_db.resolve():
+            raise StartupError(f"{clock.ENV} needs a scratch database: set ASKNONE_DB_PATH (never data/asknone_demo.db)")
+    return c.mode
+
+
 def validate_startup(env=None) -> list:
     """Every reason this configuration must not serve patients. Empty list = may start."""
     problems = []
-    checks = [environment, app_surface, auth_secret, staff_auth_mode]
+    checks = [environment, app_surface, auth_secret, staff_auth_mode, coordination_clock]
     try:
         serves_patients = app_surface(env) != "staff"
     except StartupError:

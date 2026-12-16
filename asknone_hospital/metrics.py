@@ -41,7 +41,7 @@ def _rate(num, den):
 
 
 def operational(store, now: Optional[datetime] = None, since: Optional[datetime] = None) -> dict:
-    now = now or datetime.now(timezone.utc)
+    now = now or store.now()
     cols = ("id, handoff_type, priority, status, assigned_to, accepted_by_id, created_at, accepted_at, first_response_at, "
             "resolved_at, confirmed_at, due_at, escalation_level, sla_breached, reopened_count, assignment_basis")
     with store.connect(write=False) as con:

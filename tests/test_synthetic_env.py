@@ -171,6 +171,21 @@ class Adapters(Base):
             hospital_config.from_dict(raw)
         self.assertIn("cannot serve billing", str(cm.exception))
 
+    def test_fhir_fact_provenance_names_the_resource_origin(self):
+        """A record from AskNone's own generator is never labelled as Synthea output, nor the other way round."""
+        self.use(Built.src[B])
+        con = sqlite3.connect(f"file:{Built.src[B]}?mode=ro", uri=True)
+        origins = {f"{t}/{i}": o for t, i, o in con.execute("SELECT resource_type, resource_id, origin FROM fhir_resources")}
+        con.close()
+        seen = set()
+        for pid in [f"PT-100{i}" for i in range(1, 9)]:
+            for domain in ("visit", "diagnostics"):
+                for f in self.read(B, domain, pid).facts:
+                    adapter, origin, rec = f.source.split(":", 2)
+                    self.assertEqual((adapter, origin), ("synthea_fhir_r4", origins[rec]), f.source)
+                    seen.add(origin)
+        self.assertEqual(seen, {"synthea", "asknone_ops"})     # the fixture serves both kinds
+
     def test_cross_patient_fhir_record_fails_the_domain_closed(self):
         p = Built.copy(B, "cross")
         w = build.SourceWriter(p)

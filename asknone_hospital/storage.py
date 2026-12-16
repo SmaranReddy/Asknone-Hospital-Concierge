@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import Optional
 
 from .constants import JOURNEY_STAGES, OPEN_STATUSES
-from . import hospital_config, observability, roster
+from . import clock as clock_mod, hospital_config, observability, roster
 from .replies import say, team_name
 from . import memory as mem
 from . import scheduling
@@ -58,14 +58,22 @@ class TenantMismatch(RuntimeError):
     """The database belongs to a different hospital than the manifest this process serves."""
 
 
+class TimelineMismatch(RuntimeError):
+    """The database was written on the other coordination clock (real time vs simulation time, ADR-016)."""
+
+
 class Store:
-    def __init__(self, db_path: Optional[str] = None, hospital=None):
+    def __init__(self, db_path: Optional[str] = None, hospital=None, clock=None):
         self.db_path = db_path or default_db_path()
         Path(self.db_path).parent.mkdir(parents=True, exist_ok=True)
         self.last_error = ""
         # The hospital this store serves (ADR-008): routing, roster, escalation, thresholds and data-domain adapters.
         self.hospital = hospital or hospital_config.active()
+        # The coordination clock (ADR-016): real time unless ASKNONE_SIMULATED_TIME configures a simulation. Sessions, codes and
+        # OIDC never use it; they keep the real clock.
+        self.clock = clock or clock_mod.from_env()
         self.init_db()
+        self.bind_timeline()
         self.bind_hospital()
         self.seed_patients()
         self.ensure_schedule()
@@ -223,6 +231,37 @@ class Store:
             self._normalise_legacy(con)
             self._migrate_reported(con)
 
+    # ------------------------------------------------------------------ coordination clock (ADR-016)
+    def now(self) -> datetime:
+        """Coordination time: SLA due times, escalation, roster, freshness, scheduling and coordination-record timestamps."""
+        return self.clock.now()
+
+    def _ts(self) -> str:
+        return _iso(self.now())
+
+    def bind_timeline(self):
+        """Record which clock this database is written on, and refuse the other one afterwards.
+
+        Simulated records read on the real clock would look days old (or be judged against the wrong roster); real-time records read
+        on a simulated clock could make stale data look current. A database without the key ran on the real clock (all databases
+        before ADR-016), unless it is still empty."""
+        mode = self.clock.mode
+        with self.connect() as con:
+            row = con.execute("SELECT value FROM deployment_meta WHERE key='timeline'").fetchone()
+            bound = row["value"] if row else None
+            if bound is None:
+                used = any(con.execute(f"SELECT 1 FROM {t} LIMIT 1").fetchone() for t in ("messages", "handoffs", "audit_events"))
+                if used and mode != clock_mod.SYSTEM:
+                    raise TimelineMismatch("This database already holds records written on the real clock; a simulation needs its own "
+                                           "scratch database (ASKNONE_DB_PATH).")
+                con.execute("INSERT INTO deployment_meta(key,value,updated_at) VALUES('timeline',?,?)", (mode, _iso()))
+                if mode != clock_mod.SYSTEM:
+                    self._audit(con, None, None, None, "system", "clock.simulated", {"clock": self.clock.describe()})
+            elif bound != mode:
+                raise TimelineMismatch(f"This database was written on {bound} time, but this process runs on {mode} time. "
+                                       + ("Unset ASKNONE_SIMULATED_TIME or use a different ASKNONE_DB_PATH." if mode != clock_mod.SYSTEM
+                                          else "Set the simulation's ASKNONE_SIMULATED_TIME, or use a different ASKNONE_DB_PATH."))
+
     def bind_hospital(self):
         """Bind this database to the manifest's hospital on first open; refuse another hospital's manifest afterwards.
 
@@ -238,7 +277,7 @@ class Store:
                                      "Use that hospital's manifest, or a different ASKNONE_DB_PATH.")
             if meta.get("config_fingerprint") == h.fingerprint:
                 return
-            now = utcnow()
+            now = self._ts()
             for key, value in (("hospital_id", h.hospital_id), ("config_fingerprint", h.fingerprint), ("config_version", h.config_version)):
                 con.execute("INSERT INTO deployment_meta(key,value,updated_at) VALUES(?,?,?) "
                             "ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at", (key, value, now))
@@ -293,7 +332,7 @@ class Store:
                 con.execute(f"ALTER TABLE {table} ADD COLUMN {col} {decl}")
 
     def seed_patients(self):
-        now = utcnow()
+        now = self._ts()
         with self.connect() as con:
             for p in DEMO_PATIENTS:
                 con.execute("""INSERT OR IGNORE INTO patients
@@ -348,7 +387,7 @@ class Store:
         # summaries, the identity strip) without rewriting the stored stage fields, so an admitted patient's status is never clobbered.
         booked = con.execute("""SELECT s.start_at, dr.name, dr.specialty FROM slots s JOIN doctors dr ON dr.id=s.doctor_id
                                 WHERE s.patient_id=? AND s.status='booked' AND s.start_at>=? ORDER BY s.start_at""",
-                             (d["id"], scheduling.to_local(None).isoformat(timespec="minutes"))).fetchall()
+                             (d["id"], scheduling.to_local(self.now()).isoformat(timespec="minutes"))).fetchall()
         d["booked_appointments"] = [f"{r['name'].replace(' (demo)', '')} ({r['specialty']}), {scheduling.fmt_when({'start_at': r['start_at']})}" for r in booked]
         if booked:
             base = d.get("appointment_status") or ""
@@ -365,7 +404,7 @@ class Store:
             return
         sets = ",".join(f"{k}=?" for k in fields)
         with self.connect() as con:
-            con.execute(f"UPDATE patients SET {sets}, updated_at=? WHERE id=?", (*fields.values(), utcnow(), patient_id))
+            con.execute(f"UPDATE patients SET {sets}, updated_at=? WHERE id=?", (*fields.values(), self._ts(), patient_id))
             self._audit(con, patient_id, None, None, "system", "patient.record_updated", {"fields": sorted(fields)})
 
     def set_fact(self, patient_id: str, key: str, value):
@@ -376,7 +415,7 @@ class Store:
     # ------------------------------------------------------------------ conversations
     def create_conversation(self, patient_id: str, role: str = "patient", speaker_name: Optional[str] = None) -> str:
         cid = "CONV-" + uuid.uuid4().hex[:10].upper()
-        now = utcnow()
+        now = self._ts()
         with self.connect() as con:
             con.execute("INSERT INTO conversations(id,patient_id,owner_mode,created_at,updated_at,context_json,role,speaker_name) VALUES(?,?,?,?,?,?,?,?)",
                         (cid, patient_id, "AI", now, now, "{}", role, speaker_name))
@@ -482,7 +521,7 @@ class Store:
                 else:
                     ctx[k] = v
             con.execute("UPDATE conversations SET context_json=?, updated_at=? WHERE id=?",
-                        (json.dumps(ctx, ensure_ascii=False), utcnow(), conversation_id))
+                        (json.dumps(ctx, ensure_ascii=False), self._ts(), conversation_id))
 
     # ------------------------------------------------------------------ persistent patient memory
     def get_memory(self, patient_id: str) -> dict:
@@ -511,7 +550,7 @@ class Store:
         norm = mem.validate_fact(key, value)
         if norm is None:
             return "invalid"
-        now_s = _iso(now)
+        now_s = _iso(now or self.now())
         with self.connect() as con:
             if not con.execute("SELECT 1 FROM patients WHERE id=?", (patient_id,)).fetchone():
                 raise KeyError(patient_id)
@@ -572,7 +611,7 @@ class Store:
             raise ValueError("role must be 'patient' or 'family'")
         with self.connect() as con:
             con.execute("UPDATE conversations SET role=?, speaker_name=?, updated_at=? WHERE id=?",
-                        (role, (speaker_name or "").strip() or None, utcnow(), conversation_id))
+                        (role, (speaker_name or "").strip() or None, self._ts(), conversation_id))
 
     # ------------------------------------------------------------------ messages
     def append_message(self, conversation_id: str, sender: str, body: str, role: Optional[str] = None) -> bool:
@@ -589,7 +628,7 @@ class Store:
         if sender == "assistant" and conv["owner_mode"] == "HUMAN":
             self._audit(con, conv["patient_id"], conversation_id, None, "system", "assistant.blocked_human_active", {})
             return False
-        now = utcnow()
+        now = self._ts()
         con.execute("INSERT INTO messages(conversation_id,sender,body,created_at,sender_role) VALUES(?,?,?,?,?)",
                     (conversation_id, sender, body, now, role))
         con.execute("UPDATE conversations SET updated_at=? WHERE id=?", (now, conversation_id))
@@ -623,9 +662,9 @@ class Store:
                             {"type": handoff_type})
                 return self._handoff_dict(con, existing), False
             hid = "HN-" + uuid.uuid4().hex[:8].upper()
-            now_s = _iso(now)
+            now_s = _iso(now or self.now())
             sla = sla_minutes if sla_minutes is not None else self.hospital.profile(handoff_type)[2]
-            at = now or datetime.now(timezone.utc)
+            at = now or self.now()
             due = _iso(at + timedelta(minutes=sla)) if sla else None
             a = roster.assign(con, self.hospital, assigned_to, at)
             person = a.person
@@ -660,15 +699,15 @@ class Store:
                 return
             transcript = json.dumps(self._messages(con, row["conversation_id"]), ensure_ascii=False)
             if summary is None:
-                con.execute("UPDATE handoffs SET transcript_json=?, updated_at=? WHERE id=?", (transcript, utcnow(), handoff_id))
+                con.execute("UPDATE handoffs SET transcript_json=?, updated_at=? WHERE id=?", (transcript, self._ts(), handoff_id))
             else:
                 con.execute("UPDATE handoffs SET transcript_json=?, summary=?, updated_at=? WHERE id=?",
-                            (transcript, summary, utcnow(), handoff_id))
+                            (transcript, summary, self._ts(), handoff_id))
 
     def update_handoff_transcript(self, handoff_id: str, transcript):
         with self.connect() as con:
             con.execute("UPDATE handoffs SET transcript_json=?, updated_at=? WHERE id=?",
-                        (json.dumps(transcript, ensure_ascii=False), utcnow(), handoff_id))
+                        (json.dumps(transcript, ensure_ascii=False), self._ts(), handoff_id))
 
     def _handoff_dict(self, con, row):
         d = dict(row)
@@ -733,14 +772,14 @@ class Store:
         if not reviewer:
             self.last_error = "A reviewer name is required."
             return False
-        now_s = _iso(now)
+        now_s = _iso(now or self.now())
         with self.connect() as con:
             row = con.execute("SELECT * FROM handoffs WHERE id=?", (handoff_id,)).fetchone()
             if not row:
                 self.last_error = "Unknown handoff."
                 return False
             res_sla = self.hospital.profile(row["handoff_type"])[3]
-            due = _iso((now or datetime.now(timezone.utc)) + timedelta(minutes=res_sla)) if res_sla else None
+            due = _iso((now or self.now()) + timedelta(minutes=res_sla)) if res_sla else None
             cur = con.execute("""UPDATE handoffs SET status='HUMAN_ACTIVE', accepted_by=?, accepted_by_id=?, accepted_at=?, due_at=?,
                 due_kind='RESOLVE', updated_at=? WHERE id=? AND status IN ('PENDING','RETURNED_TO_AI')""",
                               (reviewer, reviewer_id, now_s, due, now_s, handoff_id))
@@ -759,7 +798,7 @@ class Store:
 
     def _snapshot(self, con, handoff_id, conversation_id):
         con.execute("UPDATE handoffs SET transcript_json=?, updated_at=? WHERE id=?",
-                    (json.dumps(self._messages(con, conversation_id), ensure_ascii=False), utcnow(), handoff_id))
+                    (json.dumps(self._messages(con, conversation_id), ensure_ascii=False), self._ts(), handoff_id))
 
     @staticmethod
     def _not_owner(row, reviewer, reviewer_id) -> bool:
@@ -788,7 +827,7 @@ class Store:
                 self.last_error = "Duplicate reply ignored."
                 return False
             self._append(con, row["conversation_id"], "human", body)
-            now_s = _iso(now)
+            now_s = _iso(now or self.now())
             con.execute("UPDATE handoffs SET first_response_at=COALESCE(first_response_at, ?), updated_at=? WHERE id=?",
                         (now_s, now_s, handoff_id))
             self._audit(con, row["patient_id"], row["conversation_id"], handoff_id, reviewer, "human.replied", {"message": body}, now)
@@ -798,7 +837,7 @@ class Store:
     def return_to_ai(self, handoff_id: str, reviewer: str, note: str = "", now: Optional[datetime] = None, *,
                      reviewer_id: Optional[str] = None) -> bool:
         """Staff explicitly hands the conversation back to the AI. The issue stays OPEN (RETURNED_TO_AI) and owned."""
-        now_s = _iso(now)
+        now_s = _iso(now or self.now())
         with self.connect() as con:
             row = con.execute("SELECT * FROM handoffs WHERE id=?", (handoff_id,)).fetchone()
             if not row or row["status"] != "HUMAN_ACTIVE" or self._not_owner(row, reviewer, reviewer_id):
@@ -818,7 +857,7 @@ class Store:
 
     def resolve_handoff(self, handoff_id: str, reviewer: str, note: str = "", now: Optional[datetime] = None, *,
                         reviewer_id: Optional[str] = None) -> bool:
-        now_s = _iso(now)
+        now_s = _iso(now or self.now())
         with self.connect() as con:
             row = con.execute("SELECT * FROM handoffs WHERE id=?", (handoff_id,)).fetchone()
             if not row or row["status"] not in ("HUMAN_ACTIVE", "RETURNED_TO_AI") or self._not_owner(row, reviewer, reviewer_id):
@@ -851,7 +890,7 @@ class Store:
 
     def confirm_resolution(self, handoff_id: str, now: Optional[datetime] = None) -> bool:
         """Patient/family confirmed the issue is resolved: the loop is closed and logged."""
-        now_s = _iso(now)
+        now_s = _iso(now or self.now())
         with self.connect() as con:
             row = con.execute("SELECT * FROM handoffs WHERE id=?", (handoff_id,)).fetchone()
             if not row or row["status"] != "RESOLVED" or row["confirmed_at"]:
@@ -862,13 +901,13 @@ class Store:
             return True
 
     def reopen_handoff(self, handoff_id: str, by: str = "patient", reason: str = "", now: Optional[datetime] = None) -> bool:
-        now_s = _iso(now)
+        now_s = _iso(now or self.now())
         with self.connect() as con:
             row = con.execute("SELECT * FROM handoffs WHERE id=?", (handoff_id,)).fetchone()
             if not row or row["status"] != "RESOLVED":
                 return False
             sla = self.hospital.profile(row["handoff_type"])[2] or 60
-            due = _iso((now or datetime.now(timezone.utc)) + timedelta(minutes=sla))
+            due = _iso((now or self.now()) + timedelta(minutes=sla))
             con.execute("""UPDATE handoffs SET status='PENDING', accepted_by=NULL, accepted_by_id=NULL, resolved_at=NULL, resolved_by=NULL, confirmed_at=NULL,
                 priority='HIGH', due_at=?, due_kind='ACCEPT', reopened_count=COALESCE(reopened_count,0)+1, updated_at=? WHERE id=?""",
                         (due, now_s, handoff_id))
@@ -894,15 +933,15 @@ class Store:
         if new_assignee not in self.hospital.teams:       # an undefined team has no contact, no roster and no one accountable
             self.last_error = f"{new_assignee!r} is not a team of {self.hospital.hospital_id}."
             return False
-        now_s = _iso(now)
+        now_s = _iso(now or self.now())
         with self.connect() as con:
             row = con.execute("SELECT * FROM handoffs WHERE id=?", (handoff_id,)).fetchone()
             if not row or row["status"] not in OPEN_STATUSES:
                 self.last_error = "Only open handoffs can be reassigned."
                 return False
             sla = self.hospital.profile(row["handoff_type"])[2]
-            due = _iso((now or datetime.now(timezone.utc)) + timedelta(minutes=sla)) if sla else None
-            a = roster.assign(con, self.hospital, new_assignee, now or datetime.now(timezone.utc))
+            due = _iso((now or self.now()) + timedelta(minutes=sla)) if sla else None
+            a = roster.assign(con, self.hospital, new_assignee, now or self.now())
             con.execute("""UPDATE handoffs SET assigned_to=?, assigned_person=?, assigned_staff_id=?, assignment_basis=?, tried_staff_json=?,
                 status='PENDING', accepted_by=NULL, accepted_by_id=NULL, due_at=?, due_kind='ACCEPT', updated_at=? WHERE id=?""",
                         (new_assignee, a.person, a.staff_id, a.basis, json.dumps([a.staff_id] if a.staff_id else []), due, now_s, handoff_id))
@@ -916,7 +955,7 @@ class Store:
 
     def escalate_overdue(self, now: Optional[datetime] = None):
         """Escalate every open handoff whose due time has passed to the next person in the chain. Returns handoff ids."""
-        now_s = _iso(now)
+        now_s = _iso(now or self.now())
         ph = ",".join("?" for _ in OPEN_STATUSES)
         done = []
         with self.connect() as con:
@@ -924,11 +963,11 @@ class Store:
                                (*OPEN_STATUSES, now_s)).fetchall()
             for row in rows:
                 level = row["escalation_level"] or 0
-                due = _iso((now or datetime.now(timezone.utc)) + timedelta(minutes=self.hospital.escalated_sla_minutes))
+                due = _iso((now or self.now()) + timedelta(minutes=self.hospital.escalated_sla_minutes))
                 self._audit(con, row["patient_id"], row["conversation_id"], row["id"], "system", "handoff.sla_breached",
                             {"due_at": row["due_at"], "due_kind": row["due_kind"], "status": row["status"],
                              "owner": row["accepted_by"] or row["assigned_to"]}, now)
-                at = now or datetime.now(timezone.utc)
+                at = now or self.now()
                 tried = json.loads(row["tried_staff_json"] or "[]")
                 if row["status"] == "PENDING" and row["assignment_basis"] == "roster" and row["priority"] != "URGENT":
                     # A missed accept goes to the next on-duty member of the SAME team first (backup), then up the chain.
@@ -967,7 +1006,7 @@ class Store:
     def _audit(self, con, patient_id, conversation_id, handoff_id, actor, event_type, details, now=None):
         con.execute("INSERT INTO audit_events(patient_id,conversation_id,handoff_id,actor,event_type,details,created_at) VALUES(?,?,?,?,?,?,?)",
                     (patient_id, conversation_id, handoff_id, actor, event_type,
-                     json.dumps(details, ensure_ascii=False) if not isinstance(details, str) else details, _iso(now)))
+                     json.dumps(details, ensure_ascii=False) if not isinstance(details, str) else details, _iso(now or self.now())))
         # Structured operational event: ids, event type and a few allow-listed scalars only, never the details text (ADR-013).
         d = details if isinstance(details, dict) else {}
         observability.event(event_type, hospital_id=self.hospital.hospital_id, handoff_id=handoff_id,
@@ -1001,7 +1040,7 @@ class Store:
             raise ValueError("status must be DRAFT or APPROVED")
         with self.connect() as con:
             cur = con.execute("""INSERT INTO clinical_content(patient_id,kind,body,status,source,author,created_at)
-                VALUES(?,?,?,?,?,?,?)""", (patient_id, kind, body, status, source, author, utcnow()))
+                VALUES(?,?,?,?,?,?,?)""", (patient_id, kind, body, status, source, author, self._ts()))
             self._audit(con, patient_id, None, None, author, "content.created", {"kind": kind, "status": status, "id": cur.lastrowid})
             return cur.lastrowid
 
@@ -1014,7 +1053,7 @@ class Store:
                 con.execute("UPDATE clinical_content SET body=? WHERE id=?", (body, row["id"]))
                 return row["id"]
             cur = con.execute("INSERT INTO clinical_content(patient_id,kind,body,status,source,author,created_at) VALUES(?,?,?,?,?,?,?)",
-                              (patient_id, kind, body, "DRAFT", "ai_draft", author, utcnow()))
+                              (patient_id, kind, body, "DRAFT", "ai_draft", author, self._ts()))
             self._audit(con, patient_id, None, None, author, "content.created", {"kind": kind, "status": "DRAFT", "id": cur.lastrowid})
             return cur.lastrowid
 
@@ -1043,7 +1082,7 @@ class Store:
             self.last_error = "Edited text required."
             return False
         status = "REJECTED" if action == "reject" else "APPROVED"
-        now = utcnow()
+        now = self._ts()
         with self.connect() as con:
             row = con.execute("SELECT * FROM clinical_content WHERE id=?", (content_id,)).fetchone()
             if not row:
@@ -1067,7 +1106,7 @@ class Store:
         """Create the check-in schedule (the manifest's follow-up days; demo: 1/3/7/30) from a discharge date (idempotent)."""
         days = self.hospital.followup_days if days is None else days
         n = 0
-        now = utcnow()
+        now = self._ts()
         with self.connect() as con:
             for d in days:
                 cur = con.execute("INSERT OR IGNORE INTO followups(patient_id,day,due_date,status,updated_at) VALUES(?,?,?,?,?)",
@@ -1082,7 +1121,7 @@ class Store:
             raise ValueError("Invalid follow-up status")
         with self.connect() as con:
             cur = con.execute("UPDATE followups SET status=?, reported_text=COALESCE(?,reported_text), updated_at=? WHERE patient_id=? AND day=?",
-                              (status, text, utcnow(), patient_id, day))
+                              (status, text, self._ts(), patient_id, day))
             if cur.rowcount:
                 self._audit(con, patient_id, None, None, "system", "followup.status", {"day": day, "status": status})
             return bool(cur.rowcount)
@@ -1098,7 +1137,7 @@ class Store:
         with self.connect() as con:
             con.execute("""INSERT INTO prep_items(patient_id,item,status,updated_by,updated_at) VALUES(?,?,?,?,?)
                 ON CONFLICT(patient_id,item) DO UPDATE SET status=excluded.status, updated_by=excluded.updated_by, updated_at=excluded.updated_at""",
-                        (patient_id, item, status, by, utcnow()))
+                        (patient_id, item, status, by, self._ts()))
             self._audit(con, patient_id, None, None, by, "prep.updated", {"item": item, "status": status})
         return True
 
@@ -1106,6 +1145,7 @@ class Store:
     # ------------------------------------------------------------------ scheduling (mock timetable, see scheduling.py)
     def ensure_schedule(self, now: Optional[datetime] = None) -> int:
         """Create the doctors and fill the rolling 7-day timetable around `now` (idempotent). Returns the number of new slots."""
+        now = now or self.now()          # the coordination clock (ADR-016)
         added = 0
         with self.connect() as con:
             for did, name, spec in scheduling.DOCTORS:
@@ -1120,6 +1160,7 @@ class Store:
 
     def find_free_slots(self, specialty: str, now: Optional[datetime] = None) -> list:
         """Free slots for a specialty inside the 7-day window (rows include doctor name)."""
+        now = now or self.now()          # the coordination clock (ADR-016)
         self.ensure_schedule(now)
         days = scheduling.window(now)
         lo, hi = f"{days[0].isoformat()}T00:00", f"{(days[-1] + timedelta(days=1)).isoformat()}T00:00"
@@ -1138,7 +1179,7 @@ class Store:
         """Atomically take a free slot for a patient. False if it was taken meanwhile (another patient won the race)."""
         with self.connect() as con:
             cur = con.execute("UPDATE slots SET status='booked', patient_id=?, appointment_type=?, booked_at=? WHERE id=? AND status='free'",
-                              (patient_id, appointment_type, _iso(now), slot_id))
+                              (patient_id, appointment_type, _iso(now or self.now()), slot_id))
             if cur.rowcount != 1:
                 return False
             row = con.execute("""SELECT s.start_at, d.name, d.specialty FROM slots s JOIN doctors d ON d.id=s.doctor_id WHERE s.id=?""", (slot_id,)).fetchone()
@@ -1157,6 +1198,7 @@ class Store:
             return True
 
     def patient_bookings(self, patient_id: str, now: Optional[datetime] = None, upcoming_only: bool = True) -> list:
+        now = now or self.now()          # the coordination clock (ADR-016)
         local = scheduling.to_local(now).isoformat(timespec="minutes")
         q = """SELECT s.id, s.doctor_id, s.start_at, s.appointment_type, d.name AS doctor, d.specialty FROM slots s
                JOIN doctors d ON d.id=s.doctor_id WHERE s.patient_id=? AND s.status='booked'"""
@@ -1169,6 +1211,7 @@ class Store:
 
     def list_schedule(self, now: Optional[datetime] = None) -> list:
         """Whole 7-day timetable for the staff view: one row per slot with doctor and patient name."""
+        now = now or self.now()          # the coordination clock (ADR-016)
         self.ensure_schedule(now)
         days = scheduling.window(now)
         lo, hi = f"{days[0].isoformat()}T00:00", f"{(days[-1] + timedelta(days=1)).isoformat()}T00:00"
