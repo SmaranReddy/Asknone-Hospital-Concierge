@@ -176,4 +176,5 @@ $env:ASKNONE_DB_PATH = "$PWD\scratch.db"                  # ALWAYS set before a 
 | `SAFETY_AND_SCOPE.md` | Clinical and financial safety boundaries and routing behaviour |
 | `BACKEND_ARCHITECTURE_AND_IMPLEMENTATION_PLAN.md` | Full production proposal, hospital discovery checklist (§P), legal research (§K.10, re-verify) |
 | `PATIENT_JOURNEY.md`, `REQUIREMENTS_TRACEABILITY.md` | Journey and requirement mapping for the prototype |
+| `discovery/` | Hospital discovery package (16 Dec 2026): strategy, interview guide, assumptions register for the A/B manifests, design-partner criteria, pilot proposal, demo script, outreach templates. Preparation only, nothing validated by a hospital |
 | `TEST_REPORT.md`, `LIMITATIONS.md`, `MODEL_SELECTION.md`, `DEMO_SCRIPT.md`, `README.md` | Prototype reports and guides. They describe the prototype only. |
