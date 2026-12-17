@@ -1,5 +1,7 @@
 # AskNone Hospital Concierge — Prototype
 
+> **New to the project?** Start with [`HANDOVER.md`](HANDOVER.md): setup, rebuilding the synthetic hospital data, running the demo and making changes.
+
 A local, Streamlit-based prototype of AskNone as a patient/family coordination assistant for a multi-super-specialty hospital. It is based on the supplied **Patient conversation pain points in multi-super-specialty hospitals** and **AskNone: patient journey in a multi-super-specialty hospital** documents (copies in `references/`).
 
 > **Not a clinical system.** All patients, staff names, records, estimates, bills and timestamps are synthetic. Every hospital integration (HIS/EHR, insurer/TPA, schedules, billing, lab feed, WhatsApp/telephony, staff paging) is **simulated or absent**. Never enter real patient data.
