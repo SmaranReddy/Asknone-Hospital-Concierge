@@ -94,7 +94,8 @@ def safe_send(patient, conv_id, text, role, speaker):
 
 
 def fmt_ts(value):
-    return (value or "")[:16].replace("T", " ")
+    """A stored UTC timestamp shown in hospital local time (components.DISPLAY_TZ), the same conversion the patient screens use."""
+    return components.fmt_local(value)
 
 
 # Staff-side SLA check on every render: overdue open handoffs escalate to the next person in the chain.
@@ -242,6 +243,40 @@ def continue_as_visitor():
     st.rerun()
 
 
+# ---------- Live updates (polling) ----------
+# A staff reply, an ownership change or a new request written by ANOTHER browser session appears here without the user acting.
+# A fragment checks a cheap fingerprint every few seconds and reruns the page only when it changed. Polling SQLite is fine for a
+# single-process demo; the production design uses SSE (API_REFERENCE.md).
+# It must run on EVERY view that shows a conversation: the landing page's floating chat as well as the full-screen site and the staff
+# console. (It used to be started only at the end of the script, which the landing view never reaches because it stops early, so the
+# floating chat showed staff replies, "Is this resolved?" and escalation notices only after the family did something.)
+LIVE_SECONDS = 3
+
+
+def _live_fingerprint(live_conv_id):
+    with store.connect(False) as con:
+        hs = con.execute("SELECT COUNT(*), COALESCE(MAX(updated_at), '') FROM handoffs").fetchone()
+        if live_conv_id:
+            ms = con.execute("SELECT COUNT(*), COALESCE(MAX(id), 0) FROM messages WHERE conversation_id=?", (live_conv_id,)).fetchone()
+            own = con.execute("SELECT owner_mode FROM conversations WHERE id=?", (live_conv_id,)).fetchone()
+            return ("patient", live_conv_id, tuple(ms), own[0] if own else None, tuple(hs))
+        return ("staff", tuple(hs))
+
+
+def start_live_updates(live_conv_id):
+    """Record what this run rendered and start the poller. Call it once per run, after the page has been drawn."""
+    st.session_state["_live_fp"] = _live_fingerprint(live_conv_id)      # what this run rendered
+
+    @st.fragment(run_every=LIVE_SECONDS)
+    def _live_watch():
+        ended = principal is not None and auth.authenticate(_token, touch=False) is None    # expired or signed out elsewhere
+        if ended or _live_fingerprint(live_conv_id) != st.session_state.get("_live_fp"):
+            st.session_state["_poll_rerun"] = True            # not user activity: the next run must not extend the session
+            st.rerun()                                        # whole page: new messages, status line and queue are redrawn
+
+    _live_watch()
+
+
 # Three views of one app: sign-in (first screen of every new load), the AskNone landing page, and the full-screen model website.
 # Switching is done in-session (not by a link) so the signed-in session and the conversation carry over.
 if STAFF_ONLY:
@@ -259,6 +294,8 @@ if st.session_state["view"] == "select":
 if st.session_state["view"] == "landing":
     landing.render(scope, patient, ensure_conversation, patient_send, lambda: (set_view("app"), st.rerun()), sign_out,
                    lambda: (set_view("select"), st.rerun()))
+    if principal is not None:            # a signed-in family: keep the floating chat live (a visitor has no conversation to watch)
+        start_live_updates(st.session_state.get("conversation_id"))
     st.stop()
 
 st.markdown(components.brand_bar(DEMO_NOTICE + (" Demo mode is on: hospital information such as visiting hours, parking, fees and "
@@ -366,6 +403,8 @@ if staff and nav == NAV[1]:
     m5.metric("SLA breaches (open)", breached)
 
     st.subheader("Hospital staff console")
+    _ai_level, _ai_text = components.ai_status(llm_client.status())     # what the presenter needs to know: is Claude really answering?
+    {"ok": st.success, "degraded": st.error, "idle": st.info, "off": st.warning}[_ai_level](_ai_text, icon="🤖")
     st.caption("Review escalations, accept conversation ownership, reply in the same thread, return control to the AI or resolve. "
                "Accepting is what pauses the AI; approving a draft never does.")
     if staff.can("scheduler.run") or staff.can("events.simulate"):
@@ -373,14 +412,24 @@ if staff and nav == NAV[1]:
             tick_col, event_col = st.columns(2)
             with tick_col:
                 st.markdown("**Run SLA escalation and follow-up check-ins**")
-                tick_date = st.date_input("Demo date", value=store.now().date(), key="tick_date")
-                tick_time = st.time_input("Demo time (UTC)", value=store.now().time().replace(microsecond=0), key="tick_time")
+                _local_now = components.local(store.now().isoformat())       # hospital local time, like the banner
+                tick_date = st.date_input(f"Demo date ({components.DISPLAY_TZ})", value=_local_now.date(), key="tick_date")
+                tick_time = st.time_input(f"Demo time ({components.DISPLAY_TZ})", value=_local_now.time().replace(microsecond=0, tzinfo=None),
+                                          key="tick_time")
                 if st.button("Run scheduler tick", key="run_tick"):
                     try:
-                        res = staff.run_scheduler(datetime.combine(tick_date, tick_time, tzinfo=timezone.utc))
-                        st.success(f"Escalated: {res['escalated'] or 'none'} · check-ins prompted: {res['prompted'] or 'none'} · missed: {res['missed'] or 'none'} · bill overruns: {res['bill_overruns'] or 'none'}")
+                        _at = components.local_to_utc(tick_date, tick_time)   # typed in hospital time, run in UTC
+                        _before = {h["id"]: h for h in staff.list_handoffs(list(OPEN_STATUSES))}
+                        res = staff.run_scheduler(_at)
+                        _after = {h["id"]: h for h in staff.list_handoffs(list(OPEN_STATUSES))}
+                        _names = {p["id"]: p["name"] for p in patients}
+                        _names.update({h["patient_id"]: h["patient"]["name"] for h in _after.values()})
+                        st.session_state["tick_report"] = components.describe_tick(res, _before, _after, _names, _at)
+                        st.rerun()                                            # so the counters above show the state after the tick
                     except Exception as exc:
                         st.error(f"Scheduler tick failed: {exc}")
+                if st.session_state.get("tick_report"):
+                    st.success("\n\n".join(st.session_state["tick_report"]))
             with event_col:
                 st.markdown("**Simulate a hospital-system event** (no real lab/HIS is connected)")
                 ev_patient = st.selectbox("Patient", list(patient_map.keys()), key="ev_patient")
@@ -409,7 +458,7 @@ if staff and nav == NAV[1]:
             col_c.metric("Journey stage", f"{h['stage'] or p['stage']}/8")
             col_d.metric("Escalation level", h.get("escalation_level") or 0)
             owner = h["accepted_by"] or f"{h['assigned_to']} ({h['assigned_person'] or 'unassigned'})"
-            st.markdown(f"**Accountable:** {owner} · **{h['due_kind'] or 'DUE'} due:** {fmt_ts(h['due_at']) or 'n/a'} (UTC)")
+            st.markdown(f"**Accountable:** {owner} · **{h['due_kind'] or 'DUE'} due:** {fmt_ts(h['due_at']) or 'n/a'} ({components.DISPLAY_TZ})")
             st.markdown("**Context summary (auto-generated, deterministic)**")
             st.info(h["summary"].replace("\n", "  \n"))   # keep the summary's line breaks (markdown needs two trailing spaces)
             st.markdown(f"**Why escalated:** {h.get('reason') or '—'}  \n**Recommended next step:** {h.get('next_step') or '—'}")
@@ -502,7 +551,7 @@ if staff and nav == NAV[1]:
         free = sum(1 for r in rows if r["status"] == "free")
         st.caption(f"{len(rows)} slots, {free} free. Times are hospital local time (IST). Demo doctors only.")
         spec = st.selectbox("Department", sorted({r["specialty"] for r in rows}), key="sched_dept")
-        st.dataframe([{"Time": r["start_at"].replace("T", " ")[:16], "Doctor": r["doctor"], "Status": r["status"],
+        st.dataframe([{"Time": fmt_ts(r["start_at"]), "Doctor": r["doctor"], "Status": r["status"],
                        "Patient": r["patient"] or ("(other patient)" if r["status"] == "booked" else "")}
                       for r in rows if r["specialty"] == spec], hide_index=True, width="stretch")
 
@@ -576,7 +625,8 @@ if staff and nav == NAV[3]:
     st.markdown("### Integrations in this prototype")
     st.dataframe([
         {"System": "Hospital HIS / EHR", "Status": "Not connected · synthetic patient records"},
-        {"System": "Insurance / TPA portal", "Status": "Not connected · status is seeded demo data"},
+        {"System": "Insurance / TPA portal", "Status": "Not connected · status comes from this hospital's configured source "
+                   "(seeded demo data, a synthetic feed or staff entry)"},
         {"System": "Doctor / nurse schedules", "Status": "Not connected · coordination is simulated"},
         {"System": "WhatsApp / telephony", "Status": "Not connected · UI demonstration only"},
         {"System": "Billing / payments", "Status": "Not connected · synthetic estimates and running bills"},
@@ -674,33 +724,8 @@ if staff_allowed and DEMO_CODES_NAV in NAV and nav == DEMO_CODES_NAV:
         if st.button("Refresh", key="demo_codes_refresh"):
             st.rerun()
 
-# ---------- Live updates (polling) ----------
-# A staff reply, an ownership change or a new request written by ANOTHER browser session appears here without the user acting.
-# A fragment checks a cheap fingerprint every few seconds and reruns the page only when it changed. Polling SQLite is fine for a
-# single-process demo; the production design uses SSE (API_REFERENCE.md).
-def _live_fingerprint():
-    with store.connect(False) as con:
-        hs = con.execute("SELECT COUNT(*), COALESCE(MAX(updated_at), '') FROM handoffs").fetchone()
-        if nav == NAV[0] and conv_id:
-            ms = con.execute("SELECT COUNT(*), COALESCE(MAX(id), 0) FROM messages WHERE conversation_id=?", (conv_id,)).fetchone()
-            own = con.execute("SELECT owner_mode FROM conversations WHERE id=?", (conv_id,)).fetchone()
-            return ("patient", conv_id, tuple(ms), own[0] if own else None, tuple(hs))
-        return ("staff", tuple(hs))
-
-
-LIVE_SECONDS = 3
-st.session_state["_live_fp"] = _live_fingerprint()      # what this run rendered
-
-
-@st.fragment(run_every=LIVE_SECONDS)
-def _live_watch():
-    ended = principal is not None and auth.authenticate(_token, touch=False) is None    # expired or signed out elsewhere
-    if ended or _live_fingerprint() != st.session_state.get("_live_fp"):
-        st.session_state["_poll_rerun"] = True            # not user activity: the next run must not extend the session
-        st.rerun()                                        # whole page: new messages, status line and queue are redrawn
-
-
-_live_watch()
+# ---------- Live updates (polling): the full-screen site and the staff console (the landing page starts it above) ----------
+start_live_updates(conv_id if nav == NAV[0] else None)
 
 st.markdown("---")
 st.caption("AskNone Hospital Concierge · Prototype based on the supplied Patient Conversation Pain Points and Patient Journey materials · All patient and hospital records are synthetic."

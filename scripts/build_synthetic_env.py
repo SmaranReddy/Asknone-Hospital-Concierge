@@ -140,9 +140,18 @@ def main(argv=None):
         print(f'  $env:ASKNONE_SYNTHETIC_SOURCE_DB = "{src}"')
         if spec:
             print(f'  $env:{clock.ENV} = "{spec}"      # simulation time; keep the same value for every process on this database')
+        # Set explicitly so the repository .env (loaded at start-up, never overriding a set variable) cannot change them: Claude ON with
+        # the credential from .env or `ant auth login`; invented hospital mock answers OFF (they are not this hospital's data).
+        print('  $env:ASKNONE_USE_LLM = "1"      # Claude on (synthetic data only); credentials: ANTHROPIC_API_KEY in .env, or `ant auth login`')
+        print('  $env:ASKNONE_DEMO = "0"         # no invented hospital answers: missing information is stated as missing')
         print("  .venv\\Scripts\\python -m streamlit run app.py")
-        print(f"Note: the source's clock is {operational.AS_OF.isoformat()}; domains with a freshness limit read as stale once the real "
-              "clock is past it (stated as 'not available' and routed to staff). That is the designed behaviour.")
+        if spec:
+            print(f"Note: the source's facts were observed around {operational.AS_OF.isoformat()}. On simulation time they go stale when the "
+                  "SIMULATION clock passes each domain's freshness limit (stated as 'not available' and routed to staff), so start the demo "
+                  "soon after preparing. That is the designed behaviour.")
+        else:
+            print(f"Note: the source's clock is {operational.AS_OF.isoformat()}; domains with a freshness limit read as stale once the real "
+                  "clock is past it (stated as 'not available' and routed to staff). That is the designed behaviour.")
     return 1 if failed else 0
 
 

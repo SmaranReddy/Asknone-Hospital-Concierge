@@ -1,6 +1,30 @@
 # Test Report
 
-## Current baseline (16 Dec 2026, later: demo-readiness review, ADR-016 coordination clock; uncommitted tree on `feat/synthetic-hospital-env`)
+## Current baseline (17 Dec 2026: AI-enabled demo polish; uncommitted tree on `feat/synthetic-hospital-env`)
+
+Full detail, evidence paths and the scenario tables are in `DEMO_TEST_REPORT.md`.
+
+| Kind | Command / what | Result |
+|---|---|---|
+| Unit (mocked model where used) | `python -m unittest discover -s tests` (`ASKNONE_USE_LLM=0`, `ASKNONE_NO_DOTENV=1`) | **Ran 855 tests, OK** (+27: `test_demo_polish.py` 25, `test_landing.py` 2; final freeze tree) |
+| Rules-only simulation | `python -m simulation.run` (Claude off) | **503/512**, held-out 155/163, safety 110/111: unchanged |
+| **Live Claude** (synthetic only) | `scripts/llm_smoke.py` at start and end; scenario matrix on both synthetic hospitals; live-induced 404 and timeout | 7/7 and 7/7; 37 + 31 calls, 0 failed; 404 and timeout both fell back to the exact rule template |
+| Browser, **Claude on** (real Chrome, presenter setup, floating chat) | demo-script walkthroughs of A and B | **24/24** and **24/24** (final runs) |
+| Browser, deterministic (Claude off) | `synthetic_hospital_smoke.py` main/shift/night × A and B; `cross_hospital_smoke.py`; new `floating_chat_live_smoke.py` × A and B; `staff_oidc_smoke.py` | 13+13, 3+3, 2+2; 4; 4+4; 9: all passed |
+
+**Defects found and fixed:**
+
+| Defect | Root cause | Regression test |
+|---|---|---|
+| Floating family chat never live-updated | The landing view stopped before the live poller started | `test_landing.LandingPage.test_the_floating_chat_starts_live_updates_for_its_own_conversation` (fails on the old `app.py`); `floating_chat_live_smoke.py` |
+| "Missed check-in" reported minutes after a check-in was sent | Measured from the due date, not the prompt | `test_demo_polish.MissedCheckinWindow` |
+| Malformed responses and unusable router output were counted as Claude successes; the AI indicator could say the family got the template when only another call failed | Single error stream; no per-kind or per-site outcome | `test_demo_polish.MoreModelFailures`, `AiStateForThePresenter` (both orderings). An intermediate version also counted the classifier's instructed "unsure" answer as invalid; that was fixed, and the final Claude-on walk showed 0 unused outputs |
+| Claude said "I don't have your bill" for a two-question message while the bill was available | No instruction against claiming absence | Writer instruction; verified live (not unit-testable) |
+| Hindi insurance template said "no insurance system is connected" | Template text | Verified live |
+
+**Original test changed:** `test_ui_apptest.test_scheduler_tick_and_doctor_review_controls_render_and_work` looked for the old raw `"Escalated:"` text. It now checks the plain-language result, with the same intent (the tick ran), and adds a check for no raw lists.
+
+## Previous baseline (16 Dec 2026, later: demo-readiness review, ADR-016 coordination clock; uncommitted tree on `feat/synthetic-hospital-env`)
 
 The pre-change baseline was taken first, on a clean worktree of `85cfa92`: **Ran 805 tests, OK (1 skipped)**, simulation 503/512, three development gates PASSED, scenarios 47/47.
 

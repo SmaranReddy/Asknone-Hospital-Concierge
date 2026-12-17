@@ -25,7 +25,8 @@ DEFAULT_MODEL = "claude-sonnet-5-5"
 DEFAULT_FAST_MODEL = "claude-haiku-5-5"
 
 _lock = threading.Lock()
-_stats = {"ok": 0, "failed": 0, "rejected": 0, "last_error": None, "last_error_at": None, "last_ok_at": None, "by_site": {}}
+_stats = {"ok": 0, "failed": 0, "rejected": 0, "last_error": None, "last_error_at": None, "last_ok_at": None,
+          "last_failed": None, "last_failed_at": None, "last_rejected": None, "last_rejected_at": None, "by_site": {}}
 
 
 def enabled() -> bool:
@@ -53,11 +54,14 @@ def _note(site: str, outcome: str, error: Optional[str] = None):
         _stats[outcome] += 1
         s = _stats["by_site"].setdefault(site, {"ok": 0, "failed": 0, "rejected": 0})
         s[outcome] += 1
+        s["last"], s["last_at"] = outcome, now          # each call site's own latest outcome (the presenter indicator reads the writer's)
         if outcome == "ok":
             _stats["last_ok_at"] = now
         else:
             _stats["last_error"] = f"{site}: {error}"
             _stats["last_error_at"] = now
+            _stats[f"last_{outcome}"] = f"{site}: {error}"   # failed = the call did not work; rejected = it worked, output not used
+            _stats[f"last_{outcome}_at"] = now
 
 
 def note_rejected(site: str, why: str):
@@ -77,7 +81,8 @@ def status() -> dict:
 
 def reset_status():
     with _lock:
-        _stats.update(ok=0, failed=0, rejected=0, last_error=None, last_error_at=None, last_ok_at=None, by_site={})
+        _stats.update(ok=0, failed=0, rejected=0, last_error=None, last_error_at=None, last_ok_at=None, last_failed=None,
+                      last_failed_at=None, last_rejected=None, last_rejected_at=None, by_site={})
 
 
 def _describe(exc: Exception) -> str:
@@ -103,6 +108,10 @@ def call(site: str, timeout: float, **params):
     stop = getattr(resp, "stop_reason", None)
     if stop in ("refusal", "max_tokens"):          # a refused or truncated answer is never shown or parsed
         note_rejected(site, f"stop_reason={stop}")
+        return None
+    if stop is None or not isinstance(getattr(resp, "content", None), list):
+        _note(site, "failed", "malformed response")  # e.g. a proxy's HTML page: the call did not reach a working model
+        log.warning("llm call failed site=%s error=malformed response", site)
         return None
     _note(site, "ok")
     return resp

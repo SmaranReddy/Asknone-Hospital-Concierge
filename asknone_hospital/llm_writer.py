@@ -29,6 +29,9 @@ only facts and limits you may use. Rewrite it as a short, natural reply that ans
 - If the DRAFT only says you did not understand, and an earlier reply answers the message, answer from that. Otherwise keep the offer of help in the DRAFT.
 - Never start with "Yes", "No" or "Not quite", and never judge whether it is their total, final or correct bill unless the DRAFT says so; just state what is recorded.
 - If the DRAFT does not answer their question, say what is recorded and who can tell them more.
+- Never say that something is unavailable, not recorded, unknown or not visible to you unless the DRAFT says so. If they ask about
+  something the DRAFT does not cover (for example a second question in the same message), do not answer that part either way: ask them
+  to send it as a separate message, or to say "talk to a person".
 - Reply in {lang}. Output only the reply text."""
 
 # Sonnet 5.5 always thinks (adaptive); thinking counts against max_tokens, and a cut-off reply is rejected, so leave room.

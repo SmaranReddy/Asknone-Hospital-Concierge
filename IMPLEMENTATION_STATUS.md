@@ -9,7 +9,37 @@ The single source of truth for what exists. **Update it in the same change that 
 - **Planned**: designed, not built.
 - **Missing**: neither designed in detail nor built.
 
-Last verified: **16 Dec 2026** (see the first dated entry below); earlier: **11 Dec 2026** on branch `integration/asknone-prototype` (merge of `feat/phase-1-api-contract` and `aahil/ui-ai-booking`), by reading the code and running the suite: `python -m unittest discover -s tests` → **Ran 462 tests, OK**. Also run on 11 Dec: app start + `/_stcore/health` = `ok`; real-Chrome `tests/browser/browser_smoke.py` **PASSED** and `tests/browser/live_update_smoke.py` **PASSED** (two browser sessions, reload) against scratch DBs; restart persistence checked; one launch configured only through `.env`. **Not** run: a live Anthropic API call (no credentials on the dev machine), a Docker build (daemon not running), `openapi/check_contract.py` (PyYAML not installed; contract unchanged).
+Last verified: **17 Dec 2026** (see the first dated entry below); earlier: **11 Dec 2026** on branch `integration/asknone-prototype` (merge of `feat/phase-1-api-contract` and `aahil/ui-ai-booking`), by reading the code and running the suite: `python -m unittest discover -s tests` → **Ran 462 tests, OK**. Also run on 11 Dec: app start + `/_stcore/health` = `ok`; real-Chrome `tests/browser/browser_smoke.py` **PASSED** and `tests/browser/live_update_smoke.py` **PASSED** (two browser sessions, reload) against scratch DBs; restart persistence checked; one launch configured only through `.env`. **Not** run: a live Anthropic API call (no credentials on the dev machine), a Docker build (daemon not running), `openapi/check_contract.py` (PyYAML not installed; contract unchanged).
+
+**17 Dec 2026, AI-enabled demo polish, same branch, uncommitted at the time of writing (`DEMO_TEST_REPORT.md`):**
+- **Floating family chat live updates (Fixed, Implemented).** The landing view stopped (`st.stop()`) before the live poller was started, so the floating chat showed staff replies, "Is this resolved?" and escalation notices only after the family acted. The poller is now `start_live_updates()` in `app.py`, started on the landing view for a signed-in family and at the end of every other view. Tests:
+  - `tests/test_landing.py`: an AppTest that fails on the old `app.py`, plus "a visitor starts no poller";
+  - `tests/browser/floating_chat_live_smoke.py`: real Chrome, floating chat never expanded, 1400 px and 430 px, staff join, reply, "Is this resolved?" and escalation after two scheduler-panel ticks.
+- **Hospital-local time display (Implemented).** Stored in UTC; shown in IST through `ui.components` (`local`, `fmt_local`, `local_to_utc`), which reuses `scheduling.IST`, the zone the banner and slots already use. Covered: chat times and day separators (local day), patient deadline cards, staff deadlines, transcript times and slots, and the scheduler tick fields, which are typed in IST and run in UTC. The roster, operations and audit pages still show UTC (G17). No manifest field was added: see G26.
+- **Scheduler tick result in words (Implemented).** `ui.components.describe_tick` reports only what the tick returned, using the before and after state:
+  - moved within the team, escalated up the chain, or deadline passed again;
+  - check-ins posted, check-ins missed and bill overruns;
+  - requests with no named person.
+  It states that nothing is sent by SMS, pager or phone. The counters above the panel are redrawn after a tick.
+- **Missed check-in window (Fixed).** `workflow.run_followups` measured "missed" from the due date, so an overdue check-in prompted on one tick was reported missed, and a request opened, on the next tick minutes later. It now counts from the later of the due date and the day it was prompted. The prompt is stamped with the tick's time (`Store.set_followup(..., now=)`).
+- **Presenter AI indicator (Implemented).** `ui.components.ai_status` sits on the staff console: off, no call yet, on and answering, or most recent call failed.
+  - It is red only for failed calls, and names the site.
+  - "Latest reply wording" comes from the writer's own last outcome. An output that was not used is a neutral note.
+  - `llm_client` records failed calls and unused outputs separately (`last_failed*`, `last_rejected*`, per-site `last`). Malformed responses count as failed calls. Unusable router output counts as not used (`llm_router._invalid`), but the classifier's instructed "unsure" answer is no opinion.
+- **Writer instruction (Changed).** Claude may not say something is unavailable or not recorded unless the draft says so (found live).
+- **Hindi insurance template (Fixed).** It no longer says "no insurance system is connected in this demo"; that was false for Hospital B's feed. Hindi wording still needs native review (G18).
+- **`prepare-db`** now prints `ASKNONE_USE_LLM = "1"` and `ASKNONE_DEMO = "0"`, and its stale-data note matches simulation time.
+- **Live Claude verified (synthetic only):**
+  - `scripts/llm_smoke.py`: 7/7;
+  - scenario matrix on both synthetic hospitals: 37 and 31 calls, 0 failed;
+  - live-induced 404 and timeout fall back to the template;
+  - real-Chrome walkthroughs of both hospitals with Claude on.
+- **Demo freeze (17 Dec 2026, later):** developer toolbar hidden (`client.toolbarMode = "viewer"`); staff context summary shows its due and "as of" times in IST (`nlu.fmt_due`); Audit-page insurance wording corrected. Review packages are open: `discovery/CLINICAL_REVIEW_MISSED_CHECKIN.md` and `discovery/HINDI_LANGUAGE_REVIEW.md` (both PENDING), plus `discovery/AI_DEMO_BEHAVIOUR.md`.
+- **Tests:** full suite **Ran 855 tests, OK**; `simulation.run` (rules only) **503/512**, held-out 155/163, safety 110/111, unchanged.
+- **Not changed, by design:**
+  - after the family says "no", the request is PENDING and the owner must accept again;
+  - freshness limits;
+  - OTP limits (5 codes per number per hour).
 
 **16 Dec 2026 (later), demo-readiness review, same branch, uncommitted at the time of writing (ADR-016):**
 - **Coordination clock and simulation time (Implemented).** `asknone_hospital/clock.py`; `store.now()` drives freshness, SLAs, escalation, roster, scheduling, follow-ups and coordination-record timestamps. Sessions, codes, OIDC and approvals stay on the real clock.
@@ -212,7 +242,7 @@ Last verified: **16 Dec 2026** (see the first dated entry below); earlier: **11 
 | G14 | The `human.replied` audit event stores the full staff reply text. Metrics never read `details`, but the audit table itself holds message content; retention and access to it need a policy. |
 | G15 | Adapter health counters and the event log are per process and not persisted. |
 | G16 | MIMIC access identity (ADR-006) is still a self-asserted string inside a signed-in staff session. |
-| G17 | Roster times are shown and entered in UTC; the manifest has no hospital time zone yet. |
+| G17 | Roster, operations, audit and demo-code times are still shown and entered in UTC. Patient and staff-console times are shown in IST since 17 Dec 2026 (see G26). |
 | G19 | Each worker tick writes a `worker.tick` audit row (about 1,440 a day at a 60 s interval); audit retention is not defined. |
 | G20 | **Closed 15 Dec 2026**: `browser_smoke.py` and `live_update_smoke.py` sign staff in through the test identity provider and passed in real Chrome. |
 | G21 | Login CSRF: Streamlit 1.54 does not bind the OAuth state to the browser; mitigated by the account confirmation step, not eliminated. Signing out of AskNone does not sign out of the identity provider. |
@@ -220,6 +250,7 @@ Last verified: **16 Dec 2026** (see the first dated entry below); earlier: **11 
 | G23 | The patient sign-in screen's staff entry is still labelled "(not authenticated)" on the local `all` surface, although the staff sections behind it now require staff sign-in. The label is kept because browser scripts select it; the wording needs a follow-up. |
 | G24 | The synthetic hospitals' patient records are the eight core demo patients, relabelled and cleared in scratch databases by `synthetic_env.environment.prepare`. The conformance gate's own scratch databases keep the demo values; it checks that they never show for a non-available domain. |
 | G25 | One adapter per domain: an OPD queue feed cannot sit beside FHIR-backed visits (proposal in `SYNTHETIC_ENVIRONMENT.md` §7). |
+| G26 | The display time zone is AskNone's single local zone (`scheduling.IST`), not a per-hospital setting. Both demo hospitals are Indian; a hospital in another zone needs a manifest time-zone field (and slot generation in that zone) before go-live. |
 | G18 | The reply wording for an unavailable domain ("… status: not available to me") has no native-speaker review in Hindi. |
 
 ## Documentation drift

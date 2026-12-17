@@ -162,7 +162,8 @@ class UiAppTest(unittest.TestCase):
         [b for b in staff.button if b.key == "run_tick"][0].click().run()
         self.assertFalse(staff.exception)
         self.assertFalse([e.value for e in staff.error if "failed" in e.value.lower()])   # (the permanent safety banner is an st.error by design)
-        self.assertTrue([s.value for s in staff.success if s.value.startswith("Escalated:")])   # the tick really ran
+        self.assertTrue([s.value for s in staff.success if s.value.startswith("Scheduler tick run for")])   # the tick really ran
+        self.assertFalse([s.value for s in staff.success if "['" in s.value])                            # in words, no raw lists
         staff.run()
         self.assertTrue(any("Doctor review queue" in m.value for m in staff.markdown))
 

@@ -93,6 +93,32 @@ class LandingPage(unittest.TestCase):
         self.pick(at, "PT-1003")
         self.assertIn("Hey Sara!", [b for b in at.button if b.key == "widget_open_btn"][0].label)
 
+    def test_the_floating_chat_starts_live_updates_for_its_own_conversation(self):
+        """Regression (demo rehearsal, 16 Dec 2026): the landing view stopped before the live poller was started, so a staff reply,
+        "Is this resolved?" or an escalation notice reached the floating chat only after the family acted. The poller's fingerprint
+        must now be recorded on the landing view, for this family's conversation, and change when another session writes to it."""
+        at = self.run_app()
+        self.pick(at, "PT-1006")
+        at.button(key="widget_open_btn").click().run()
+        at.chat_input[0].set_value("I'd like to talk to a human").run()
+        self.assertFalse(at.exception)
+        self.assertEqual(at.session_state["view"], "landing")                     # still the floating chat, not full screen
+        conv = at.session_state["conversation_id"]
+        fp = at.session_state["_live_fp"]
+        self.assertEqual(fp[0], "patient")
+        self.assertEqual(fp[1], conv)
+        from asknone_hospital.storage import Store                                # another session (staff) writes to this chat
+        Store().append_message(conv, "system", "A colleague has joined this chat (test).")
+        at.run()                                                                   # what the poller's rerun does
+        self.assertNotEqual(at.session_state["_live_fp"], fp)
+        self.assertTrue(any("A colleague has joined this chat (test)." in m.value for m in at.markdown))
+
+    def test_a_visitor_on_the_landing_page_starts_no_poller(self):
+        at = self.run_app()
+        at.button(key="pick_visitor").click().run()
+        self.assertFalse(at.exception)
+        self.assertNotIn("_live_fp", at.session_state)
+
     def test_expanding_the_widget_goes_full_screen_in_the_same_conversation(self):
         at = self.run_app()
         self.pick(at, "PT-1006")

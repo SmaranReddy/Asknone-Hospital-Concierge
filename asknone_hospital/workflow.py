@@ -59,6 +59,14 @@ def raise_system_event(store, patient_id: str, kind: str, detail: str = "", now:
     return h, created
 
 
+def _prompted_day(f: dict, due):
+    """The day a PROMPTED check-in was sent (its row is stamped when the status changes), or the due date if unknown."""
+    try:
+        return datetime.fromisoformat(f["updated_at"]).date() if f.get("updated_at") else due
+    except (TypeError, ValueError):
+        return due
+
+
 def run_followups(store, now: Optional[datetime] = None) -> dict:
     """Prompt due day-1/3/7/30 check-ins and detect missed ones. Idempotent for a given date."""
     now = now or store.now()
@@ -77,10 +85,12 @@ def run_followups(store, now: Optional[datetime] = None) -> dict:
                            emergency=EMERGENCY_HI if lang == "Hindi" else EMERGENCY_EN)
                 if store.append_message(conv_id, "assistant", text):
                     store.update_context(conv_id, awaiting_checkin=f["day"])
-                    store.set_followup(patient["id"], f["day"], "PROMPTED")
+                    store.set_followup(patient["id"], f["day"], "PROMPTED", now=now)
                     prompted.append((patient["id"], f["day"]))
-            elif f["status"] == "PROMPTED" and due + timedelta(days=1) < today:
-                store.set_followup(patient["id"], f["day"], "MISSED")
+            elif f["status"] == "PROMPTED" and max(due, _prompted_day(f, due)) + timedelta(days=1) < today:
+                # "Missed" = no answer for more than a day AFTER the family was asked. Measured from the due date alone, an overdue
+                # check-in prompted on one tick was reported missed on the next (minutes later), before the family could reply.
+                store.set_followup(patient["id"], f["day"], "MISSED", now=now)
                 raise_system_event(store, patient["id"], "missed_followup",
                                    f"Day {f['day']} check-in (due {f['due_date']}) was not answered.", now)
                 missed.append((patient["id"], f["day"]))

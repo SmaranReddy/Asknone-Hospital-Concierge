@@ -197,7 +197,7 @@ def _conversation(store, patient, conv_id, conv, role, speaker, send, lang, owne
         family_label = conv.get("speaker_name") or t("family", lang)
         last_day = None
         for msg in messages:
-            day = (msg["created_at"] or "")[:10]
+            day = c.local_day(msg["created_at"])           # the hospital-local day (19:00 UTC is already the next day in IST)
             if day != last_day and not simple:
                 st.markdown(c.day_separator(msg["created_at"], lang), unsafe_allow_html=True)
                 last_day = day
@@ -432,7 +432,7 @@ def _requests(store, patient, conv_id, lang, verified):
     def detail(h):
         bits = [h["id"], h["accepted_by"] or h["assigned_to"]]
         if h.get("due_at") and h["status"] in OPEN_STATUSES:
-            bits.append(f"{t('h_due', lang)} {c.short_dt(h['due_at'])} UTC")
+            bits.append(f"{t('h_due', lang)} {c.short_dt(h['due_at'])} {c.DISPLAY_TZ}")
         if h["conversation_id"] != conv_id:
             bits.append(t("r_other_conv", lang))
         return " · ".join(bits)

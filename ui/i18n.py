@@ -67,7 +67,7 @@ S = {
     "asknone": {"en": "AskNone", "hi": "AskNone"},
     "staff": {"en": "Hospital team", "hi": "अस्पताल टीम"},
     "update": {"en": "Conversation update", "hi": "बातचीत अपडेट"},
-    "times_utc": {"en": "times in UTC", "hi": "समय UTC में"},
+    "times_local": {"en": "times in {tz} (hospital time)", "hi": "समय {tz} में (अस्पताल का समय)"},
     "typing": {"en": "AskNone is writing…", "hi": "AskNone लिख रहा है…"},
     "delivered_human": {"en": "Delivered to the hospital team · AskNone is paused", "hi": "अस्पताल टीम तक पहुँचा · AskNone रुका हुआ है"},
     "empty_h": {"en": "Start whenever you're ready", "hi": "जब चाहें शुरू करें"},

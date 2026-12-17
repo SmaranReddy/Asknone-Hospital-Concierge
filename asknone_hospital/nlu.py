@@ -306,11 +306,24 @@ def other_patient_mentioned(text: str, own: dict, all_patients: list, staff_cont
 
 
 # ----------------------------------------------------------------------------- summary (deterministic; never invents)
+def _local(iso: str) -> str:
+    """A stored UTC timestamp in hospital local time with its zone label (the staff console shows local time; storage stays UTC)."""
+    from .scheduling import IST, to_local
+    return f"{to_local(datetime.fromisoformat(str(iso))):%d %b %Y, %H:%M} {IST.tzname(None)}"
+
+
+def _as_of(value) -> str:
+    try:
+        return _local(value)
+    except (TypeError, ValueError):
+        return str(value)[:16].replace("T", " ")
+
+
 def fmt_due(iso: Optional[str]) -> str:
     if not iso:
         return "not set"
     try:
-        return datetime.fromisoformat(iso).strftime("%d %b %Y, %H:%M UTC")
+        return _local(iso)
     except ValueError:
         return iso
 
@@ -395,7 +408,7 @@ def data_sources_line(patient: dict) -> str:
         part = f"{domain}: {info['status']} via {info['adapter']}"
         if info.get("verification"):
             part += f" ({info['verification']}"
-            part += f", as of {str(info['observed_at'])[:16].replace('T', ' ')})" if info.get("observed_at") else ")"
+            part += f", as of {_as_of(info['observed_at'])})" if info.get("observed_at") else ")"
         if info["status"] != "available":
             part += f" -> {info['owner_team']}"
         parts.append(part)

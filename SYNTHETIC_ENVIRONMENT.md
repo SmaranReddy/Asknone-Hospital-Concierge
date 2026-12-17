@@ -146,7 +146,8 @@ Prerequisites: the repository `.venv` (Python 3.13). **Java 17+** is needed for 
 
 # open the app on a synthetic hospital (scratch DB; never data\asknone_demo.db)
 .venv\Scripts\python scripts\build_synthetic_env.py prepare-db --hospital hospital-b-advanced --db "$PWD\scratch_b.db"
-#   then set the three variables it prints (ASKNONE_DB_PATH, ASKNONE_HOSPITAL_CONFIG, ASKNONE_SYNTHETIC_SOURCE_DB)
+#   then set every variable it prints (ASKNONE_DB_PATH, ASKNONE_HOSPITAL_CONFIG, ASKNONE_SYNTHETIC_SOURCE_DB, ASKNONE_SIMULATED_TIME,
+#   ASKNONE_USE_LLM=1 for Claude on, ASKNONE_DEMO=0 for no invented answers; the demo setup is discovery/ASKNONE_DEMO_SCRIPT.md)
 .venv\Scripts\python -m streamlit run app.py
 
 # tests (no Java, no network): hand-written Synthea-shaped fixture

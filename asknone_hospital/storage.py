@@ -1116,12 +1116,14 @@ class Store:
                 self._audit(con, patient_id, None, None, "system", "followups.scheduled", {"days": list(days)})
         return n
 
-    def set_followup(self, patient_id: str, day: int, status: str, text: Optional[str] = None) -> bool:
+    def set_followup(self, patient_id: str, day: int, status: str, text: Optional[str] = None,
+                     now: Optional[datetime] = None) -> bool:
+        """`now`: the coordination time of the change (a scheduler tick passes its own), default the store's clock."""
         if status not in {"SCHEDULED", "PROMPTED", "COMPLETED", "MISSED", "ESCALATED"}:
             raise ValueError("Invalid follow-up status")
         with self.connect() as con:
             cur = con.execute("UPDATE followups SET status=?, reported_text=COALESCE(?,reported_text), updated_at=? WHERE patient_id=? AND day=?",
-                              (status, text, self._ts(), patient_id, day))
+                              (status, text, _iso(now) if now else self._ts(), patient_id, day))
             if cur.rowcount:
                 self._audit(con, patient_id, None, None, "system", "followup.status", {"day": day, "status": status})
             return bool(cur.rowcount)

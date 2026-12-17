@@ -12,7 +12,36 @@ Handoff summaries are generated deterministically from recorded patient fields, 
 
 If `ASKNONE_USE_LLM=1` is set (credentials come from the SDK: `ANTHROPIC_API_KEY` or an `ant auth login` profile; the `anthropic` package is pinned in `requirements.txt`), `memory.llm_extract` asks Claude Haiku (`claude-haiku-5-5`, thinking off, override with `ASKNONE_LLM_FAST_MODEL`; skipped when the rules already found facts or the message is under 12 characters) to propose administrative facts as JSON from the patient's message text only (no name, id or record data; 10 s timeout, no retries). The reply is untrusted: only whitelisted keys with valid values survive, results are labelled `unconfirmed` / `patient_reported_llm`, they can only fill an empty slot, and any error returns nothing. Without the key everything behaves identically. For informational replies (`agent.HUMANIZE`: bills, insurance status, waiting/appointment status, follow-ups, greetings, unrecognised follow-ups) `llm_writer.rewrite` lets Claude Sonnet reword the rule-decided draft so it answers the actual question; it may use only the draft, the patient's message and earlier replies, and its text is rejected (template sent instead) if it stops early, looks like JSON, fails the safety screen, or contains a number not in those sources. Danger signs, clinical/consent/treatment, escalations that open a handoff (billing escalations keep their commitment line verbatim), identity/privacy, doctor-approved text and repeats always keep the fixed template. Each rewrite is audited as `reply.llm_rewrite`.
 
-All calls go through `asknone_hospital/llm_client.py`: retries off, fail closed on errors, `refusal` and `max_tokens`, failures counted and logged without content, status in *Audit & boundaries*.
+All calls go through `asknone_hospital/llm_client.py`: retries off, fail closed on errors, `refusal`, `max_tokens` and malformed (non-message) responses, failures counted and logged without content, status in *Audit & boundaries*.
+
+### AI-enabled demonstration (17 Dec 2026)
+
+The administrator demonstration runs with Claude **on** (`discovery/ASKNONE_DEMO_SCRIPT.md`). What that means precisely:
+
+- **Where Claude is used in a family turn** (rules always run first):
+  - `standalone` rewrites a short follow-up ("ok so what happens next?") into a self-contained question before routing;
+  - `classify_fallback` picks a label only when the rules could not place a message (demo mode off; `ASKNONE_DEMO=0` in the demo setup);
+  - `llm_extract` proposes administrative facts;
+  - `llm_writer.rewrite` words informational replies when the turn opened no request.
+- **Where Claude is never used:** danger signs (decided before any model call; measured: 0 calls, 0.1 s), replies that open a request, clinical questions, identity and privacy, ownership, routing to a team or person, SLAs, escalation and every state change.
+- **Measured on the synthetic hospitals** (live API, `DEMO_TEST_REPORT.md` §4–5):
+  - 37 calls per 16-message matrix on B, 31 on A, 0 failed;
+  - AI-worded replies about 5–9 s, slowest 12.6 s; turns that open a request 1–3 s.
+- **Presenter indicator** (`ui.components.ai_status`, staff console): off / no call yet / on and answering / most recent call failed.
+  - **Red** means a call failed: transport, timeout, HTTP error, or a malformed (non-message) response. It names the call site.
+  - Whether the latest reply was AI-worded is taken from the writer's own last outcome (`by_site[...]["last"]`).
+  - An output that arrived but was not used (failed validation; the rules decided) is a neutral note.
+  - The classifier's instructed "unsure" answer (`general_coordination`) is no opinion, not an error. Counting it as invalid, in an intermediate version, produced spurious "rejected" counts.
+- **Writer instruction (17 Dec 2026):** Claude may not say something is unavailable, not recorded or unknown unless the draft says so. For a second question the draft does not cover, it asks the family to send it separately. Found live: a two-question message was answered "I don't have your bill total" while the bill was available.
+- **What Claude receives:**
+  - the router and extractor get the message text (and the last 8 messages for `standalone`);
+  - the writer gets the conversation, the rule-decided draft and the fixed tone prompt. The draft can include the patient's first name (greeting) and record facts such as bill amounts.
+  - No patient id, full name, phone number or MRN was found in any request in the live matrix (scan of every request). The tokens "Rao" and "Verma" that the scan reported are examples inside the fixed tone prompt.
+  - Real patient data needs an approved arrangement first (`SECURITY_AND_PRIVACY.md`).
+- **Failure behaviour, measured live** (test-only settings):
+  - an invalid model id gives HTTP 404, and an endpoint that never answers gives a client timeout;
+  - in both cases the family got the rule template word for word and the indicator showed "degraded";
+  - a hang costs about 25 s on that turn (no retries; 10–15 s per call).
 
 ## Token-cost settings
 

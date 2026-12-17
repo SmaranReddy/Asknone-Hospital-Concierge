@@ -6,6 +6,11 @@ base = "dark"
 [browser]
 gatherUsageStats = false
 
+[client]
+# Hide Streamlit's developer controls ("Deploy", re-run and settings menu) from families and staff: found in the 17 Dec 2026 demo
+# rehearsal, where they appeared on every projected screen. Error display (client.showErrorDetails) is unchanged.
+toolbarMode = "viewer"
+
 [server]
 # Serves ./static (the AskNone landing page hero video) at /app/static/<file>
 enableStaticServing = true

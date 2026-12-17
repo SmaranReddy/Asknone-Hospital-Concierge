@@ -122,7 +122,7 @@ T = {
     # ---------------- insurance
     "insurance_status": {
         "en": "{status}.{detail_part} Next update: {next_update}.{docs_part}\n\nI can't confirm coverage or approve a claim. The insurance desk handles that.",
-        "hi": "**दर्ज बीमा स्थिति:** {status}\n\n{detail}\n\n**दस्तावेज़:** {docs}\n\n**अगला अपडेट:** {next_update}\n\nमैं दर्ज स्थिति बता सकता हूँ, लेकिन कवरेज तय नहीं कर सकता, क्लेम मंजूर नहीं कर सकता और बीमाकर्ता के पास कुछ दाखिल नहीं कर सकता — इस डेमो में कोई बीमा प्रणाली जुड़ी नहीं है। बीमाकर्ता से फॉलो-अप बीमा डेस्क करता है। (रिकॉर्ड अंग्रेज़ी में जैसे दर्ज हैं वैसे दिखाए गए हैं।)"},
+        "hi": "**दर्ज बीमा स्थिति:** {status}\n\n{detail}\n\n**दस्तावेज़:** {docs}\n\n**अगला अपडेट:** {next_update}\n\nमैं दर्ज स्थिति बता सकता हूँ, लेकिन कवरेज तय नहीं कर सकता, क्लेम मंजूर नहीं कर सकता और बीमाकर्ता के पास कुछ दाखिल नहीं कर सकता। बीमाकर्ता से फॉलो-अप बीमा डेस्क करता है। (रिकॉर्ड अंग्रेज़ी में जैसे दर्ज हैं वैसे दिखाए गए हैं।)"},
     "insurance_none": {
         "en": "I don't have any insurance details for you yet. If you have cover (employer, government or private), tell me which kind and I'll note it for the insurance desk. I can't confirm coverage.",
         "hi": "आपके लिए अभी कोई बीमा जानकारी दर्ज नहीं है। यदि आपके पास कवर (नियोक्ता, सरकारी योजना या निजी) है तो प्रकार बताइए, मैं बीमा डेस्क के लिए नोट कर लूँगा। मैं किसी कवरेज की पुष्टि नहीं कर सकता।"},

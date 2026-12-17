@@ -5,10 +5,17 @@ they are rendered with plain ``st.markdown`` (no unsafe HTML) because they conta
 HTML is emitted without blank lines or indentation so Streamlit's markdown parser keeps it as one HTML block.
 """
 import html
-from datetime import datetime
+from datetime import date, datetime, time, timezone
 from typing import Iterable, Optional
 
+from asknone_hospital.scheduling import IST, to_local
+
 from .i18n import t
+
+# Times are STORED in UTC and SHOWN in hospital local time. AskNone has one local time zone today, the one its scheduling already
+# uses (scheduling.IST, which the simulation banner also shows). Both demo hospitals are Indian. A per-hospital time-zone setting is
+# not in the manifest yet: a hospital outside IST needs one before go-live (IMPLEMENTATION_STATUS.md, known gaps).
+DISPLAY_TZ = IST.tzname(None)            # "IST": the label shown next to every displayed time
 
 
 def esc(value) -> str:
@@ -24,18 +31,41 @@ def parse_ts(value: Optional[str]) -> Optional[datetime]:
         return None
 
 
-def hhmm(value: Optional[str]) -> str:
+def local(value: Optional[str]) -> Optional[datetime]:
+    """A stored timestamp (UTC; a naive value counts as UTC, as everywhere in storage) in hospital local time."""
     d = parse_ts(value)
+    return to_local(d) if d else None
+
+
+def local_day(value: Optional[str]) -> str:
+    """The hospital-local calendar day of a timestamp (a message at 19:00 UTC belongs to the NEXT day in IST)."""
+    d = local(value)
+    return d.date().isoformat() if d else ""
+
+
+def fmt_local(value: Optional[str]) -> str:
+    """'2026-12-15 10:00' in hospital local time: the staff console's format (pair it with DISPLAY_TZ)."""
+    d = local(value)
+    return d.strftime("%Y-%m-%d %H:%M") if d else ""
+
+
+def local_to_utc(day: date, at: time) -> datetime:
+    """A date and time typed in hospital local time (e.g. the scheduler tick fields) as a UTC instant."""
+    return datetime.combine(day, at.replace(tzinfo=None), tzinfo=IST).astimezone(timezone.utc)
+
+
+def hhmm(value: Optional[str]) -> str:
+    d = local(value)
     return d.strftime("%H:%M") if d else ""
 
 
 def day_label(value: Optional[str]) -> str:
-    d = parse_ts(value)
+    d = local(value)
     return d.strftime("%a, %d %b %Y").replace(" 0", " ") if d else ""
 
 
 def short_dt(value: Optional[str]) -> str:
-    d = parse_ts(value)
+    d = local(value)
     return d.strftime("%d %b, %H:%M").lstrip("0") if d else ""
 
 
@@ -80,7 +110,7 @@ def handoff_card(h: dict, lang: str, awaiting: bool = False) -> str:
     elif h.get("assigned_person"):
         who.append(f"<span>{esc(t('h_person', lang))}: <b>{esc(h.get('assigned_person'))}</b></span>")
     if h.get("due_at") and status in ("PENDING", "RETURNED_TO_AI", "HUMAN_ACTIVE"):
-        who.append(f"<span>{esc(t('h_due', lang))}: <b>{esc(short_dt(h['due_at']))} UTC</b></span>")
+        who.append(f"<span>{esc(t('h_due', lang))}: <b>{esc(short_dt(h['due_at']))} {DISPLAY_TZ}</b></span>")
 
     last = t("step_resolved", lang) if status == "RESOLVED" else (t("step_back", lang) if status == "RETURNED_TO_AI" else t("step_resolved", lang))
     last_ts = h.get("resolved_at") if status == "RESOLVED" else None
@@ -108,7 +138,7 @@ def msg_meta(kind: str, label: str, ts: Optional[str], extra: str = "") -> str:
 
 
 def day_separator(ts: str, lang: str) -> str:
-    return f"<div class='an-day'>{esc(day_label(ts))} · {esc(t('times_utc', lang))}</div>"
+    return f"<div class='an-day'>{esc(day_label(ts))} · {esc(t('times_local', lang, tz=DISPLAY_TZ))}</div>"
 
 
 def typing_indicator(lang: str) -> str:
@@ -160,3 +190,78 @@ def definition_list(pairs: Iterable[tuple]) -> str:
 
 def bullet_list(items: Iterable[str]) -> str:
     return "<ul class='an-helps'>" + "".join(f"<li>{esc(i)}</li>" for i in items) + "</ul>"
+
+
+# ---------------------------------------------------------------- scheduler tick (staff console)
+def describe_tick(res: dict, before: dict, after: dict, names: dict, ran_at: datetime) -> list:
+    """The result of one scheduler tick in plain words, for a hospital administrator. Built ONLY from what the tick returned and the
+    requests' state before and after it (`before`/`after`: handoff id -> handoff dict; `names`: patient id -> name). Every change is
+    visible inside AskNone only: nothing here is sent by SMS, pager or phone, and the text never says it was."""
+    def who(h):
+        return f"{h['id']} ({names.get(h['patient_id'], h['patient_id'])}, {h['handoff_type'].replace('_', ' ')})"
+
+    def person(h):
+        return h.get("assigned_person") or "nobody named: waiting in the team queue"
+
+    lines = [f"Scheduler tick run for {to_local(ran_at):%d %b %Y, %H:%M} {DISPLAY_TZ}."]
+    for hid in res.get("escalated") or []:
+        b, a = before.get(hid), after.get(hid)
+        if not a:
+            lines.append(f"Request {hid} was past its deadline and was escalated.")
+            continue
+        if b and (a.get("escalation_level") or 0) > (b.get("escalation_level") or 0):
+            lines.append(f"Escalated up the chain: {who(a)} moved from {b['assigned_to']} to {a['assigned_to']}, now {person(a)}.")
+        elif b and a.get("assigned_staff_id") != b.get("assigned_staff_id") and a["assigned_to"] == b["assigned_to"]:
+            lines.append(f"Moved to a colleague in the same team: {who(a)} from {person(b)} to {person(a)} ({a['assigned_to']}).")
+        else:
+            lines.append(f"Deadline passed again: {who(a)} stays with {a['assigned_to']} ({person(a)}); marked as an SLA breach.")
+    for pid, days in _group(res.get("prompted") or []).items():
+        lines.append(f"Check-in message posted in {names.get(pid, pid)}'s AskNone chat (day {', '.join(map(str, days))}).")
+    for pid, days in _group(res.get("missed") or []).items():
+        lines.append(f"Check-in not answered for over a day: {names.get(pid, pid)} (day {', '.join(map(str, days))}). "
+                     "A missed check-in request was opened for the care team.")
+    for pid in res.get("bill_overruns") or []:
+        lines.append(f"Running bill above the estimate: {names.get(pid, pid)}. A request was opened for the billing team.")
+    if len(lines) == 1:
+        lines.append("Nothing was due: no request was past its deadline, no check-in was due and no bill was over its estimate.")
+    unnamed = [h for h in after.values() if not h.get("assigned_person") and not h.get("accepted_by")]
+    if unnamed:
+        lines.append(f"Open requests with no named person (waiting in a team queue): {len(unnamed)}.")
+    lines.append("Every change above is shown in the AskNone staff console and, where stated, in the family's chat. "
+                 "No SMS, pager or phone alert is sent.")
+    return lines
+
+
+def _group(pairs) -> dict:
+    out = {}
+    for pid, day in pairs:
+        out.setdefault(pid, []).append(day)
+    return out
+
+
+# ---------------------------------------------------------------- AI state for the presenter (staff console)
+def ai_status(llm: dict) -> tuple:
+    """(level, text) describing whether Claude is really in use, from llm_client.status(). level: off | idle | ok | degraded.
+
+    Each part says only what it knows:
+    - red ("degraded") = the most recent CALL failed (network, timeout, HTTP error, malformed response). It names the call site and does
+      not claim what the family received, because another site (e.g. the reply writer) may have succeeded in the same turn;
+    - whether the latest reply was AI-worded comes from the reply writer's OWN last outcome;
+    - an output that arrived but was not used (failed AskNone's checks; the rules decided) is a neutral note, never red."""
+    if not llm.get("enabled"):
+        return "off", "Claude AI is OFF (ASKNONE_USE_LLM is not 1): every reply is a fixed, rule-decided template."
+    models = f"understanding: {llm.get('fast_model')} · wording: {llm.get('model')}"
+    if not llm.get("ok") and not llm.get("failed") and not llm.get("rejected"):
+        return "idle", f"Claude AI is ON ({models}). No call yet in this server process."
+    writer = (llm.get("by_site") or {}).get("llm_writer.rewrite") or {}
+    wording = {"ok": " Latest reply wording: written by Claude from AskNone's facts.",
+               "rejected": " Latest reply wording: Claude's version failed AskNone's checks, so the rule template was sent.",
+               "failed": " Latest reply wording: Claude did not answer, so the rule template was sent."}.get(writer.get("last"), "")
+    counts = (f" Since this server started: {llm.get('ok', 0)} successful calls · {llm.get('failed', 0)} failed calls · "
+              f"{llm.get('rejected', 0)} outputs not used (rules decided).")
+    unused = f" Last output not used: {llm.get('last_rejected')}." if llm.get("last_rejected") else ""
+    last_ok, last_failed = llm.get("last_ok_at") or "", llm.get("last_failed_at") or ""
+    if last_failed and last_failed >= last_ok:
+        return "degraded", (f"Claude AI is ON but its most recent call failed ({llm.get('last_failed')}). While calls fail, AskNone uses its "
+                            f"rule-based replies; ownership, routing and escalation are not affected.{wording}{counts}")
+    return "ok", f"Claude AI is ON and answering ({models}).{wording}{counts}{unused}"

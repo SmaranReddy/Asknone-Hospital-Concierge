@@ -58,7 +58,7 @@ There is **one Streamlit prototype process** (`app.py`, `ui/`) that calls the Py
 
 **Coordination clock** (ADR-016, `asknone_hospital/clock.py`): `store.now()` drives freshness, SLAs, escalation, roster and scheduling. It is real time unless `ASKNONE_SIMULATED_TIME="<start>@<real anchor>"` sets an advancing simulation for synthetic demos. A simulation is refused in production and on the demo DB, and a database keeps one timeline. Sessions, codes and OIDC always use the real clock. Never re-stamp data to look fresh.
 
-828 `unittest` tests exist.
+855 `unittest` tests exist.
 
 **It does not have:**
 - an HTTP API;
@@ -66,7 +66,7 @@ There is **one Streamlit prototype process** (`app.py`, `ui/`) that calls the Py
 - a configured hospital identity provider (OIDC staff sign-in is built, but the issuer, client, subject claim and account bindings are hospital decisions; until they exist the production staff surface refuses to serve);
 - a durable job queue (`scripts/worker.py` runs the jobs on a timer; page renders still run SLA escalation too);
 - any real hospital integration (system events are simulated);
-- a production-ready LLM layer (Claude is optional, off by default, `anthropic` is pinned, request shapes are tested against the real SDK over a mock transport; `scripts/llm_smoke.py` passed 7/7 against the live API once, on 12 Dec 2026, with synthetic text only).
+- a production-ready LLM layer (Claude is optional, off by default, `anthropic` is pinned, request shapes are tested against the real SDK over a mock transport; `scripts/llm_smoke.py` passed 7/7 against the live API on 12 and 17 Dec 2026, with synthetic text only; the administrator demo runs with Claude on, see `discovery/ASKNONE_DEMO_SCRIPT.md`).
 
 The production backend in `BACKEND_ARCHITECTURE_AND_IMPLEMENTATION_PLAN.md` is a **proposal**: FastAPI, PostgreSQL, a Postgres job queue, SSE, adapters and Claude Sonnet. **None of it is built.**
 
@@ -128,7 +128,7 @@ The production backend in `BACKEND_ARCHITECTURE_AND_IMPLEMENTATION_PLAN.md` is a
 ```powershell
 .\run_demo.bat                                            # create .venv, install requirements, start the app
 .venv\Scripts\python -m streamlit run app.py              # http://localhost:8501  (health: /_stcore/health)
-.venv\Scripts\python -m unittest discover -s tests -v     # full suite: 828 tests, ~8-18 min, no network (localhost only for the OIDC round-trip test)
+.venv\Scripts\python -m unittest discover -s tests -v     # full suite: 855 tests, ~8-18 min, no network (localhost only for the OIDC round-trip test)
 .venv\Scripts\python scripts\worker.py --once                # one scheduler tick (SLA, follow-ups, bill check) on ASKNONE_DB_PATH
 .venv\Scripts\python scripts\ops_report.py                  # outcome metrics as JSON (no patient text)
 # MIMIC import/validate scripts are QUARANTINED (ADR-015): they refuse to run
@@ -141,7 +141,7 @@ $env:ASKNONE_DB_PATH = "$PWD\scratch.db"                  # ALWAYS set before a 
 ```
 
 - **Opening the default DB migrates `data/asknone_demo.db` in place.** Tests use temporary DBs (`tests/helpers.py`). Manual runs must set `ASKNONE_DB_PATH`.
-- Synthetic-hospital browser checks: `.venv\Scripts\python tests\browser\oidc_server.py --app all:8765 --app staff:8767 --workdir <dir> --hospital <id> [--sim-start <ISO>]`, then `py -3.10 tests\browser\synthetic_hospital_smoke.py <id> http://localhost:8765 http://localhost:8767 <dir> <shots outside the repo> main|shift|night`. Use a fresh workdir per part; shift needs `--sim-start` 14:57 (B) or 19:57 (A) IST, night 23:25 IST. `py -3.10 tests\browser\cross_hospital_smoke.py <dir>` starts its own apps.
+- Synthetic-hospital browser checks: `.venv\Scripts\python tests\browser\oidc_server.py --app all:8765 --app staff:8767 --workdir <dir> --hospital <id> [--sim-start <ISO>]`, then `py -3.10 tests\browser\synthetic_hospital_smoke.py <id> http://localhost:8765 http://localhost:8767 <dir> <shots outside the repo> main|shift|night`. Use a fresh workdir per part; shift needs `--sim-start` 14:57 (B) or 19:57 (A) IST, night 23:25 IST. `py -3.10 tests\browser\cross_hospital_smoke.py <dir>` starts its own apps. `py -3.10 tests\browser\floating_chat_live_smoke.py http://localhost:8765 http://localhost:8767 <dir> <shots>` (same harness, either hospital) checks live updates in the never-expanded family chat at 1400 and 430 px.
 - Optional browser checks (Playwright is not a dependency; `py -3.10` has it): `.venv\Scripts\python tests\browser\oidc_server.py --app all:8765 --app staff:8767 --workdir <scratch dir outside the repo>` starts the localhost test identity provider plus the app, with per-run secrets. Then run `py -3.10 tests\browser\staff_oidc_smoke.py http://localhost:8765 http://localhost:8767 <workdir> <outdir>` (9 checks). Use a fresh workdir per script, because their patient requests would merge. `browser_smoke.py` and `live_update_smoke.py` take `<url> <outdir> <workdir>\otp.jsonl`. `patient_auth_smoke.py` (demo staff panel, default demo settings) passed 12/12 on 16 Dec 2026.
 - Demo sign-in: type a demo number (+1 202 555 0101 … 0108). The code is printed to the server console. The staff-side "🔑 Demo sign-in codes (operator)" panel shows it only when `ASKNONE_DEMO_OPERATOR_KEY` is set and typed in. The browser check needs the same key in its environment.
 - Demo staff sign-in: pick a demo staff account (e.g. ST-012 Rahul Verma (demo), supervisor); the code is printed to the server console as `[AskNone DEMO STAFF CODE]`. Tests mint sessions with `tests/auth_helpers.mint_staff_token`.
