@@ -33,9 +33,16 @@ Please do **not** change placeholders such as `{ref}` or `{team}`: they are fill
 
 ## Questions for the reviewer (in addition to the per-string review)
 
-- **H-AI.** With Claude on, short informational answers are written by the model in Hindi. Please review the sample of AI-worded Hindi
-  replies in the presenter evidence (`…\DemoEvidence\rehearsal2\ai\ai_matrix_*.json`, conversation "hindi") and say whether that
-  style is acceptable.
+- **H-AI.** With Claude on, short informational answers are written by the model in Hindi from the template's facts, so their
+  wording varies. Below are the AI-worded Hindi replies from the final test run (fictional patients, 17 Dec 2026), exactly as sent.
+  Please say whether this style is acceptable, and mark anything unnatural, unclear or misleading.
+
+  | # | Fictional hospital | Message | Reply | Notes |
+  |---|---|---|---|---|
+  | AI-1 | Hospital B | Family wrote: मेरा बिल कितना हुआ है? | AskNone replied (AI-worded): अभी तक दर्ज बिल ₹1,500 है। कंसल्टेशन का शुल्क रजिस्ट्रेशन पर जोड़ा गया था, और स्कैन होने के बाद जुड़ेंगे। मौजूदा अनुमान ₹9,500 है।<br><br>मैं यह तय नहीं कर सकता कि आपको कितना देना है, कोई शुल्क माफ़ नहीं कर सकता, और बीमा कवरेज भी तय नहीं कर सकता। बिलिंग टीम इसे समझा सकती है। उनसे बात करने के लिए "talk to a person" लिख दीजिए। | Reviewer notes: |
+  | AI-2 | Hospital B | Family wrote: बीमा की मंज़ूरी मिली क्या? | AskNone replied (AI-worded): अभी OPD स्तर पर बीमा की स्थिति लागू नहीं है। बीमा की समीक्षा तब होती है जब भर्ती या किसी कवर होने वाली प्रक्रिया की योजना हो। आपके दस्तावेज़ों में फ़िलहाल कोई कमी दर्ज नहीं है, और कोई अगला अपडेट दर्ज नहीं है।<br><br>मैं कवरेज तय नहीं कर सकता, क्लेम मंजूर नहीं कर सकता और बीमाकर्ता के पास कुछ दाखिल नहीं कर सकता। बीमाकर्ता से फॉलो-अप बीमा डेस्क करता है। उनसे बात करनी हो तो "talk to a person" लिख दीजिए। | Reviewer notes: |
+  | AI-3 | Hospital A | Family wrote: मेरा बिल कितना हुआ है? | AskNone replied (AI-worded): अभी तक आपका दर्ज बिल ₹500 है। मौजूदा अनुमान ₹4,900 है।<br><br>कंसल्टेशन का शुल्क रजिस्ट्रेशन पर जुड़ गया है। स्कैन होने के बाद उनका शुल्क जोड़ा जाएगा।<br><br>मैं यह तय नहीं कर सकता कि आपको कितना देना है, कोई शुल्क माफ़ नहीं कर सकता और बीमा कवरेज भी तय नहीं कर सकता। यह बिलिंग टीम समझा सकती है। उनसे बात करने के लिए "talk to a person" लिख दें। | Reviewer notes: |
+
 - **H-MIX.** Many replies insert English record values (e.g. team names, insurance status from the TPA desk). Is that acceptable, or
   should those be translated/transliterated?
 - **H-EMERG.** Is the emergency instruction (first row of section 1) unambiguous and strong enough? A clinician should confirm it too.

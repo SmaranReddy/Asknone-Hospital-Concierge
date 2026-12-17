@@ -1,7 +1,7 @@
 # AskNone AI-enabled demo: integration and acceptance test report
 
 **Date:** 17 Dec 2026
-**Branch / base commit:** `feat/synthetic-hospital-env` @ `d53068a` (contains `a17fd07`). The changes below were committed at the demo freeze (see "Final freeze" for the commit hashes).
+**Branch / base commit:** `feat/synthetic-hospital-env` @ `d53068a` (contains `a17fd07`). The changes below were committed at the demo freeze (commit hashes in §16).
 **Script under test:** `discovery/ASKNONE_DEMO_SCRIPT.md` (rewritten in this change to match what was tested).
 **Claude:** genuinely on: `claude-haiku-5-5` (understanding) and `claude-sonnet-5-5` (wording), the repository's configured models, live Anthropic API.
 
@@ -13,12 +13,12 @@ Everything here ran on fictional hospitals, patients and staff, with synthetic d
 
 | Item | Status | Evidence |
 |---|---|---|
-| Hospital A, full demo with Claude on (fresh `aF.db`, family window 430 px, floating chat) | **VERIFIED**: 24/24 demo steps | Simulation banner 10:00 IST. Bill: AI-worded from the nightly export (₹192,500 estimate, ₹16,500 deposit). Insurance: staff task to the desk. Scan report: "not available to me", routed. Discharge: Ward nursing station, ACCEPT due 13:00 IST. Live join and reply; "no" reopens; "yes" closes. Tick 1 at 11:01 IST: moved to Mansi Qureshi (demo). Tick 2 at 12:46 IST (+105 min): escalated to the Medical superintendent, Kunal Mishra (demo). Family told by itself. URGENT to Casualty. Indicator: "Claude AI is ON and answering … Latest reply wording: written by Claude … 12 successful calls · 0 failed calls · 0 outputs not used". |
-| Hospital B, full demo with Claude on (fresh `bF.db`, family window 1400 px, floating chat) | **VERIFIED**: 24/24 demo steps | Bill: "No charges are recorded on your bill so far. The estimate is ₹210,000, and the deposit is ₹100,000" (billing feed). Insurance from the TPA feed. Diagnostics: "The most recent report, from 24 Dec 2025, 21:44, is complete…" (Synthea, status and date only). Billing, ward and insurance all *available* (fresh). Discharge: ACCEPT due 12:00 IST. Tick 1 at 10:47 IST: moved to Varsha Saxena (demo); bill overrun for Sara Iyer; check-ins to Dev Malhotra. Tick 2 at 11:47 IST (+60 min): escalated to Duty manager, Chetan Mishra (demo). Staff "SLA BREACHED", ACCEPT due 12:32 IST. Family told by itself. Indicator: 14 successful · 0 failed · 0 not used. |
-| Effective runtime settings | **VERIFIED** | Claude on and hospital mock data **Off**: read on the Audit page of both apps, and with the app's own loader under the presenter environment (Claude effective True, mock data effective False). My automated 25th check could not read the canvas-drawn table, so it failed on both runs; this was verified by screenshot instead (a limitation of my test, not of the app). |
+| Hospital A, full demo with Claude on, **on the committed code** (`1dcad79`; fresh `aH.db`, family window 430 px, floating chat) | **VERIFIED**: 25/25 (24 demo steps + runtime check) | Earlier freeze run `aF.db` (before the last two display fixes): 24/24. Simulation banner 10:00 IST. Bill: AI-worded from the nightly export (₹192,500 estimate, ₹16,500 deposit). Insurance: staff task to the desk. Scan report: "not available to me", routed. Discharge: Ward nursing station, ACCEPT due 13:00 IST. Live join and reply; "no" reopens; "yes" closes. Tick 1 at 11:01 IST: moved to Mansi Qureshi (demo). Tick 2 at 12:46 IST (+105 min): escalated to the Medical superintendent, Kunal Mishra (demo). Family told by itself. URGENT to Casualty. Indicator: "Claude AI is ON and answering … Latest reply wording: written by Claude … 12 successful calls · 0 failed calls · 0 outputs not used". |
+| Hospital B, full demo with Claude on, **on the committed code** (`1dcad79`; fresh `bH.db`, family window 1400 px, floating chat) | **VERIFIED**: 25/25 (24 demo steps + runtime check) | Earlier freeze run `bF.db`: 24/24. Bill: "No charges are recorded on your bill so far. The estimate is ₹210,000, and the deposit is ₹100,000" (billing feed). Insurance from the TPA feed. Diagnostics: "The most recent report, from 24 Dec 2025, 21:44, is complete…" (Synthea, status and date only). Billing, ward and insurance all *available* (fresh). Discharge: ACCEPT due 12:00 IST. Tick 1 at 10:47 IST: moved to Varsha Saxena (demo); bill overrun for Sara Iyer; check-ins to Dev Malhotra. Tick 2 at 11:47 IST (+60 min): escalated to Duty manager, Chetan Mishra (demo). Staff "SLA BREACHED", ACCEPT due 12:32 IST. Family told by itself. Indicator: 14 successful · 0 failed · 0 not used. |
+| Effective runtime settings | **VERIFIED** | Claude on and hospital mock data **Off**: read from screenshots of the Audit page's settings table on both apps (the table is canvas-drawn, so not machine-readable as text), and with the app's own settings loader under the presenter environment (Claude effective True, mock data effective False). The walk's automated runtime check asserts the readable parts (Claude section on; no Deploy control). In the `bF`/`aF` runs my first version of that check tried to read the table, which can never work, and failed; it was fixed for the `bH`/`aH` runs. |
 | Developer toolbar hidden ("Deploy") | **VERIFIED** | `.streamlit/config.toml` `client.toolbarMode = "viewer"`; "Deploy" absent on both apps |
 | Staff summary times in IST | **VERIFIED** (fixed at freeze) | "Response due: 15 Dec 2026, 12:00 IST"; feeds "as of 08:37 IST"; no "UTC" anywhere in the request panel (Chrome, Claude on) |
-| Live Claude | **VERIFIED** | `llm_smoke.py` 7/7; controlled failure run: baseline AI-worded (4.5 s); real 404 → exact template (1.4 s), indicator red; real timeout → exact template (25.4 s), indicator red |
+| Live Claude | **VERIFIED** | `llm_smoke.py` 7/7. Final scenario runs (stricter privacy scan): B 37 calls, A 32 calls, 0 failed; one B wording failed validation, so the template was sent. Controlled failure run: baseline AI-worded (4.5 s); real 404 → exact template (1.4 s), indicator red; real timeout → exact template (25.4 s), indicator red |
 | Automated tests | **VERIFIED** | Full suite on the final tree **855 tests, OK**; simulation 503/512, 155/163, 110/111; `floating_chat_live_smoke.py` B 4/4; `synthetic_hospital_smoke.py` B main 13/13 |
 | Evidence preserved | **VERIFIED** | `C:\Users\Asus\Documents\AskNone\DemoEvidence\` (local; **not** the OneDrive-synced Documents folder). See "Evidence" below. |
 | Missed check-in timing | **PENDING REVIEW**: clinical stakeholder approval required | `discovery/CLINICAL_REVIEW_MISSED_CHECKIN.md` |
@@ -38,12 +38,12 @@ Everything here ran on fictional hospitals, patients and staff, with synthetic d
 - adapter names in the staff summary (`synthetic_ops`, `synthea_fhir_r4`).
 
 **Evidence:** copied byte for byte from the scratchpad (rehearsal 16 Dec as `rehearsal1`, 17 Dec as `rehearsal2`) to `C:\Users\Asus\Documents\AskNone\DemoEvidence\`.
-- **868 files** (159 MB) copied and hash- and size-verified, with **0 mismatches**, plus `INVENTORY.json` and `INVENTORY_SHA256.txt` (every file's SHA-256).
+- **1,009 files** (174 MB) copied and hash- and size-verified, with **0 mismatches**, plus `INVENTORY.json` and `INVENTORY_SHA256.txt` (every file's SHA-256).
 - Excluded on purpose:
   - per-run test identity-provider secrets;
-  - one-time-code outboxes and app console logs;
+  - one-time-code outboxes;
   - scratch databases and source copies.
-- Demo sign-in codes printed in 24 copied logs were redacted (original and redacted hashes recorded).
+- Demo sign-in codes printed in 41 copied logs (including the app console logs, the server-side record of the Claude-on walks) were redacted; original and redacted hashes recorded.
 - A secret scan of the archive finds no API key, client or cookie secret, bearer token or sign-in code.
 - The screenshots contain Synthea-derived synthetic data: keep the folder private and local.
 
@@ -63,7 +63,7 @@ Every critical function was verified:
 - the failure fallbacks.
 
 It is not graded **READY**, because these limitations will be visible in a meeting (§14):
-- **AI-worded replies take about 5–9 s** (one 12.6 s turn was seen), and a hung AI service costs about 25 s before the fallback reply.
+- **AI-worded replies take about 5–9 s**, with 3.6–18.8 s observed (the slowest was the first message after the app started), and a hung AI service costs about 25 s before the fallback reply.
 - **One topic per message works best.** A greeting followed by a question, or two questions in one message, is answered for one topic only; Claude then says it can't share the other here and asks for a separate message.
 - **Hindi wording has had no native-speaker review.**
 - **The display time zone is AskNone's single local zone (IST)**, not a per-hospital setting. That is fine for both demo hospitals, and a gap for any other.
@@ -211,7 +211,7 @@ No clinical answer or operational fact was invented. Every figure in every reply
 | No AI reply while a human owns the conversation | Walks: the family's message while owned produced no assistant reply (`message.queued_for_human`), both hospitals |
 | Facts come only from the data layer | Number-grounding check on every live row: 0 violations. Hindi template corrected where it contradicted the data layer. |
 | Clinical questions are routed, not answered | "what did my scan show, is it serious?" → CLINICAL_ESCALATION, template, 0 writer calls |
-| **Privacy (minimum context)** | Scan of every live request for patient id, full name, surname, first name and demo phone. The router and extractor send the message text, plus up to 8 earlier messages for follow-ups. The writer sends the conversation, the rule draft and the fixed tone prompt. **Found:** the patient's **first name** (greeting draft "Hi Aditi"). The tokens "Rao" and "Verma" were also reported. Both appear in the fixed tone prompt ("…with Dr. Rao", "never 'Ms. Verma'"), and they appeared in every writer request for every patient, including conversations of Aditi Menon, who is neither. So they come from the prompt. That is an **inference**: the scan did not strip the prompt, and Rao and Verma are also the surnames of two synthetic patients (Arjun Rao, Rahul Verma). No id, full name, phone or MRN was sent. All data was synthetic. |
+| **Privacy (minimum context)** | **Measured** in the final scenario runs (69 requests). Each request was scanned after removing the fixed tone prompt, for patient id, full name, first name, surname, demo phone, hospital MRN (`MRN-A-…`) and the linked Synthea `Patient/<uuid>`. The router and extractor send the message text, plus up to 8 earlier messages for follow-ups. The writer sends the conversation, the rule draft and the fixed tone prompt. **Found:** only the patient's **first name** (8 requests: greeting drafts and the conversation history carried into later replies). **Not found:** id, full name, surname, phone, MRN, Synthea id. The surnames "Rao" and "Verma" seen in the first scan came from the tone prompt's examples: they disappear once the prompt is removed. All data was synthetic. |
 
 ## 8. AI failure and fallback
 
@@ -331,7 +331,7 @@ The result ends with *"No SMS, pager or phone alert is sent."* No SMS, pager or 
 
 ## 14. Remaining limitations
 
-1. **Latency:** AI-worded replies take about 5–9 s (once 12.6 s); turns that open a request take 1–3 s; danger signs about 0.1 s. A hung AI service costs about 25 s (no retries; 10–15 s timeout per call).
+1. **Latency (observed range across all runs):** AI-worded replies 3.6–18.8 s, mostly about 5–9 s; turns that open a request 1.0–6.2 s; danger signs 0.06–0.14 s, about 0.1 s. A hung AI service costs about 25 s (no retries; 10–15 s timeout per call).
 2. **One topic per message.** A greeting with a question is classified as a greeting. Two questions in one message are answered for one, and Claude asks for the other separately. That reply is honest, but not ideal.
 3. **Indicator scope:** the counters are per app process and cover all sessions on that app, not only the presenter's own family window.
 4. **Hindi** templates and AI wording have had no native-speaker review. One Hindi template was corrected. Hindi is not production-ready.
@@ -361,7 +361,8 @@ The result ends with *"No SMS, pager or phone alert is sent."* No SMS, pager or 
 
 - **Commits** on branch `feat/synthetic-hospital-env`, on top of `d53068a` (`a17fd07` preserved). No push, merge, rebase or amend.
   - `7bedb7a` **fix: finalize AI-enabled hospital demo experience**: application changes, regression tests and the technical docs that must change with them (`CLAUDE.md`, `IMPLEMENTATION_STATUS.md`, `MODEL_SELECTION.md`, `SYNTHETIC_ENVIRONMENT.md`, `TEST_REPORT.md`).
-  - A second commit, **docs: demo script, rehearsal report and pending review packages**, holds this report, `discovery/ASKNONE_DEMO_SCRIPT.md`, `discovery/AI_DEMO_BEHAVIOUR.md` and the two PENDING review packages.
+  - `1dcad79` **docs: demo script, rehearsal report and pending review packages**: this report, `discovery/ASKNONE_DEMO_SCRIPT.md`, `discovery/AI_DEMO_BEHAVIOUR.md` and the two PENDING review packages.
+  - A third commit, **docs: record final verification on the committed demo build**, holds the corrections made after re-running both walks and the AI scenario runs on `1dcad79`. It changes documentation only (measured latency ranges, the measured privacy scan, Hindi samples inline, one UTC typo in the clinical review). No code changed after `7bedb7a`.
 - **Intentionally untracked:** `AskNone_Architecture_Plan_Complete.pdf` (preserved, never staged).
 - **Never committed:** screenshots, logs, scratch databases, browser profiles, harness secrets and API credentials. They stay outside the repository.
 - SHA-256 of `data/asknone_demo.db`, both `data/synthetic/sources/*.sqlite` and `AskNone_Architecture_Plan_Complete.pdf` are unchanged from before the work (re-checked at the freeze).

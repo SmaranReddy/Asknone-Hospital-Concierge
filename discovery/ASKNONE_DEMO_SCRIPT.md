@@ -198,7 +198,7 @@ Record the answers against the assumptions register.
 - **What the family sees:** the plain, rule-based reply. Every fact still comes from the record, and requests, owners and escalation work exactly the same. Nothing is invented.
 - **What you see:** the 🤖 box on the staff console turns red and names the call and error. Its "Latest reply wording" line tells you whether the last informational reply was still written by Claude (another call can fail in the same turn) or was the rule template. The counts cover everyone on that app, not only your family window.
 - **What you say:** "The AI service isn't answering right now, so AskNone has fallen back to its plain replies. The coordination you're seeing doesn't depend on it." Do **not** describe the plain replies as AI-written.
-- **Speed:** AI-worded answers take about 5–9 seconds (once about 13 s); answers that open a request take 1–3 s. If the AI service hangs, a reply can take up to about 25 seconds before the plain reply is sent.
+- **Speed:** AI-worded answers usually take about 5–9 seconds; up to about 19 s was observed, mainly for the first message after the app starts, so send one test message before the meeting. Answers that open a request took 1–6 s; danger signs about 0.1 s. If the AI service hangs, a reply can take up to about 25 seconds before the plain reply is sent.
 - If it stays red, carry on without it, or use the rehearsal screenshots for the AI moments.
 
 ## Known limitations to keep in mind

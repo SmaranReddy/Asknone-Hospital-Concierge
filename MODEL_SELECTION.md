@@ -26,7 +26,7 @@ The administrator demonstration runs with Claude **on** (`discovery/ASKNONE_DEMO
 - **Where Claude is never used:** danger signs (decided before any model call; measured: 0 calls, 0.1 s), replies that open a request, clinical questions, identity and privacy, ownership, routing to a team or person, SLAs, escalation and every state change.
 - **Measured on the synthetic hospitals** (live API, `DEMO_TEST_REPORT.md` §4–5):
   - 37 calls per 16-message matrix on B, 31 on A, 0 failed;
-  - AI-worded replies about 5–9 s, slowest 12.6 s; turns that open a request 1–3 s.
+  - AI-worded replies 3.6–18.8 s observed, mostly about 5–9 s (the slowest was the first message after start-up); turns that open a request 1.0–6.2 s; danger signs 0.06–0.14 s.
 - **Presenter indicator** (`ui.components.ai_status`, staff console): off / no call yet / on and answering / most recent call failed.
   - **Red** means a call failed: transport, timeout, HTTP error, or a malformed (non-message) response. It names the call site.
   - Whether the latest reply was AI-worded is taken from the writer's own last outcome (`by_site[...]["last"]`).
@@ -36,7 +36,7 @@ The administrator demonstration runs with Claude **on** (`discovery/ASKNONE_DEMO
 - **What Claude receives:**
   - the router and extractor get the message text (and the last 8 messages for `standalone`);
   - the writer gets the conversation, the rule-decided draft and the fixed tone prompt. The draft can include the patient's first name (greeting) and record facts such as bill amounts.
-  - No patient id, full name, phone number or MRN was found in any request in the live matrix (scan of every request). The tokens "Rao" and "Verma" that the scan reported are examples inside the fixed tone prompt.
+  - Measured (final runs, 17 Dec 2026): every live request was scanned after removing the fixed tone prompt. The only patient identifier found was the first name. No patient id, full name, surname, demo phone, hospital MRN or linked Synthea patient id was sent.
   - Real patient data needs an approved arrangement first (`SECURITY_AND_PRIVACY.md`).
 - **Failure behaviour, measured live** (test-only settings):
   - an invalid model id gives HTTP 404, and an endpoint that never answers gives a client timeout;

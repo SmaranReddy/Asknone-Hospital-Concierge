@@ -76,7 +76,7 @@ Times in IST; assume the scheduler runs continuously.
 | # | Situation | Previous behaviour | Current behaviour |
 |---|---|---|---|
 | A | Discharged 1 Dec. Day-3 check-in due 4 Dec, sent 4 Dec 09:00. No reply. | Missed on 6 Dec at 05:30 (≈ 44 h after sending) | **Same** |
-| B | As A, but sent 4 Dec 23:00 (after 18:30 UTC, i.e. still 4 Dec in UTC) | Missed 6 Dec 05:30 (≈ 30 h) | **Same** |
+| B | As A, but sent 4 Dec 23:00 (17:30 UTC, i.e. still 4 Dec in UTC) | Missed 6 Dec 05:30 (≈ 30 h) | **Same** |
 | C | Day-3 check-in due 4 Dec, but it was held back because a nurse owned the chat until 5 Dec 15:00; sent 5 Dec 15:00 | Missed 6 Dec 05:30 (≈ 14 h after sending: the due date, not the sending, started the clock) | Missed 7 Dec 05:30 (≈ 38 h after sending) — **about one day later** |
 | D | Scheduler was not running for 10 days (outage). Day-3 check-in due 4 Dec first sent 15 Dec 10:46 | Missed **on the next run, minutes later** (observed: 45 min) | Missed 17 Dec 05:30 (≈ 43 h after sending) — **about 1.8 days later than before** |
 | E | Family replies "fever and the wound is swollen" 2 hours after any check-in | HIGH request immediately | **Same** (unaffected) |

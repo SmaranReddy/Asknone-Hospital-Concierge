@@ -32,14 +32,15 @@ is ignored. Messages that open a request use fixed, reviewed wording — the AI 
 
 | What the family sends | Observed time until the reply appears | Measured where |
 |---|---|---|
-| A danger sign ("my mother has chest pain and is sweating a lot") | **≈ 0.1 s**, with **0** AI calls | Live scenario runs, both fictional hospitals |
-| A message that opens a request (discharge, "talk to a person", clinical question) | **≈ 1.5–3 s** (AI used only to understand, not to word) | Live scenario runs |
-| An informational question answered with AI wording (bill, insurance, status) | **≈ 5–9 s** typical; **one 12.6 s** observation | Live scenario runs (16 messages per hospital) and browser walks |
+| A danger sign ("my mother has chest pain and is sweating a lot") | **0.06–0.14 s**, with **0** AI calls | Live scenario runs, both fictional hospitals (4 runs) |
+| A message that opens a request (discharge, "talk to a person", clinical question) | **1.0–6.2 s** observed (AI used only to understand, not to word) | Live scenario runs (4 runs) |
+| An informational question answered with AI wording (bill, insurance, status) | **3.6–18.8 s** observed; most between about 5 and 9 s. The 18.8 s turn was the first message after the app started (two AI calls of 8.3 s and 7.6 s) | Live scenario runs (16 messages per hospital, 4 runs) and browser walks |
 | Any turn while the AI service **hangs** | **≈ 25 s**, then the plain reply | Live test with an endpoint that never answers |
-| Any turn while the AI service **rejects the request** (e.g. unknown model) | **≈ 1.7–1.9 s**, plain reply | Live test with an invalid model name (HTTP 404) |
+| Any turn while the AI service **rejects the request** (e.g. unknown model) | **1.4–1.9 s**, plain reply | Live test with an invalid model name (HTTP 404), 4 runs |
 
-Totals from the live runs: `scripts/llm_smoke.py` **7/7** call sites passed at the start and at the end; the scenario runs made
-**68** live calls (37 for Hospital B, 31 for Hospital A) with **0** failures. The Claude-on browser rehearsals made 12–14 calls each.
+Totals from the live runs: `scripts/llm_smoke.py` **7/7** call sites passed in every run; the scenario runs made **137** live calls
+with **0** failed calls (first runs: 37 for Hospital B, 31 for Hospital A; final runs: 37 and 32). In the final B run one AI wording
+failed AskNone's checks and the plain template was sent. The Claude-on browser rehearsals made 12–14 calls each.
 
 Why a hang costs ~25 s: AskNone does not retry a slow AI call (so a family is never kept waiting for retries); each call has its own
 time limit (10 s for understanding, 15 s for wording) and a turn can involve up to three calls before the plain reply is sent.
@@ -73,7 +74,8 @@ The danger-sign list and the wording are **not clinically validated** and must b
 
 - **Check before the meeting:** the 🤖 box on the staff console must say "Claude AI is ON and answering". See
   `ASKNONE_DEMO_SCRIPT.md`, step 3.
-- **While waiting for an AI-worded answer (5–9 s):** keep talking — e.g. "it is reading the record and wording the answer". Do not
+- **While waiting for an AI-worded answer (usually 5–9 s, up to about 19 s observed, especially for the first message after start-up):**
+  send one message yourself before the meeting so the first slow call is behind you, and keep talking — e.g. "it is reading the record and wording the answer". Do not
   re-send the message.
 - **"Latest reply wording" line:** "written by Claude" means the last informational answer was AI-worded; "Claude's version failed
   AskNone's checks, so the rule template was sent" means the safety check replaced it — fine, but don't call that reply AI-written.
@@ -90,8 +92,10 @@ In the demonstration, AskNone sends Claude (Anthropic's API):
   (e.g. bill and estimate amounts, insurance status), and — in greetings — the **patient's first name**;
 - the fixed instructions (tone and limits).
 
-It does not send the patient ID, full name, phone number or medical record number (checked by scanning every live request in the
-test runs). All data in the demonstration is **fictional**.
+Measured on 17 Dec 2026 by scanning every live request of the final scenario runs (69 requests, after removing the fixed tone
+prompt): the **only** patient identifier sent was the patient's **first name** (in greeting drafts and the conversation history
+carried into later replies). **No** patient ID, full name, surname, demo phone number, hospital MRN (`MRN-A-…`) or linked Synthea
+patient ID was found. All data in the demonstration is **fictional**.
 
 **Real patient information must not be used with the AI until the hospital's privacy, information-security, contractual and
 AI-provider data-processing requirements have been reviewed and approved** (including where processing happens and how long the
