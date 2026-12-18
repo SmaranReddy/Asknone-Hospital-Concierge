@@ -659,7 +659,7 @@ class Store:
                                    (conversation_id, handoff_type, *OPEN_STATUSES)).fetchone()
             if existing:
                 self._audit(con, patient["id"], conversation_id, existing["id"], "system", "handoff.duplicate_suppressed",
-                            {"type": handoff_type})
+                            {"type": handoff_type}, now)
                 return self._handoff_dict(con, existing), False
             hid = "HN-" + uuid.uuid4().hex[:8].upper()
             now_s = _iso(now or self.now())

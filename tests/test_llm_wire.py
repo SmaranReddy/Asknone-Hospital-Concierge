@@ -12,7 +12,7 @@ from unittest import mock
 import anthropic
 import httpx
 
-from asknone_hospital import agent, llm_client, llm_router, llm_writer, memory, visitor
+from asknone_hospital import agent, insights_ask, llm_client, llm_router, llm_writer, memory, visitor
 from tests.helpers import Base
 
 ON = {"ASKNONE_USE_LLM": "1"}
@@ -115,6 +115,25 @@ class WireTest(Base):
             self.assertEqual(r["body"]["system"][0]["cache_control"], {"type": "ephemeral"})
             self.assertNotIn("staff note", json.dumps(r["body"]))           # staff messages are not sent to the model
         self.assertEqual(llm_client.status()["ok"], 2)
+
+    def test_insights_requests_are_valid_and_carry_aggregates_only(self):
+        """Ask your data (ADR-017): topic choice on the fast model, the answer on the main model, aggregates only."""
+        def reply(body):
+            if body["model"] == llm_client.DEFAULT_FAST_MODEL:
+                return message('{"topics": ["sla"]}')
+            return message("No request in this period has reached its due time.", model="claude-sonnet-5-5")
+        w = self.wire(reply)
+        self.assertEqual(insights_ask.llm_pick("Give me the overall picture"), ["sla"])
+        text, status = insights_ask._llm_answer("How many breached?", {"metrics": {"sla": {"breached": 0}}})
+        self.assertEqual((text, status), ("No request in this period has reached its due time.", "used"))
+        self.assertEqual(len(w.requests), 2)
+        for r in w.requests:
+            self.assert_valid_request(r)
+        pick, ans = (r["body"] for r in w.requests)
+        self.assertEqual((pick["model"], pick["thinking"]), ("claude-haiku-5-5", {"type": "disabled"}))
+        self.assertEqual((ans["model"], ans["output_config"]), ("claude-sonnet-5-5", {"effort": "low"}))
+        self.assertEqual(ans["system"][0]["cache_control"], {"type": "ephemeral"})
+        self.assertIn("<metrics>", ans["messages"][0]["content"])
 
     def test_thinking_blocks_are_ignored_when_reading_the_reply(self):
         self.wire(lambda b: message("Parking is in the basement.", model="claude-sonnet-5-5",

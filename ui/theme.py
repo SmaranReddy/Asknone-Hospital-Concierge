@@ -77,7 +77,7 @@ LIGHT = {
 # The patient tab is open when its panel (the one holding the concierge or its empty state) is not inert. Streamlit keeps
 # a visited tab mounted but marks it inert while another tab is shown.
 LIGHT_SCOPE = ('body:has(:is([data-testid="stTabPanel"]:not([inert]) :is(.st-key-concierge, .an-welcome), '
-               ':is(.an-glass, .an-landing)))')   # 2nd form: the simple glass view is on screen (sections are no longer tabs)
+               ':is(.an-glass, .an-landing, .st-key-insights)))')   # 2nd form: the simple glass view (or the light Insights page) is on screen
 
 
 def _vars(tokens: dict) -> str:

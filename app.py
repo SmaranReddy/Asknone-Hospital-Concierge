@@ -17,7 +17,7 @@ from asknone_hospital.storage import Store
 from asknone_hospital.staff import runtime as staff_runtime
 from asknone_hospital.staff.scope import StaffAuthRequired, StaffForbidden, StaffScope
 from asknone_hospital.mimic import link as mimic_link
-from ui import components, concierge, config_admin, ops_dashboard, roster_admin, landing, mimic_view, patient_login, staff_login, visitor_widget
+from ui import components, concierge, config_admin, insights_dashboard, ops_dashboard, roster_admin, landing, mimic_view, patient_login, staff_login, visitor_widget
 from ui.theme import inject_css
 
 st.set_page_config(page_title="Full screen Model website", page_icon="🏥", layout="wide")
@@ -305,7 +305,8 @@ NAV = ["💬 Patient & family", "🧑‍⚕️ Staff console", "🧭 Patient jou
 CONFIG_NAV = "⚙️ Hospital configuration"
 ROSTER_NAV = "🗓️ Roster"
 OPS_NAV = "📈 Operations"
-NAV += [ROSTER_NAV, OPS_NAV, CONFIG_NAV]
+INSIGHTS_NAV = "📊 Insights"
+NAV += [ROSTER_NAV, INSIGHTS_NAV, OPS_NAV, CONFIG_NAV]
 DEMO_CODES_NAV = "🔑 Demo sign-in codes (operator)"
 if SURFACE == "all" and auth_settings.otp_mode_or_none() == "demo":   # local demo only; never on a patient-only or staff surface
     NAV.append(DEMO_CODES_NAV)
@@ -664,6 +665,13 @@ if staff and nav == ROSTER_NAV:
         roster_admin.render(staff, staff_auth)
     else:
         st.info("The roster needs the supervisor or auditor role.")
+
+# ---------- Insights: aggregated coordination analytics for administrators (ADR-017) ----------
+if staff and nav == INSIGHTS_NAV:
+    if staff.can("ops.view"):
+        insights_dashboard.render(staff)
+    else:
+        st.info("Insights need the supervisor or auditor role.")
 
 # ---------- Operations metrics (ADR-013) ----------
 if staff and nav == OPS_NAV:

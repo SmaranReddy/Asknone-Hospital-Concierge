@@ -97,6 +97,9 @@ def main(argv=None):
                          "where the snapshot goes stale as real time passes (ADR-016)")
     ap.add_argument("--sim-start", help="prepare-db: simulation start, ISO 8601 with offset (default: the environment's AS_OF, "
                                         f"{operational.AS_OF.isoformat()})")
+    ap.add_argument("--workload-days", type=int, default=0,
+                    help="prepare-db: also write N days of SYNTHETIC request history before the environment's now, through the real "
+                         "workflow (Insights demonstration; default 0 = none)")
     ap.add_argument("--source", help="prepare-db: the synthetic source to serve (default: the built source; pass a private copy "
                                      "if the run will simulate feed changes)")
     a = ap.parse_args(argv)
@@ -133,7 +136,10 @@ def main(argv=None):
             os.environ[clock.ENV] = spec            # the scratch database is bound to the simulated timeline (Store.bind_timeline)
         else:
             os.environ.pop(clock.ENV, None)
-        environment.prepare(a.hospital, a.db, src)
+        env = environment.prepare(a.hospital, a.db, src)
+        if a.workload_days:
+            from synthetic_env import workload
+            print("Synthetic workload:", workload.generate(env, a.workload_days))
         print("Prepared. Run the app with:")
         print(f'  $env:ASKNONE_DB_PATH = "{Path(a.db).resolve()}"')
         print(f'  $env:ASKNONE_HOSPITAL_CONFIG = "{manifests.path_for(a.hospital)}"')

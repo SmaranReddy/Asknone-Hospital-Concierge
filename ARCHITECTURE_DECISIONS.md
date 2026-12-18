@@ -464,3 +464,25 @@ Record every significant technical decision here: what was decided, why, and wha
   - **Supersedes one review fix** (`PLATFORM_EVOLUTION_PLAN.md`: "PatientScope.get_patient evaluated freshness on the wall clock … uses the auth clock"). The patient screen now judges freshness on the coordination clock. In production both clocks are the real clock, so behaviour there is unchanged. On a simulated clock the session clock would have made every synthetic domain stale. The test now also proves the session clock does *not* decide (`test_review_fixes.PatientScopeClock`).
   - Message and audit timestamps of a simulated database are simulation time. That is consistent within the scratch database, and production can never be in that mode.
   - Still open: the FHIR visit mapping has no clock. On the *real* clock, a generated "booked" appointment whose date has passed is still described as booked, with its date. Hospital B's visit domain has no freshness limit. A future `fhir_r4` adapter that reuses the mapping needs a hospital decision on how to treat past appointments (`SYNTHETIC_ENVIRONMENT.md` §7).
+
+## ADR-017: Insights dashboard: read-only aggregates from request history, with a grounded "Ask your data"
+
+- **Status:** Accepted (2026-12-18). Details: `INSIGHTS_DASHBOARD.md`.
+- **Requirement:** Customers asked for an insights dashboard for hospital administrators (pattern of a customer-experience insights page): summary, KPIs, trends, categories, department performance, family outcomes, data availability, filters, and natural-language questions. Constraints: no new backend or API; tenant isolation; the coordination clock (ADR-016); no message text, identifiers or clinical records; the LLM never the authority; no invented satisfaction measures; read-only analytics.
+- **Options considered:**
+  - (a) Extend `metrics.py` (ADR-013). It reads current rows and aggregate event counts, which lose facts this page needs: a reopen clears `resolved_at`, escalation overwrites `assigned_to`, and the escalation tick re-logs `handoff.sla_breached` on every pass. Kept for the Operations page, unchanged.
+  - (b) Summary tables maintained on write. Faster at scale, but a second source of truth, a migration, and every lifecycle method would need to keep it right. No scale requirement yet.
+  - (c) Text-to-SQL for questions. Rejected: the model would choose what to read, so it could reach text columns or other tables; answers would not be checkable.
+  - (d) **A pure aggregator over `handoffs` plus lifecycle `audit_events` (event type and time only), and questions routed to a fixed set of topics whose figures are computed in code. Chosen.**
+- **Decision:**
+  - `asknone_hospital/insights.py` builds one in-memory record per request from its history (first acceptance, every resolution and reopen, first breach, escalations, duplicates), falling back to the row when history is missing and reporting how many did. Two fixed `SELECT`s; never `details` (staff reply text), never text columns. Requests are attributed to the team they were first routed to.
+  - Filters are validated against this hospital's manifest (a team or category from elsewhere is refused). Days are hospital-local (IST); "now" is `store.now()`; nothing after "now" counts; unfinished trend buckets are flagged.
+  - Access only through `StaffScope.insights` / `ask_insights`, permission `ops.view` (supervisor, auditor). Reads and questions are audited; the question text is not stored.
+  - "Ask your data" (`insights_ask.py`): screen (identifiers, phone numbers, patient names refused before any read) → route to at most 4 of 12 topics (keyword rules; optionally the fast model picks, validated) → compute those figures → optionally the main model words them → a grounding check rejects any number not in the figures, causal claims, satisfaction claims and identifiers. Claude off, unavailable or rejected: the computed answer, labelled as such. Two new call sites, `insights.pick_topics` (Haiku 5.5, thinking disabled) and `insights.answer` (Sonnet 5.5, effort low, cached system prompt), through `llm_client.call` (fail closed), wire-tested.
+  - Family confirmation is labelled an operational closure signal, never satisfaction. No composite or AI score.
+  - Synthetic history for the demonstrations is generated through the real workflow (`synthetic_env/workload.py`, opt-in `--workload-days`), never by inserting rows.
+- **Consequences:**
+  - Figures survive reopen, escalation and repeated ticks without double counting; definitions are documented and tested.
+  - Aggregation is O(requests) in Python per filter change (0.53 s for 6,000 requests), cached per data version. At hospital scale the production backend needs SQL aggregation or summary tables (ADR-014); the definitions carry over.
+  - Port read health on the page is process-local (`ports.HEALTH`); the persisted availability signal is the information-request count. Persisting read outcomes is planned.
+  - Fixed along the way: `handoff.duplicate_suppressed` was stamped with `store.now()` instead of the caller's `now`, so on a replayed or simulated timeline it landed at the wrong time.

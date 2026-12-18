@@ -24,6 +24,8 @@
 - **Prompt-injection text is logged** and cannot change behaviour, because replies are templates.
 - **Optional Claude extractor:** off by default. When enabled it sends only the message text, truncated to 2,000 characters. **Free text can still contain identifiers and health data, so this is not real data minimisation.**
 
+- **Insights analytics (ADR-017, `INSIGHTS_DASHBOARD.md`).** Supervisors and auditors only (`StaffScope`, `ops.view`; denials, reads and questions audited, question text not stored). The aggregator reads request rows without text columns and audit events without `details`. Output holds team and category names, counts, rates, durations and dates only (tested with planted patient and staff text). **LLM data gate for "Ask your data":** a question naming a patient, an identifier or a phone number is refused before anything is read; Claude receives only the screened question and the computed metrics bundle (no patient, staff or message data exists in it; tested on the request bodies); its answer is shown only if every number comes from the bundle and it states no cause or satisfaction claim.
+
 - **Two clocks (ADR-016).** Session expiry, one-time codes, OIDC login freshness and configuration approvals always use the real clock. Only the coordination clock (freshness, SLAs, roster) can run on a simulation time. Production refuses `ASKNONE_SIMULATED_TIME`, and so does the default demo database. Data is never re-stamped to look fresh.
 
 ## 2. Known gaps (prototype)

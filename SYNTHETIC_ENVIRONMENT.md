@@ -161,6 +161,16 @@ Prerequisites: the repository `.venv` (Python 3.13). **Java 17+** is needed for 
   - Production refuses a simulation clock. A database keeps the timeline it was written on.
 - **Browser checks (real Chrome):** `tests/browser/oidc_server.py --hospital <id>` prepares the hospital, serves a private source copy and binds its "(demo)" directory to the localhost test provider. `tests/browser/synthetic_hospital_smoke.py <id> … main|shift|night` drives the journeys. `tests/browser/cross_hospital_smoke.py` checks tenant, source and clock isolation. Keep screenshots outside the repository: they show Synthea-derived data.
 
+### Request history for the Insights dashboard (ADR-017)
+
+The prepared hospitals have patients and a roster but no request activity. `--workload-days N` (1–120, default 0) adds a seeded synthetic history (`synthetic_env/workload.py`, seed 20261218) for the N days before `AS_OF`, through the real workflow: families write through `handle_message`, staff act through `StaffScope`, escalation runs through `Store.escalate_overdue` on a 30-minute tick, families confirm or reopen. Nothing is inserted or re-stamped, the LLM is forced off, and staff timings are invented. It also adds roster shifts for those days (source `synthetic_workload_roster`). It is opt-in, so the scenarios, validators and existing databases are unchanged.
+
+```powershell
+.venv\Scripts\python scripts\build_synthetic_env.py prepare-db --hospital hospital-b-advanced --db "$PWD\scratch_b.db" --workload-days 28
+```
+
+28 days on 18 Dec 2026: Hospital A 237 messages, 223 requests (48 s); Hospital B 401 messages, 330 requests (84 s). See `INSIGHTS_DASHBOARD.md` §8.
+
 ## 7. Limitations and proposals
 
 - **Port fields are narrow.** `inpatient` has no admission date, and `discharge` has no expected time or summary status. Hospital B states the admission through the visit domain ("Recorded as a current inpatient stay since …"). Smallest backward-compatible proposal (not implemented):

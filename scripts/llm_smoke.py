@@ -19,7 +19,7 @@ from asknone_hospital import config  # noqa: E402
 config.load()
 os.environ["ASKNONE_USE_LLM"] = "1"
 
-from asknone_hospital import llm_client, llm_router, llm_writer, memory, visitor  # noqa: E402
+from asknone_hospital import insights_ask, llm_client, llm_router, llm_writer, memory, visitor  # noqa: E402
 
 _usage = []
 _orig = llm_client.make_client
@@ -43,6 +43,11 @@ llm_client.make_client = _recording_client
 HIST = [{"sender": "patient", "body": "Is there parking at the hospital?"},
         {"sender": "assistant", "body": "Yes, there is basement parking for visitors."}]
 
+SYNTH_BUNDLE = {"hospital": "Synthetic test hospital", "reporting_period": {"start": "2026-12-01", "end": "2026-12-14", "timezone": "IST"},
+                "filters": {}, "metrics": {"sla": {"breached": 12, "eligible_requests": 40, "breach_rate": "30%", "not_yet_due": 3,
+                                                    "by_team": [{"team": "Billing", "breached": 7, "eligible": 20}]}},
+                "definitions": {"sla": insights_ask.TOPICS["sla"]}}
+
 CHECKS = [
     ("classify_fallback", lambda: llm_router.classify_fallback("I want to know what my insurance company said about the approval",
                                                                ["insurance", "cost", "appointment", "clinical_question", "general_coordination"]),
@@ -57,6 +62,10 @@ CHECKS = [
     ("writer.rewrite", lambda: llm_writer.rewrite("Recorded running bill: Rs 1,200 (demo). The billing desk can explain each item.",
                                                   "how much do I owe so far?", HIST, "English"), lambda r: bool(r) and "1,200" in r),
     ("visitor.answer", lambda: visitor.answer("Hello, which floor is the OPD on?")["source"], lambda r: r == "model"),
+    # Insights (ADR-017): aggregates only, a fabricated bundle; the answer must pass the grounding check ("used")
+    ("insights.pick", lambda: insights_ask.llm_pick("Give me an overview of how late we were this fortnight"),
+     lambda r: bool(r) and set(r) <= set(insights_ask.TOPICS)),
+    ("insights.answer", lambda: insights_ask._llm_answer("How many requests breached their SLA?", SYNTH_BUNDLE)[1], lambda r: r == "used"),
 ]
 
 
