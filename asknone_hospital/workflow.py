@@ -6,10 +6,9 @@ injectable clock so behaviour is deterministic and testable. No real HIS, lab, n
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
-from .constants import DEMO_STAFF, WAIT_ESCALATION_MINUTES, BILL_OVERRUN_PERCENT
+from . import ports
 from .nlu import make_summary
 from .replies import say, EMERGENCY_EN, EMERGENCY_HI
-from .storage import profile_for
 
 EVENT_TYPES = {
     "critical_result": "critical_result",
@@ -34,22 +33,25 @@ def raise_system_event(store, patient_id: str, kind: str, detail: str = "", now:
     """
     if kind not in EVENT_TYPES:
         raise ValueError(f"Unknown event kind {kind!r}")
-    if kind == "delay_exceeded" and (minutes is None or minutes <= WAIT_ESCALATION_MINUTES):
+    hospital = store.hospital
+    limit = hospital.wait_escalation_minutes
+    if kind == "delay_exceeded" and (minutes is None or minutes <= limit):
         return None
     patient = store.get_patient(patient_id)
     if patient is None:
         raise KeyError(patient_id)
+    patient = ports.governed_view(patient, hospital, now or store.now())
     htype = EVENT_TYPES[kind]
-    team, prio, _a, _r, reason, step = profile_for(htype)
-    team = team or patient["stage_owner"]
+    team, prio, _a, _r, reason, step = hospital.profile(htype)
+    team = hospital.team_for(htype, patient["stage"])
     if kind == "abnormal_preop_result":
-        team, reason = "Consulting doctor", "Abnormal pre-op result flagged by a (simulated) hospital system."
+        reason = "Abnormal pre-op result flagged by a (simulated) hospital system."
     if kind == "delay_exceeded":
-        reason = f"Recorded delay of {minutes} min exceeds the {WAIT_ESCALATION_MINUTES} min threshold."
+        reason = f"Recorded delay of {minutes} min exceeds the {limit} min threshold."
     conv_id = _conversation_for(store, patient_id)
     text = f"[System event: {kind.replace('_', ' ')}] {detail}".strip()
     ctx = store.get_context(conv_id)
-    summary = make_summary(patient, ctx, htype, kind, text, [], team, DEMO_STAFF.get(team), reason, step, None,
+    summary = make_summary(patient, ctx, htype, kind, text, [], team, hospital.contact_for(team), reason, step, None,
                            extra="Source: simulated system event (no real lab/HIS connected). The assistant has not interpreted this result.")
     h, created = store.create_handoff(patient, conv_id, htype, prio, team, summary, text, reason=reason, next_step=step,
                                       context=ctx, now=now)
@@ -57,9 +59,17 @@ def raise_system_event(store, patient_id: str, kind: str, detail: str = "", now:
     return h, created
 
 
+def _prompted_day(f: dict, due):
+    """The day a PROMPTED check-in was sent (its row is stamped when the status changes), or the due date if unknown."""
+    try:
+        return datetime.fromisoformat(f["updated_at"]).date() if f.get("updated_at") else due
+    except (TypeError, ValueError):
+        return due
+
+
 def run_followups(store, now: Optional[datetime] = None) -> dict:
     """Prompt due day-1/3/7/30 check-ins and detect missed ones. Idempotent for a given date."""
-    now = now or datetime.now(timezone.utc)
+    now = now or store.now()
     today = now.date()
     prompted, missed = [], []
     for patient in store.list_patients():
@@ -75,20 +85,27 @@ def run_followups(store, now: Optional[datetime] = None) -> dict:
                            emergency=EMERGENCY_HI if lang == "Hindi" else EMERGENCY_EN)
                 if store.append_message(conv_id, "assistant", text):
                     store.update_context(conv_id, awaiting_checkin=f["day"])
-                    store.set_followup(patient["id"], f["day"], "PROMPTED")
+                    store.set_followup(patient["id"], f["day"], "PROMPTED", now=now)
                     prompted.append((patient["id"], f["day"]))
-            elif f["status"] == "PROMPTED" and due + timedelta(days=1) < today:
-                store.set_followup(patient["id"], f["day"], "MISSED")
+            elif f["status"] == "PROMPTED" and max(due, _prompted_day(f, due)) + timedelta(days=1) < today:
+                # "Missed" = no answer for more than a day AFTER the family was asked. Measured from the due date alone, an overdue
+                # check-in prompted on one tick was reported missed on the next (minutes later), before the family could reply.
+                store.set_followup(patient["id"], f["day"], "MISSED", now=now)
                 raise_system_event(store, patient["id"], "missed_followup",
                                    f"Day {f['day']} check-in (due {f['due_date']}) was not answered.", now)
                 missed.append((patient["id"], f["day"]))
     return {"prompted": prompted, "missed": missed}
 
 
-def check_bill_overruns(store, now: Optional[datetime] = None, percent: float = BILL_OVERRUN_PERCENT) -> list:
-    """Early warning: for admitted/discharging patients, flag a running bill that exceeds the estimate by more than `percent`."""
+def check_bill_overruns(store, now: Optional[datetime] = None, percent: Optional[float] = None) -> list:
+    """Early warning: for admitted/discharging patients, flag a running bill that exceeds the estimate by more than `percent`
+    (default: the manifest's threshold). Billing is read through its port: no available billing data, no comparison (never a guess)."""
+    percent = store.hospital.bill_overrun_percent if percent is None else percent
     flagged = []
-    for p in store.list_patients():
+    for raw in store.list_patients():
+        p = ports.governed_view(raw, store.hospital, now or store.now())
+        if ports.domain_status(p, "billing") != ports.AVAILABLE:
+            continue
         est, bill = p.get("estimate_inr"), p.get("running_bill_inr")
         if p["stage"] in (5, 6, 7) and est and bill is not None and bill > est * (1 + percent / 100.0):
             out = raise_system_event(store, p["id"], "bill_overrun",
@@ -100,6 +117,7 @@ def check_bill_overruns(store, now: Optional[datetime] = None, percent: float = 
 
 def run_all(store, now: Optional[datetime] = None) -> dict:
     """One scheduler tick: escalate overdue handoffs, prompt follow-ups, flag missed follow-ups and bill overruns."""
+    now = now or store.now()                 # one coordination time for the whole tick (ADR-016)
     escalated = store.escalate_overdue(now)
     result = run_followups(store, now)
     result["escalated"] = escalated

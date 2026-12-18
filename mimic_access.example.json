@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "identity": "unauthenticated-local-test",
+  "note": "Example grants for the internal MIMIC test view. Copy to data/mimic_access.json (git-ignored) and point ASKNONE_MIMIC_ACCESS_FILE at it. Staff identities here are SELF-ASSERTED in the UI, not authenticated. 'patients' grants a whole test patient; 'encounters' grants single admissions only.",
+  "staff": {
+    "test-staff-a": {"display_name": "Test staff A (demo)", "patients": ["MIMIC-P-001"], "encounters": []},
+    "test-staff-b": {"display_name": "Test staff B (demo)", "patients": ["MIMIC-P-002"], "encounters": []},
+    "test-staff-c": {"display_name": "Test staff C, one admission only (demo)", "patients": [], "encounters": ["MIMIC-E-0001"]}
+  }
+}

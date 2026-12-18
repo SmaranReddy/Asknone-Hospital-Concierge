@@ -1,1 +1,8 @@
-streamlit>=1.40,<2.0
+# Pinned: ui/landing.py patches Streamlit's static file types and the CSS targets this version.
+# 1.54.0 (from 1.50.0, ADR-009): the smallest Tornado-based release that runs Authlib >= 1.6.6 for st.login and closes the open
+# Streamlit advisories (CVE-2026-33682 Windows SSRF, CVE-2026-10804). Re-run the full suite and the browser checks before changing it.
+streamlit==1.54.0
+anthropic==0.125.0
+# OIDC staff sign-in (st.login) validates ID tokens with Authlib. 1.9.x: earlier releases have JWS signature-bypass and HMAC
+# algorithm-confusion advisories. staff/oidc.py refuses to run OIDC on anything older than the vetted versions.
+Authlib==1.9.11

@@ -1,0 +1,112 @@
+{
+  "hospital_id": "demo-hospital",
+  "demo": false,
+  "staff": [
+    {
+      "staff_id": "ST-005",
+      "display_name": "Sunil Pillai (synthetic)",
+      "roles": [
+        "coordinator"
+      ],
+      "teams": [
+        "Insurance desk / admission desk",
+        "Department coordinator / insurance desk"
+      ],
+      "identities": [
+        {
+          "issuer": "http://localhost:8790",
+          "subject": "sub-st-005"
+        }
+      ]
+    },
+    {
+      "staff_id": "ST-006",
+      "display_name": "Sr. Latha Menon (synthetic)",
+      "roles": [
+        "coordinator"
+      ],
+      "teams": [
+        "Ward nurse-in-charge / treating doctor / billing",
+        "Ward nurse-in-charge / treating doctor"
+      ],
+      "identities": [
+        {
+          "issuer": "http://localhost:8790",
+          "subject": "sub-st-006"
+        }
+      ]
+    },
+    {
+      "staff_id": "ST-011",
+      "display_name": "Sr. Rekha Das (synthetic)",
+      "roles": [
+        "coordinator"
+      ],
+      "teams": [
+        "Emergency response team",
+        "Ward nurse-in-charge / treating doctor"
+      ]
+    },
+    {
+      "staff_id": "ST-012",
+      "display_name": "Rahul Verma (synthetic)",
+      "roles": [
+        "supervisor"
+      ],
+      "teams": [
+        "Duty manager (patient experience)"
+      ],
+      "identities": [
+        {
+          "issuer": "http://localhost:8790",
+          "subject": "sub-st-012"
+        }
+      ]
+    },
+    {
+      "staff_id": "ST-013",
+      "display_name": "Priya Iyer (synthetic)",
+      "roles": [
+        "supervisor",
+        "config_approver"
+      ],
+      "teams": [
+        "Hospital operations head"
+      ],
+      "identities": [
+        {
+          "issuer": "http://localhost:8790",
+          "subject": "sub-st-013"
+        }
+      ]
+    },
+    {
+      "staff_id": "ST-014",
+      "display_name": "Vikram Das (synthetic)",
+      "roles": [
+        "config_editor"
+      ],
+      "teams": [],
+      "identities": [
+        {
+          "issuer": "http://localhost:8790",
+          "subject": "sub-st-014"
+        }
+      ]
+    },
+    {
+      "staff_id": "ST-015",
+      "display_name": "Sana Ali (synthetic)",
+      "roles": [
+        "auditor"
+      ],
+      "teams": [],
+      "identities": [
+        {
+          "issuer": "http://localhost:8790",
+          "subject": "sub-st-015"
+        }
+      ]
+    }
+  ]
+}

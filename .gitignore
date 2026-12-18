@@ -6,3 +6,29 @@ __pycache__/
 data/*.db
 data/*.db-shm
 data/*.db-wal
+
+.env
+.DS_Store
+graphify-out/
+
+# simulation output
+simulation/results/
+
+# MIMIC-IV demo: raw source files and the imported database never go into git
+data/external/
+data/mimic*
+data/*.sqlite
+data/*.sqlite-*
+*.zip
+
+# Patient sign-in (demo/development): local identity files, OTP outbox files and auth secrets never go into git
+data/*identity*.json
+data/*otp*.jsonl
+*.otp-outbox.jsonl
+
+# Quarantined datasets (ADR-015): never into git
+data/quarantine/
+
+# Synthetic hospital environment: generated output and the downloaded Synthea jar stay local (DATASETS.md)
+data/synthetic/
+tools/synthea/*.jar

@@ -1,0 +1,304 @@
+[
+ {
+  "id": "follow-001",
+  "category": "general_price",
+  "lang": "en",
+  "turns": [
+   "how much does an checkup cost ?",
+   "dermatologist"
+  ],
+  "expect": "1,000"
+ },
+ {
+  "id": "follow-002",
+  "category": "general_price",
+  "lang": "en",
+  "turns": [
+   "book me a skin doctor",
+   "what would the fee be ?"
+  ],
+  "expect": "1,000"
+ },
+ {
+  "id": "follow-003",
+  "category": "general_price",
+  "lang": "en",
+  "turns": [
+   "book me a skin doctor",
+   "yes",
+   "what was the fee for that?"
+  ],
+  "expect": "1,000"
+ },
+ {
+  "id": "follow-004",
+  "category": "general_price",
+  "lang": "en",
+  "turns": [
+   "when does the ENT doctor sit",
+   "how much does he charge?"
+  ],
+  "expect": "1,000"
+ },
+ {
+  "id": "follow-005",
+  "category": "general_price",
+  "lang": "en",
+  "turns": [
+   "who is the heart specialist",
+   "what is the fee?"
+  ],
+  "expect": "1,500"
+ },
+ {
+  "id": "follow-006",
+  "category": "book",
+  "lang": "en",
+  "turns": [
+   "who is the heart specialist",
+   "ok book him"
+  ],
+  "expect": "Dr."
+ },
+ {
+  "id": "follow-007",
+  "category": "book",
+  "lang": "en",
+  "turns": [
+   "when does the ENT doctor sit",
+   "can I get a slot with him"
+  ],
+  "expect": "Joshi"
+ },
+ {
+  "id": "follow-008",
+  "category": "general_price",
+  "lang": "en",
+  "turns": [
+   "how much is an MRI brain",
+   "and with contrast?"
+  ],
+  "expect": "12,500"
+ },
+ {
+  "id": "follow-009",
+  "category": "general_price",
+  "lang": "en",
+  "turns": [
+   "how much is an MRI brain",
+   "what about a CT instead?"
+  ],
+  "expect": "5,500"
+ },
+ {
+  "id": "follow-010",
+  "category": "general_price",
+  "lang": "en",
+  "turns": [
+   "how much is an ECG",
+   "and an echo?"
+  ],
+  "expect": "3,500"
+ },
+ {
+  "id": "follow-011",
+  "category": "general_price",
+  "lang": "en",
+  "turns": [
+   "what is the eye doctor's fee",
+   "and for skin?"
+  ],
+  "expect": "1,000"
+ },
+ {
+  "id": "follow-012",
+  "category": "general_price",
+  "lang": "en",
+  "turns": [
+   "how much is a dermatology consultation",
+   "and if I come back next week?"
+  ],
+  "expect": "600"
+ },
+ {
+  "id": "follow-013",
+  "category": "own_bill",
+  "lang": "en",
+  "turns": [
+   "what is my bill so far",
+   "why is it more than you said?"
+  ],
+  "expect": "32,000",
+  "patient_id": "PT-1003"
+ },
+ {
+  "id": "follow-014",
+  "category": "own_bill",
+  "lang": "en",
+  "turns": [
+   "what is my bill so far",
+   "does that include everything?"
+  ],
+  "patient_id": "PT-1003"
+ },
+ {
+  "id": "follow-015",
+  "category": "insurance",
+  "lang": "en",
+  "turns": [
+   "is my cashless approved",
+   "what is still missing from my side?"
+  ],
+  "patient_id": "PT-1003"
+ },
+ {
+  "id": "follow-016",
+  "category": "parking",
+  "lang": "en",
+  "turns": [
+   "is there parking",
+   "how much is it?"
+  ],
+  "expect": "30"
+ },
+ {
+  "id": "follow-017",
+  "category": "food",
+  "lang": "en",
+  "turns": [
+   "is there a canteen",
+   "till what time?"
+  ],
+  "expect": "10 PM"
+ },
+ {
+  "id": "follow-018",
+  "category": "visiting",
+  "lang": "en",
+  "turns": [
+   "what are the visiting hours",
+   "what about children?"
+  ],
+  "expect": "12"
+ },
+ {
+  "id": "follow-019",
+  "category": "accommodation",
+  "lang": "en",
+  "turns": [
+   "is there a guest house",
+   "how much per night?"
+  ],
+  "expect": "1,200"
+ },
+ {
+  "id": "follow-020",
+  "category": "amenities",
+  "lang": "en",
+  "turns": [
+   "where is the pharmacy",
+   "is it open at night?"
+  ],
+  "expect": "24"
+ },
+ {
+  "id": "follow-021",
+  "category": "amenities",
+  "lang": "en",
+  "turns": [
+   "what are the lab timings",
+   "and on sunday?"
+  ],
+  "expect": "12"
+ },
+ {
+  "id": "follow-022",
+  "category": "report_status",
+  "lang": "en",
+  "turns": [
+   "when will my report be ready",
+   "where do I collect it from?"
+  ]
+ },
+ {
+  "id": "follow-023",
+  "category": "discharge",
+  "lang": "en",
+  "turns": [
+   "when will I be discharged",
+   "what happens before that?"
+  ],
+  "patient_id": "PT-1008"
+ },
+ {
+  "id": "follow-024",
+  "category": "waiting",
+  "lang": "en",
+  "turns": [
+   "how long do I have to wait",
+   "so how many are before me?"
+  ],
+  "expect": "3",
+  "patient_id": "PT-1002"
+ },
+ {
+  "id": "follow-025",
+  "category": "book",
+  "lang": "en",
+  "turns": [
+   "book me a skin doctor",
+   "what about friday?"
+  ],
+  "expect": "Fri"
+ },
+ {
+  "id": "follow-026",
+  "category": "book_flow",
+  "lang": "en",
+  "turns": [
+   "book me an eye doctor",
+   "is there parking?",
+   "yes book it"
+  ]
+ },
+ {
+  "id": "follow-027",
+  "category": "book_flow",
+  "lang": "en",
+  "turns": [
+   "book me a skin doctor",
+   "how much is it?",
+   "yes"
+  ]
+ },
+ {
+  "id": "follow-028",
+  "category": "doctor_schedule",
+  "lang": "en",
+  "turns": [
+   "how much is a cardiology consultation",
+   "and which days is the doctor in?"
+  ],
+  "expect": "Cardiology"
+ },
+ {
+  "id": "follow-029",
+  "category": "parking",
+  "lang": "en",
+  "turns": [
+   "क्या पार्किंग है",
+   "कितने पैसे लगेंगे?"
+  ],
+  "expect": "30"
+ },
+ {
+  "id": "follow-030",
+  "category": "general_price",
+  "lang": "en",
+  "turns": [
+   "skin doctor ki fees kitni hai",
+   "aur aankh wale ki?"
+  ],
+  "expect": "900"
+ }
+]

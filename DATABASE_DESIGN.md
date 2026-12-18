@@ -1,0 +1,84 @@
+# Database Design
+
+## 1. Current: prototype SQLite (implemented)
+
+- **File:** `data/asknone_demo.db` by default (git-ignored, synthetic data). Override it with `ASKNONE_DB_PATH`.
+- **Schema source:** `asknone_hospital/storage.py`, `Store.init_db`. The schema is created in code.
+- **Migrations:** ad-hoc and idempotent, run on every open:
+  - `_ensure_columns` adds missing columns;
+  - `_normalise_legacy` releases conversations that wrongly stayed in `HUMAN` mode and labels old "return to AI" closures `CLOSED_LEGACY`;
+  - `_migrate_reported` converts the old `reported` blob into provenance-tagged memory.
+- **Warning:** opening the default DB migrates it in place. Use `ASKNONE_DB_PATH` for experiments.
+
+| Table | Key columns (base schema + migrated columns) | Notes |
+|---|---|---|
+| `patients` | `id` TEXT PK (`PT-1001`…), name, age, language, hospital, specialty, `stage` 1–8, owner, family_contact, visit_date, appointment_status, insurance_status, insurance_detail, `estimate_inr`, `running_bill_inr`, bill_note, next_update, last_doctor_update, journey_note, updated_at | A synthetic **copy** of record data. In production this belongs in the HIS. |
+| `patient_facts` | (`patient_id`, `key`) PK, `value` JSON text | Key `memory` holds one map per patient: `{key: {value, source, status, updated_at, conversation_id}}`. Other keys hold synthetic extras. |
+| `conversations` | `id` (`CONV-…`), patient_id, `owner_mode` (`AI`/`HUMAN`), created_at, updated_at, + `context_json`, `role`, `speaker_name` | `context_json` holds per-conversation context only. |
+| `messages` | autoincrement id, conversation_id, `sender` (`patient`/`assistant`/`human`/`system`), body, created_at, + `sender_role` | Index on (conversation_id, id). |
+| `handoffs` | `id` (`HN-…`), patient_id, conversation_id, handoff_type, priority, `status`, assigned_to, requested_by, summary, `transcript_json`, latest_request, reviewer_note, accepted_by, created_at, updated_at, resolved_at, + stage, reason, next_step, due_at, due_kind, escalation_level, assigned_person, resolved_by, confirmed_at, reopened_count, context_json, records_json, original_assigned_to, accepted_at, first_response_at, sla_breached | Statuses: `PENDING`, `HUMAN_ACTIVE`, `RETURNED_TO_AI`, `RESOLVED`, `CLOSED_LEGACY`. Owners are stored as **strings**. |
+| `audit_events` | autoincrement id, patient_id, conversation_id, handoff_id, actor (text), event_type, details JSON, created_at | Writes only. No foreign keys. |
+| `clinical_content` | autoincrement id, seed_key, patient_id, kind, body, `status` (`DRAFT`/`APPROVED`/`REJECTED`), source, author, reviewed_by, reviewed_at, created_at | Only `APPROVED` content is ever patient-visible. |
+| `followups` | autoincrement id, patient_id, day, due_date, status, reported_text, updated_at; UNIQUE(patient_id, day) | Day 1/3/7/30. |
+| `prep_items` | (patient_id, item) PK, status, updated_by, updated_at | Pre-admission checklist. |
+| `otp_challenges` | `id` TEXT PK, `phone_hmac`, `code_hmac` (NULL for numbers with no account), has_account, `status` (`ACTIVE`/`SUPERSEDED`/`VERIFIED`/`LOCKED`/`EXPIRED`/`UNDELIVERED`), attempts, created_at, expires_at, closed_at, delivery_ref | Patient sign-in codes (ADR-007). **No raw code or phone number is stored**: both are HMAC-SHA256 with `ASKNONE_AUTH_SECRET`. Index on (phone_hmac, created_at) for cooldown and rate limits. |
+| `auth_sessions` | `token_hash` PK (SHA-256 of the token), `session_ref` UNIQUE (for audit), kind (`patient`/`attendant`), patient_id, delegation_id, created_at, last_seen_at, idle_expires_at, absolute_expires_at, ended_at, end_reason | Server-side patient sessions. The token itself is never stored. |
+| `patient_delegations` | autoincrement id, patient_id, attendant_phone (E.164), attendant_name, relationship, `permissions` JSON (`chat`, `view_record`), verified_by, verification_note, created_at, expires_at, revoked_at, revoked_by, revoke_reason | Verified family/attendant access. Created only through `auth/delegations.py`; revoking ends the attendant's sessions. The attendant phone is stored in clear because staff must see whom they verified; in production it belongs with the hospital's contact data. |
+| `deployment_meta` | `key` TEXT PK, value, updated_at | Added 14 Dec 2026 (ADR-008), additive (`CREATE TABLE IF NOT EXISTS`). Keys: `hospital_id` (set on first open; a different hospital's manifest is then refused with `TenantMismatch`), `config_fingerprint`, `config_version`, and `timeline` (16 Dec 2026, ADR-016): `system` or `simulated`, set on first open; the other coordination clock is then refused with `TimelineMismatch` (a pre-ADR-016 database holding records counts as `system`). Each change of fingerprint is audited as `config.activated`. A per-database tenant guard, not row-level isolation. |
+
+Added 14 Dec 2026 on `feat/platform-hardening`, all additive (`CREATE TABLE IF NOT EXISTS` / `_ensure_columns`):
+
+| Table / column | Key columns | Notes |
+|---|---|---|
+| `staff_accounts` | `staff_id` PK, hospital_id, display_name, roles_json, teams_json, active, source, updated_at | Synced from the staff directory file (ADR-009). |
+| `staff_challenges` | id, staff_key, `code_hmac`, attempts, status, created_at, expires_at, closed_at | One-time codes stored only as HMACs. |
+| `staff_sessions` | `token_hash` PK, `session_ref` UNIQUE, staff_id, provider, created_at, last_seen_at, idle_expires_at, absolute_expires_at, ended_at, end_reason, login_key (UNIQUE where set), idp_ref | 30 min idle, 12 h absolute (OIDC: capped at the provider login's `iat` + 12 h). `login_key` = sha256 of the OIDC login (issuer, subject, iat, nonce): one provider login opens at most one session. `idp_ref` = 16-character hash of issuer and subject (never the raw subject). |
+| `staff_identities` | (`issuer`, `subject`) PK, staff_id, hospital_id, active, updated_at | OIDC bindings (ADR-009), synced from the directory's `identities`; one pair maps to exactly one account; rows of a removed binding are set inactive. |
+| `handoffs.accepted_by_id` | staff id of the owner | Owner checks compare this, not the display name. |
+| `handoffs.assigned_staff_id`, `assignment_basis`, `tried_staff_json` | roster assignment (ADR-012) | basis: `roster` / `configured_contact` / `nobody_on_duty`. |
+| `roster_shifts` | id, hospital_id, staff_id, team, starts_at, ends_at (UTC), role `primary`/`backup`, source, created_by, cancelled_at/by/reason | Cancel, never delete. |
+| `config_versions` | `fingerprint` PK (SHA-256 of canonical content), hospital_id, config_version, content_json, status, proposed_by(_label), proposed_at, proposal_note, gate_passed, gate_report_json, changed_sections_json, base_fingerprint, decided_at | Content immutable (ADR-010). |
+| `config_approvals` | id, fingerprint, staff_id, staff_label, provider, decision, note, decided_at | Approver ≠ proposer. |
+| `config_activations` | id, fingerprint, hospital_id, staff_id, staff_label, provider, reason, previous_fingerprint, activated_at | Latest row = active version; rollback appends a row. |
+
+Memory source ranks (`memory.py`): `patient_reported_llm < patient_reported < staff_entered < hospital_record`. A lower rank never overwrites a higher one.
+
+Patient phone numbers are **not** stored in `patients`: the identity resolver (built-in demo accounts, later the hospital source) maps numbers to patients.
+
+Limitations of this schema:
+- No tenant column.
+- Timestamps are ISO strings.
+- JSON is stored as TEXT.
+- Actors are free text.
+- Transcripts are copied into every handoff row.
+
+## 2. Production: planned, not implemented
+
+The proposal is in `BACKEND_ARCHITECTURE_AND_IMPLEMENTATION_PLAN.md` §E: PostgreSQL, the ER overview, entity-by-entity decisions, DDL sketches for memory facts, issues and SLAs, RLS, and audit. It must be evaluated, and the decision recorded in `ARCHITECTURE_DECISIONS.md`, before it is adopted.
+
+Conventions the proposal sets out (still to be confirmed):
+- UUID primary keys, plus human-readable refs.
+- `hospital_id` on every tenant table.
+- `timestamptz` (UTC).
+- A `version` column for optimistic concurrency.
+- `CHECK` constraints instead of enums.
+- Actors stored as (`actor_type`, `actor_id`).
+- Hospital data kept as minimal projections with `source_system`, `source_ref` and `fetched_at`.
+- Versioned, reversible Alembic migrations.
+
+When the production schema is built, replace this section with the real schema and the migration commands.
+
+## Synthetic hospital source (ADR-015): not the application database
+
+`data/synthetic/sources/<hospital-id>.sqlite` is built by `synthetic_env/build.py` and opened **read-only** by the synthetic adapters (`ASKNONE_SYNTHETIC_SOURCE_DB`). It stands in for hospital systems and never receives application data. The schema, documented in `asknone_hospital/ports/synthetic_source.py`, has these tables:
+
+| Table | Holds | Keys |
+|---|---|---|
+| `source_meta` | `schema_version`, `hospital_id`, `synthetic`, `generator`, `generated_as_of` | — |
+| `patient_links` | `asknone_patient_id` → `source_patient_ref`, with the link basis | one link per patient, in both directions |
+| `feeds` | `status`, `last_sync_at` | PK (`domain`, `adapter`) |
+| `ops_facts` | field, JSON value, unit, `source_system`, `observed_at` | one row per (patient, domain, field) |
+| `fhir_resources` | origin (`synthea` or `asknone_ops`), JSON | PK (`resource_type`, `resource_id`) |
+
+- The application database schema is **unchanged** by this work.
+- The scratch databases that `environment.prepare` creates hold roster rows with `source = 'synthetic_roster'`.

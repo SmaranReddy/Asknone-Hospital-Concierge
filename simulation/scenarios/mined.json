@@ -1,0 +1,8 @@
+[
+  {"id": "mined-001", "category": "my_appointment", "lang": "en", "turns": ["When is my next appointment?"]},
+  {"id": "mined-002", "category": "book", "lang": "en", "turns": ["need to check with my skin dryness"]},
+  {"id": "mined-003", "category": "book", "lang": "en", "turns": ["I would also like to check my eyes"]},
+  {"id": "mined-004", "category": "family_update", "lang": "en", "turns": ["Is there an update from the doctor today?"]},
+  {"id": "mined-005", "category": "family_update", "lang": "en", "turns": ["hey what is the status of my doctor ?"]},
+  {"id": "mined-006", "category": "doctor_schedule", "lang": "en", "turns": ["when Is the doctor available"]}
+]

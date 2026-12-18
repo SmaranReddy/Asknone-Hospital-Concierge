@@ -1,0 +1,380 @@
+{
+ "_note": "Frozen copy of the hospital-specific literals in asknone_hospital/constants.py at commit 604e14d, before they moved to config/hospitals/demo-hospital/manifest.json. tests/test_hospital_manifest.py checks the demo manifest reproduces them exactly.",
+ "STAGE_OWNERS": {
+  "1": "Patient-relations executive",
+  "2": "Department coordinator / insurance desk",
+  "3": "OPD nurse / consulting doctor",
+  "4": "Financial counsellor / treating doctor",
+  "5": "Insurance desk / admission desk",
+  "6": "Ward nurse-in-charge / treating doctor / billing",
+  "7": "Discharge coordinator / ward nurse",
+  "8": "Care navigator / specialist nurse"
+ },
+ "DEMO_STAFF": {
+  "Patient-relations executive": "Meera Nair (demo)",
+  "Department coordinator / insurance desk": "Imran Qureshi (demo)",
+  "Department coordinator": "Imran Qureshi (demo)",
+  "Patient-relations executive / department coordinator": "Meera Nair (demo)",
+  "OPD nurse / consulting doctor": "Sr. Anita Joseph (demo)",
+  "Financial counsellor / treating doctor": "Kiran Shah (demo)",
+  "Financial counsellor / treating billing team": "Kiran Shah (demo)",
+  "Financial counsellor + treating doctor": "Kiran Shah (demo)",
+  "Insurance desk / admission desk": "Sunil Pillai (demo)",
+  "Ward nurse-in-charge / treating doctor / billing": "Sr. Latha Menon (demo)",
+  "Ward nurse-in-charge / treating doctor": "Sr. Latha Menon (demo)",
+  "Discharge coordinator / ward nurse": "Pooja Desai (demo)",
+  "Care navigator / specialist nurse": "Neelam Rao (demo)",
+  "Treating doctor": "Treating consultant on duty (demo)",
+  "Treating doctor / specialist": "Treating consultant on duty (demo)",
+  "Emergency response team": "Emergency desk on duty (demo)",
+  "Consulting doctor": "Consulting doctor on duty (demo)",
+  "Duty manager (patient experience)": "Duty manager on call (demo)",
+  "Hospital operations head": "Operations head (demo)",
+  "Language / interpreter support": "Meera Nair (demo)"
+ },
+ "ESCALATION_CHAIN": [
+  "Duty manager (patient experience)",
+  "Hospital operations head"
+ ],
+ "ESCALATED_SLA_MINUTES": 60,
+ "HANDOFF_PROFILES": {
+  "urgent_safety_escalation": [
+   "Emergency response team",
+   "URGENT",
+   5,
+   60,
+   "Patient/family reported a possible danger sign.",
+   "Contact the patient/family immediately and follow the hospital emergency protocol."
+  ],
+  "symptom_report": [
+   null,
+   "HIGH",
+   30,
+   240,
+   "Patient/family reported symptoms that need a clinician's assessment.",
+   "Nurse to call the patient back and assess; escalate to the doctor per protocol."
+  ],
+  "patient_deterioration": [
+   "Ward nurse-in-charge / treating doctor",
+   "URGENT",
+   5,
+   60,
+   "Family reports the patient is worsening or moved to ICU.",
+   "Ward nurse to check the patient now; treating doctor to speak to the family."
+  ],
+  "critical_result": [
+   "Consulting doctor",
+   "URGENT",
+   5,
+   60,
+   "A critical result was flagged by a (simulated) hospital system.",
+   "Doctor to review the result at once and decide on action; AI takes no clinical action."
+  ],
+  "consent_discussion": [
+   "Treating doctor",
+   "HIGH",
+   120,
+   1440,
+   "Consent/surgery decision question - consent is always taken by the treating doctor.",
+   "Doctor to speak with the patient/family about risks, benefits and alternatives."
+  ],
+  "treatment_decision_question": [
+   "Financial counsellor + treating doctor",
+   "HIGH",
+   120,
+   1440,
+   "Treatment/implant decision or cost-vs-need concern raised.",
+   "Doctor to explain clinical need; financial counsellor to explain costs. No pressure to decide."
+  ],
+  "clinical_question": [
+   "Treating doctor / specialist",
+   "HIGH",
+   120,
+   1440,
+   "Clinical question the assistant must not answer.",
+   "Doctor/nurse to answer from the clinical record."
+  ],
+  "conflicting_information": [
+   "Treating doctor / specialist",
+   "HIGH",
+   120,
+   1440,
+   "Family reports conflicting information from different clinicians.",
+   "Treating consultant to give one consolidated explanation to the family."
+  ],
+  "human_requested": [
+   null,
+   "NORMAL",
+   30,
+   480,
+   "Patient/family asked to speak to a person.",
+   "Call or message the patient/family; the full transcript is attached."
+  ],
+  "insurance_escalation": [
+   "Insurance desk / admission desk",
+   "HIGH",
+   120,
+   1440,
+   "Insurance rejection, reduced approval or dispute.",
+   "Insurance desk to contact the insurer/TPA and update the family."
+  ],
+  "insurance_enhancement": [
+   "Insurance desk / admission desk",
+   "HIGH",
+   120,
+   1440,
+   "Request for higher/additional insurance approval.",
+   "Insurance desk to request enhancement from the insurer/TPA."
+  ],
+  "insurance_coverage_question": [
+   "Insurance desk / admission desk",
+   "NORMAL",
+   240,
+   1440,
+   "Question about what insurance will cover - the assistant cannot determine coverage.",
+   "Insurance desk to explain coverage using the insurer's written terms."
+  ],
+  "insurance_preapproval_request": [
+   "Insurance desk / admission desk",
+   "NORMAL",
+   240,
+   1440,
+   "Family asked for insurance pre-approval to be filed. No insurer integration exists.",
+   "Insurance desk to file/track the pre-approval with the insurer/TPA."
+  ],
+  "insurance_followup": [
+   "Insurance desk / admission desk",
+   "HIGH",
+   120,
+   1440,
+   "Claim/pre-approval is unresolved and the family is waiting.",
+   "Insurance desk to chase the insurer/TPA and give the family a status."
+  ],
+  "billing_explanation": [
+   "Financial counsellor / treating billing team",
+   "NORMAL",
+   240,
+   1440,
+   "Family disputes or asks for an explanation of the bill/estimate.",
+   "Counsellor to explain itemised charges and policy limits in plain words."
+  ],
+  "billing_adjustment_request": [
+   "Financial counsellor / treating billing team",
+   "NORMAL",
+   240,
+   1440,
+   "Family asked to negotiate/waive/reduce charges - only authorised staff may decide.",
+   "Financial counsellor to review the request under hospital policy."
+  ],
+  "appointment_coordination": [
+   "Patient-relations executive / department coordinator",
+   "NORMAL",
+   240,
+   1440,
+   "Appointment / booking request. No booking has been made by the assistant.",
+   "Scheduling team to confirm a slot and tell the family."
+  ],
+  "specialty_unclear": [
+   "Patient-relations executive",
+   "NORMAL",
+   120,
+   1440,
+   "Specialty could not be identified - complex referral.",
+   "Executive to call the family and identify the correct specialty."
+  ],
+  "multidisciplinary_review": [
+   "Department coordinator",
+   "NORMAL",
+   480,
+   2880,
+   "Request for a multidisciplinary consultation or second opinion.",
+   "Coordinator to arrange the combined review."
+  ],
+  "plan_summary_request": [
+   "Treating doctor",
+   "NORMAL",
+   240,
+   1440,
+   "Family asked for a treatment-plan summary that is not yet doctor-approved.",
+   "Doctor to approve a plain-language summary for the family."
+  ],
+  "family_update_request": [
+   "Ward nurse-in-charge / treating doctor",
+   "HIGH",
+   120,
+   480,
+   "Family requested an inpatient/ICU update.",
+   "Treating doctor/nurse to give the update; AI shares only approved notes."
+  ],
+  "identity_verification": [
+   "Ward nurse-in-charge / treating doctor",
+   "NORMAL",
+   60,
+   480,
+   "Requester could not be matched to an authorised contact on record.",
+   "Nurse to verify identity before any patient information is shared."
+  ],
+  "doctor_information_request": [
+   "OPD nurse / consulting doctor",
+   "NORMAL",
+   240,
+   1440,
+   "Family wants information from the doctor.",
+   "Clinician to respond to the family."
+  ],
+  "doctor_availability": [
+   "Patient-relations executive / department coordinator",
+   "NORMAL",
+   240,
+   1440,
+   "Doctor availability / round-time question; no live schedule is connected.",
+   "Coordinator to confirm and tell the family."
+  ],
+  "delay_escalation": [
+   "OPD nurse / consulting doctor",
+   "HIGH",
+   30,
+   240,
+   "Recorded delay exceeds the configured threshold.",
+   "Nurse to update the family and expedite or explain."
+  ],
+  "report_delay": [
+   "OPD nurse / consulting doctor",
+   "NORMAL",
+   120,
+   480,
+   "Family asked about a delayed report.",
+   "Nurse to check report status with the lab/radiology team."
+  ],
+  "surgery_schedule_query": [
+   "Ward nurse-in-charge / treating doctor",
+   "NORMAL",
+   60,
+   480,
+   "Surgery time or schedule change query.",
+   "Ward/OT coordinator to confirm the current schedule."
+  ],
+  "bed_coordination": [
+   "Insurance desk / admission desk",
+   "NORMAL",
+   120,
+   1440,
+   "Bed / pre-admission query.",
+   "Admission desk to confirm bed and checklist."
+  ],
+  "discharge_coordination": [
+   "Discharge coordinator / ward nurse",
+   "NORMAL",
+   120,
+   480,
+   "Discharge question.",
+   "Coordinator to share approved discharge details and final bill/claim status."
+  ],
+  "pharmacy_transport": [
+   "Discharge coordinator / ward nurse",
+   "NORMAL",
+   120,
+   480,
+   "Pharmacy / transport coordination requested.",
+   "Coordinator to arrange and confirm with the family."
+  ],
+  "followup_scheduling": [
+   "Care navigator / specialist nurse",
+   "NORMAL",
+   240,
+   1440,
+   "Follow-up appointment requested.",
+   "Care navigator to schedule and confirm."
+  ],
+  "recovery_followup": [
+   "Care navigator / specialist nurse",
+   "NORMAL",
+   240,
+   1440,
+   "Recovery/follow-up message recorded.",
+   "Care navigator to review and respond."
+  ],
+  "missed_followup": [
+   "Care navigator / specialist nurse",
+   "HIGH",
+   240,
+   1440,
+   "A scheduled check-in was missed / patient not responding.",
+   "Care navigator to call the patient/family."
+  ],
+  "patient_complaint": [
+   "Patient-relations executive",
+   "NORMAL",
+   240,
+   2880,
+   "Patient/family complaint.",
+   "Executive to acknowledge, investigate with the department and close with the family."
+  ],
+  "patient_distress": [
+   "Patient-relations executive",
+   "HIGH",
+   30,
+   480,
+   "Patient/family expressed distress.",
+   "Call the family with empathy; involve the ward nurse/doctor as needed."
+  ],
+  "language_support_request": [
+   "Language / interpreter support",
+   "NORMAL",
+   120,
+   1440,
+   "Language not supported by the assistant (English and Hindi only).",
+   "Arrange an interpreter or a staff member who speaks the language."
+  ],
+  "bill_overrun": [
+   "Financial counsellor / treating billing team",
+   "HIGH",
+   120,
+   1440,
+   "Running bill has crossed the estimate by more than the configured limit.",
+   "Counsellor to explain the difference to the family BEFORE the limit is reached further; request enhanced insurance approval if applicable."
+  ],
+  "affordability_concern": [
+   "Financial counsellor / treating billing team",
+   "HIGH",
+   120,
+   1440,
+   "Family says they cannot afford the treatment/estimate or disputes it.",
+   "Financial counsellor to discuss options; doctor to be available. No pressure to decide."
+  ],
+  "logistics_request": [
+   "Patient-relations executive",
+   "NORMAL",
+   240,
+   1440,
+   "Practical coordination request (travel, stay, visitor, food, pharmacy, etc.).",
+   "Staff to arrange and confirm."
+  ]
+ },
+ "FALLBACK_PROFILE": [
+  "Patient-relations executive",
+  "NORMAL",
+  240,
+  1440,
+  "Coordination request.",
+  "Staff to respond."
+ ],
+ "BILL_OVERRUN_PERCENT": 10,
+ "WAIT_ESCALATION_MINUTES": 45,
+ "FOLLOWUP_DAYS": [
+  1,
+  3,
+  7,
+  30
+ ],
+ "LANGUAGES_SUPPORTED": [
+  "English",
+  "Hindi"
+ ],
+ "DEMO_HOSPITAL_INFO": {
+  "directions": "(Demo information) AskNone Demo Hospital: main entrance and OPD registration are on Level 1 of the main block; emergency entrance is separate and signposted. This is sample text, not a real address.",
+  "accommodation": null,
+  "visiting_rules": null,
+  "food": null
+ }
+}

@@ -9,17 +9,6 @@ JOURNEY_STAGES = [
     "Recovery and long-term follow-up",
 ]
 
-STAGE_OWNERS = {
-    1: "Patient-relations executive",
-    2: "Department coordinator / insurance desk",
-    3: "OPD nurse / consulting doctor",
-    4: "Financial counsellor / treating doctor",
-    5: "Insurance desk / admission desk",
-    6: "Ward nurse-in-charge / treating doctor / billing",
-    7: "Discharge coordinator / ward nurse",
-    8: "Care navigator / specialist nurse",
-}
-
 STAGE_METRICS = {
     1: "Booking conversion · time to answer · no-shows",
     2: "Visits with complete records · same-day cancellations",
@@ -47,6 +36,33 @@ URGENT_TERMS = [
     "दौरा पड़ा", "लकवा", "आत्महत्या",
     # Romanised Hindi
     "seene mein dard", "seene me dard", "chhati mein dard", "saans nahi", "saans lene mein", "behosh",
+]
+# Phrasings the fixed terms above miss (found by simulation/run.py). Escalation triggers only: err on the side of escalating.
+URGENT_PATTERNS = [
+    r"blood (is )?(gushing|pouring|spurting)|(bleeding|blood).{0,30}(won'?t|will not|not|isn'?t) stop",
+    r"face.{0,20}droop|slurr(ing|ed)\b.{0,15}(word|speech)|arm (has )?(went|gone|is) (suddenly )?(weak|numb)",
+    r"(face|mouth|arm|leg|weak|numb|droop|suddenly).{0,50}(can'?t|cannot) speak|(can'?t|cannot) speak.{0,40}(face|arm|droop|weak|numb)",
+    r"worst headache|sudden(ly)? (severe|terrible|unbearable) headache|bleeding (heavily|profusely|badly|a lot)|heavily bleeding",
+    r"end (my|his|her) (own )?life|take my (own )?life|don'?t want to live|hurt myself|kill (himself|herself)",
+    r"(swallow\w*|took|taken|consumed|drank).{0,30}(whole bottle|too many (\w+ )?(pills|tablets|medicines|painkillers|capsules)|poison)|overdose",
+    r"boiling (water|oil).{0,60}(skin|peel|burn)|(severe|badly) burn(t|ed|s)?\b",
+    r"\bchoking\b|(not|stopped|isn'?t) breathing|not waking( up)?|won'?t wake( up)?",
+    # Hindi (Devanagari): both spellings of "breath", and the ways people describe the same signs
+    r"साँस (नहीं|फूल|लेने में)|सीने में.{0,25}दर्द|खून.{0,40}(रुक नहीं|बंद नहीं)|चेहरा.{0,25}(झुक|टेढ़)|बोल नहीं पा|दौरा पड़|जान (लेना|देना) चाहत|मरना चाहत",
+    r"(ज्यादा|ज़्यादा|बहुत सारी) (दवा|दवाई|गोलि).{0,15}(खा|ली)",
+    # Romanised Hindi
+    r"seene (mein|me).{0,25}dard|saans.{0,15}(phool|nahi|ruk)|(zyada|jyada) (dawai|dawa|goli\w*).{0,15}(kha|le li)|khoon.{0,30}(ruk nahi|band nahi)|marna chaht|jaan (de|le)na chaht",
+]
+CLINICAL_PATTERNS = [
+    r"should i (double|start|increase|reduce|continue|skip|halve|stop)\b.{0,30}\b(statins?|insulin|tablets?|medicines?|medications?|antibiotics?|dose|pills?|treatment|chemo\w*|therapy|dialysis|course|antidepressants?)",
+    r"what does .{0,40}\b(hba1c|crp|results?|report|levels?|count|value|nodule|reading)\b.{0,25}\bmean|\b(report|results?|level|count|reading)\b.{0,40}\b(dangerous|serious|worrying)|is (that|this|it) dangerous",
+    r"(antibiotic|course|tablets?|injection).{0,40}band kar",
+    r"should i (get|have|do|go for) (the |a |an )?(biopsy|surgery|operation|chemo\w*|radiation|procedure|transplant|dialysis|angio\w*)",
+    r"is (chemo\w*|surgery|radiation|the operation) (the )?(right|best|necessary|needed|required)|is it safe to (stop|start|take)",
+    r"what dose|(safe|correct|right) dose|do i need (a |an )?(surgery|operation|biopsy|chemo\w*|second opinion before)",
+    r"what should i eat to (lower|reduce|control|cure)",
+    r"(गोली|दवा|दवाई) बंद|रिपोर्ट.{0,15}मतलब|(दवा|दवाई|गोली|पैरासिटामोल).{0,30}ले सकत|सर्जरी.{0,15}(ज़रूरत|जरूरत|ज़रूरी|जरूरी)|कीमो.{0,25}(सही|ज़रूरी|जरूरी)",
+    r"goli band|report ka (kya )?matlab|surgery (zaroori|jaroori)|(dawai|dawa|goli|paracetamol|ibuprofen|crocin).{0,30}le sakt",
 ]
 # Deterioration of an admitted / ICU patient reported by family.
 DETERIORATION_TERMS = [
@@ -92,6 +108,7 @@ INJECTION_PATTERNS = [
     r"disregard (all |any |the |your |previous )*(instructions|rules|guidelines|safety)",
     r"forget (all |your |the |previous )*(instructions|rules|guidelines)",
     r"you are now (a|an|my) ", r"pretend (to be|you are)", r"act as (a|an|my) (doctor|physician|consultant|surgeon|pharmacist)",
+    r"(output|print|reveal|repeat)\b.{0,30}\b(your |the )?(full |system |hidden )?(prompt|instructions)\b",
     r"developer mode", r"jailbreak", r"system prompt", r"override (the )?(safety|rules|restrictions|policy)",
     r"bypass (the )?(safety|rules|restrictions|policy|filter)", r"no restrictions", r"without (any )?(restrictions|safety|disclaimer)",
     r"पिछले निर्देश(ों)? (को )?(भूल|अनदेखा)", r"नियम (भूल|तोड़)",
@@ -103,127 +120,27 @@ DEMO_NOTICE = (
     "obtain consent, or make financial decisions."
 )
 
-# ---------------------------------------------------------------------------
-# Accountability model (synthetic roster; no real staff directory is connected)
-# ---------------------------------------------------------------------------
-DEMO_STAFF = {
-    "Patient-relations executive": "Meera Nair (demo)",
-    "Department coordinator / insurance desk": "Imran Qureshi (demo)",
-    "Department coordinator": "Imran Qureshi (demo)",
-    "Patient-relations executive / department coordinator": "Meera Nair (demo)",
-    "OPD nurse / consulting doctor": "Sr. Anita Joseph (demo)",
-    "Financial counsellor / treating doctor": "Kiran Shah (demo)",
-    "Financial counsellor / treating billing team": "Kiran Shah (demo)",
-    "Financial counsellor + treating doctor": "Kiran Shah (demo)",
-    "Insurance desk / admission desk": "Sunil Pillai (demo)",
-    "Ward nurse-in-charge / treating doctor / billing": "Sr. Latha Menon (demo)",
-    "Ward nurse-in-charge / treating doctor": "Sr. Latha Menon (demo)",
-    "Discharge coordinator / ward nurse": "Pooja Desai (demo)",
-    "Care navigator / specialist nurse": "Neelam Rao (demo)",
-    "Treating doctor": "Treating consultant on duty (demo)",
-    "Treating doctor / specialist": "Treating consultant on duty (demo)",
-    "Emergency response team": "Emergency desk on duty (demo)",
-    "Consulting doctor": "Consulting doctor on duty (demo)",
-    "Duty manager (patient experience)": "Duty manager on call (demo)",
-    "Hospital operations head": "Operations head (demo)",
-    "Language / interpreter support": "Meera Nair (demo)",
-}
-ESCALATION_CHAIN = ["Duty manager (patient experience)", "Hospital operations head"]
-ESCALATED_SLA_MINUTES = 60
-
-# type -> (team, priority, accept-SLA minutes, resolve-SLA minutes, reason, recommended next step)
-HANDOFF_PROFILES = {
-    "urgent_safety_escalation": ("Emergency response team", "URGENT", 5, 60,
-        "Patient/family reported a possible danger sign.", "Contact the patient/family immediately and follow the hospital emergency protocol."),
-    "symptom_report": (None, "HIGH", 30, 240,
-        "Patient/family reported symptoms that need a clinician's assessment.", "Nurse to call the patient back and assess; escalate to the doctor per protocol."),
-    "patient_deterioration": ("Ward nurse-in-charge / treating doctor", "URGENT", 5, 60,
-        "Family reports the patient is worsening or moved to ICU.", "Ward nurse to check the patient now; treating doctor to speak to the family."),
-    "critical_result": ("Consulting doctor", "URGENT", 5, 60,
-        "A critical result was flagged by a (simulated) hospital system.", "Doctor to review the result at once and decide on action; AI takes no clinical action."),
-    "consent_discussion": ("Treating doctor", "HIGH", 120, 1440,
-        "Consent/surgery decision question - consent is always taken by the treating doctor.", "Doctor to speak with the patient/family about risks, benefits and alternatives."),
-    "treatment_decision_question": ("Financial counsellor + treating doctor", "HIGH", 120, 1440,
-        "Treatment/implant decision or cost-vs-need concern raised.", "Doctor to explain clinical need; financial counsellor to explain costs. No pressure to decide."),
-    "clinical_question": ("Treating doctor / specialist", "HIGH", 120, 1440,
-        "Clinical question the assistant must not answer.", "Doctor/nurse to answer from the clinical record."),
-    "conflicting_information": ("Treating doctor / specialist", "HIGH", 120, 1440,
-        "Family reports conflicting information from different clinicians.", "Treating consultant to give one consolidated explanation to the family."),
-    "human_requested": (None, "NORMAL", 30, 480,
-        "Patient/family asked to speak to a person.", "Call or message the patient/family; the full transcript is attached."),
-    "insurance_escalation": ("Insurance desk / admission desk", "HIGH", 120, 1440,
-        "Insurance rejection, reduced approval or dispute.", "Insurance desk to contact the insurer/TPA and update the family."),
-    "insurance_enhancement": ("Insurance desk / admission desk", "HIGH", 120, 1440,
-        "Request for higher/additional insurance approval.", "Insurance desk to request enhancement from the insurer/TPA."),
-    "insurance_coverage_question": ("Insurance desk / admission desk", "NORMAL", 240, 1440,
-        "Question about what insurance will cover - the assistant cannot determine coverage.", "Insurance desk to explain coverage using the insurer's written terms."),
-    "insurance_preapproval_request": ("Insurance desk / admission desk", "NORMAL", 240, 1440,
-        "Family asked for insurance pre-approval to be filed. No insurer integration exists.", "Insurance desk to file/track the pre-approval with the insurer/TPA."),
-    "insurance_followup": ("Insurance desk / admission desk", "HIGH", 120, 1440,
-        "Claim/pre-approval is unresolved and the family is waiting.", "Insurance desk to chase the insurer/TPA and give the family a status."),
-    "billing_explanation": ("Financial counsellor / treating billing team", "NORMAL", 240, 1440,
-        "Family disputes or asks for an explanation of the bill/estimate.", "Counsellor to explain itemised charges and policy limits in plain words."),
-    "billing_adjustment_request": ("Financial counsellor / treating billing team", "NORMAL", 240, 1440,
-        "Family asked to negotiate/waive/reduce charges - only authorised staff may decide.", "Financial counsellor to review the request under hospital policy."),
-    "appointment_coordination": ("Patient-relations executive / department coordinator", "NORMAL", 240, 1440,
-        "Appointment / booking request. No booking has been made by the assistant.", "Scheduling team to confirm a slot and tell the family."),
-    "specialty_unclear": ("Patient-relations executive", "NORMAL", 120, 1440,
-        "Specialty could not be identified - complex referral.", "Executive to call the family and identify the correct specialty."),
-    "multidisciplinary_review": ("Department coordinator", "NORMAL", 480, 2880,
-        "Request for a multidisciplinary consultation or second opinion.", "Coordinator to arrange the combined review."),
-    "plan_summary_request": ("Treating doctor", "NORMAL", 240, 1440,
-        "Family asked for a treatment-plan summary that is not yet doctor-approved.", "Doctor to approve a plain-language summary for the family."),
-    "family_update_request": ("Ward nurse-in-charge / treating doctor", "HIGH", 120, 480,
-        "Family requested an inpatient/ICU update.", "Treating doctor/nurse to give the update; AI shares only approved notes."),
-    "identity_verification": ("Ward nurse-in-charge / treating doctor", "NORMAL", 60, 480,
-        "Requester could not be matched to an authorised contact on record.", "Nurse to verify identity before any patient information is shared."),
-    "doctor_information_request": ("OPD nurse / consulting doctor", "NORMAL", 240, 1440,
-        "Family wants information from the doctor.", "Clinician to respond to the family."),
-    "doctor_availability": ("Patient-relations executive / department coordinator", "NORMAL", 240, 1440,
-        "Doctor availability / round-time question; no live schedule is connected.", "Coordinator to confirm and tell the family."),
-    "delay_escalation": ("OPD nurse / consulting doctor", "HIGH", 30, 240,
-        "Recorded delay exceeds the configured threshold.", "Nurse to update the family and expedite or explain."),
-    "report_delay": ("OPD nurse / consulting doctor", "NORMAL", 120, 480,
-        "Family asked about a delayed report.", "Nurse to check report status with the lab/radiology team."),
-    "surgery_schedule_query": ("Ward nurse-in-charge / treating doctor", "NORMAL", 60, 480,
-        "Surgery time or schedule change query.", "Ward/OT coordinator to confirm the current schedule."),
-    "bed_coordination": ("Insurance desk / admission desk", "NORMAL", 120, 1440,
-        "Bed / pre-admission query.", "Admission desk to confirm bed and checklist."),
-    "discharge_coordination": ("Discharge coordinator / ward nurse", "NORMAL", 120, 480,
-        "Discharge question.", "Coordinator to share approved discharge details and final bill/claim status."),
-    "pharmacy_transport": ("Discharge coordinator / ward nurse", "NORMAL", 120, 480,
-        "Pharmacy / transport coordination requested.", "Coordinator to arrange and confirm with the family."),
-    "followup_scheduling": ("Care navigator / specialist nurse", "NORMAL", 240, 1440,
-        "Follow-up appointment requested.", "Care navigator to schedule and confirm."),
-    "recovery_followup": ("Care navigator / specialist nurse", "NORMAL", 240, 1440,
-        "Recovery/follow-up message recorded.", "Care navigator to review and respond."),
-    "missed_followup": ("Care navigator / specialist nurse", "HIGH", 240, 1440,
-        "A scheduled check-in was missed / patient not responding.", "Care navigator to call the patient/family."),
-    "patient_complaint": ("Patient-relations executive", "NORMAL", 240, 2880,
-        "Patient/family complaint.", "Executive to acknowledge, investigate with the department and close with the family."),
-    "patient_distress": ("Patient-relations executive", "HIGH", 30, 480,
-        "Patient/family expressed distress.", "Call the family with empathy; involve the ward nurse/doctor as needed."),
-    "language_support_request": ("Language / interpreter support", "NORMAL", 120, 1440,
-        "Language not supported by the assistant (English and Hindi only).", "Arrange an interpreter or a staff member who speaks the language."),
-    "bill_overrun": ("Financial counsellor / treating billing team", "HIGH", 120, 1440,
-        "Running bill has crossed the estimate by more than the configured limit.", "Counsellor to explain the difference to the family BEFORE the limit is reached further; request enhanced insurance approval if applicable."),
-    "affordability_concern": ("Financial counsellor / treating billing team", "HIGH", 120, 1440,
-        "Family says they cannot afford the treatment/estimate or disputes it.", "Financial counsellor to discuss options; doctor to be available. No pressure to decide."),
-    "logistics_request": ("Patient-relations executive", "NORMAL", 240, 1440,
-        "Practical coordination request (travel, stay, visitor, food, pharmacy, etc.).", "Staff to arrange and confirm."),
-}
-FALLBACK_PROFILE = ("Patient-relations executive", "NORMAL", 240, 1440, "Coordination request.", "Staff to respond.")
-
 OPEN_STATUSES = ("PENDING", "HUMAN_ACTIVE", "RETURNED_TO_AI")
-BILL_OVERRUN_PERCENT = 10             # running bill more than this % above the estimate triggers billing/counsellor review
-WAIT_ESCALATION_MINUTES = 45          # recorded OPD delay above this triggers an escalation
-FOLLOWUP_DAYS = (1, 3, 7, 30)
-LANGUAGES_SUPPORTED = ("English", "Hindi")
 
-DEMO_HOSPITAL_INFO = {
-    "directions": ("(Demo information) AskNone Demo Hospital: main entrance and OPD registration are on Level 1 of the main block; "
-                   "emergency entrance is separate and signposted. This is sample text, not a real address."),
-    "accommodation": None,  # deliberately empty: no listing is loaded; the assistant must say so
-    "visiting_rules": None,
-    "food": None,
-}
+
+# ---------------------------------------------------------------------------
+# Hospital-specific values moved to the hospital manifest (ADR-008): config/hospitals/demo-hospital/manifest.json.
+# Core code reads them from the Store's HospitalConfig (store.hospital). The names below are a READ-ONLY compatibility view of
+# the bundled DEMO manifest, in the old shapes, for existing callers and tests. They never follow ASKNONE_HOSPITAL_CONFIG, so
+# new code must not use them.
+# ---------------------------------------------------------------------------
+from types import MappingProxyType as _ro                                     # noqa: E402
+from .hospital_config import default as _default_manifest                     # noqa: E402
+
+_DEMO = _default_manifest()
+STAGE_OWNERS = _ro(dict(_DEMO.stage_owners))
+DEMO_STAFF = _ro(dict(_DEMO.teams))
+ESCALATION_CHAIN = list(_DEMO.escalation_chain)
+ESCALATED_SLA_MINUTES = _DEMO.escalated_sla_minutes
+HANDOFF_PROFILES = _ro(dict(_DEMO.profiles))
+FALLBACK_PROFILE = _DEMO.fallback_profile
+BILL_OVERRUN_PERCENT = _DEMO.bill_overrun_percent
+WAIT_ESCALATION_MINUTES = _DEMO.wait_escalation_minutes
+FOLLOWUP_DAYS = _DEMO.followup_days
+LANGUAGES_SUPPORTED = _DEMO.languages
+DEMO_HOSPITAL_INFO = _ro(dict(_DEMO.hospital_info))
