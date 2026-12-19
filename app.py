@@ -93,7 +93,8 @@ def set_view(view):
 # Three views of one app: the customer picker (first screen of every new load), the AskNone landing page, and the full-screen model
 # website. Switching is done in-session (not by a link) so the selected patient and the conversation carry over.
 # ?embed=true&widget=1 (the company landing page's floating agent; Streamlit hides "embed" from query_params, so "widget" is ours): just the chat window, as a visitor, or as ?patient=<id>. No picker, no hero.
-EMBED = st.query_params.get("widget") == "1"
+EMBED = st.query_params.get("widget") in ("1", "glass")       # "glass": the website's floating panel draws the frame, the chat is transparent inside it
+EMBED_STYLE = st.query_params.get("widget")
 if "view" not in st.session_state and EMBED:
     _pid = st.query_params.get("patient")
     st.session_state.update(view="landing", widget_open=True, sel_patient_id=_pid if _pid in {p["id"] for p in patients} else None)
@@ -120,7 +121,7 @@ if st.session_state["view"] == "select":
     landing.render_select(patient_map, pick_patient, lambda: pick_patient(None))
     st.stop()
 if st.session_state["view"] == "landing":
-    landing.render(store, patients, patient_map, ensure_conversation, safe_send, lambda: (set_view("app"), st.rerun()), switch_customer, embed=EMBED)
+    landing.render(store, patients, patient_map, ensure_conversation, safe_send, lambda: (set_view("app"), st.rerun()), switch_customer, embed=EMBED_STYLE if EMBED else False)
     st.stop()
 
 st.markdown(components.brand_bar(DEMO_NOTICE), unsafe_allow_html=True)

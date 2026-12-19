@@ -21,7 +21,9 @@ def journey_html(journeys: list) -> str:
     return "<div class='an-jp'>" + "".join(out) + "</div>"
 
 
-def render(store, conv_id) -> None:
+def render(store, conv_id, journeys=None) -> None:
+    """journeys: an already built trace (the front-door visitor has no conversation in the store)."""
     import streamlit as st
     with st.container(key="journey-panel"):
-        st.markdown("<div class='an-jp-h'>Service Journey</div>" + journey_html(build_trace(store, conv_id)), unsafe_allow_html=True)
+        st.markdown("<div class='an-jp-h'>Service Journey</div>" + journey_html(journeys if journeys is not None else build_trace(store, conv_id)),
+                    unsafe_allow_html=True)

@@ -106,6 +106,31 @@ class LandingPage(unittest.TestCase):
         self.assertTrue(any("nsurance" in m.value for m in at.chat_message[1].markdown))
 
 
+    def embed(self, **params):
+        at = AppTest.from_file(str(ROOT / "app.py"), default_timeout=60)
+        at.query_params.update(params)
+        return at.run()
+
+    def test_website_glass_panel_greets_a_new_visitor_with_a_service_journey(self):
+        at = self.embed(widget="glass")
+        self.assertFalse(at.exception)
+        md = " ".join(m.value for m in at.markdown)
+        self.assertIn("Hey there!<div class='sub'>Welcome to AskNone Hospital. How can I help you today?", md)
+        self.assertIn("Service Journey", md)
+        self.assertNotIn("Aditi", md)
+        at.chat_input(key="visitor_input").set_value("I want to book an appointment").run()
+        self.assertFalse(at.exception)
+        self.assertIn("front desk", at.session_state["visitor_chat"][-1]["content"])
+        journey = next(m.value for m in at.markdown if "an-jp-h'>Service Journey" in m.value)
+        self.assertIn("Book Appointment", journey)                    # the journey follows the visitor's chat ...
+        self.assertNotIn("Patient Record Lookup", journey)             # ... without claiming record lookups a visitor never gets
+
+    def test_glass_panel_with_a_patient_still_signs_in(self):
+        at = self.embed(widget="glass", patient="PT-1001")
+        self.assertFalse(at.exception)
+        self.assertTrue(any("Hey! Aditi" in m.value for m in at.markdown))
+
+
 class LandingPageAssets(unittest.TestCase):
     def test_video_hero_loops_muted_with_both_formats_and_the_files_exist(self):
         from ui import landing
