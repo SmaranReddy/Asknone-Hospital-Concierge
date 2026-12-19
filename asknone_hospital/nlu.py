@@ -8,8 +8,9 @@ from typing import Optional
 
 from .constants import (
     URGENT_TERMS, URGENT_PATTERNS, CLINICAL_PATTERNS, DETERIORATION_TERMS, CLINICAL_DECISION_TERMS, APPROVED_INSTRUCTION_PATTERNS,
-    CONSENT_TERMS, INJECTION_PATTERNS, HANDOFF_PROFILES, DEMO_STAFF,
+    CONSENT_TERMS, INJECTION_PATTERNS,
 )
+from . import hospital_config
 
 WEAK_CLINICAL = {"which medicine", "what medicine", "which treatment", "best treatment", "treatment recommendation"}
 
@@ -287,11 +288,12 @@ def yes_no(text: str) -> Optional[str]:
     return None
 
 
-def other_patient_mentioned(text: str, own: dict, all_patients: list) -> Optional[dict]:
+def other_patient_mentioned(text: str, own: dict, all_patients: list, staff_contacts=None) -> Optional[dict]:
     t = normalize(text)
     own_tokens = set(normalize(own["name"]).split()) | set(normalize(own.get("family_contact") or "").split())
     # Names of the accountable staff are shown to every patient; mentioning them is not asking about another patient.
-    own_tokens |= {tok for person in DEMO_STAFF.values() for tok in normalize(person).split()}
+    contacts = hospital_config.active().contacts if staff_contacts is None else staff_contacts
+    own_tokens |= {tok for person in contacts for tok in normalize(person).split()}
     for p in all_patients:
         if p["id"] == own["id"]:
             continue
@@ -304,11 +306,24 @@ def other_patient_mentioned(text: str, own: dict, all_patients: list) -> Optiona
 
 
 # ----------------------------------------------------------------------------- summary (deterministic; never invents)
+def _local(iso: str) -> str:
+    """A stored UTC timestamp in hospital local time with its zone label (the staff console shows local time; storage stays UTC)."""
+    from .scheduling import IST, to_local
+    return f"{to_local(datetime.fromisoformat(str(iso))):%d %b %Y, %H:%M} {IST.tzname(None)}"
+
+
+def _as_of(value) -> str:
+    try:
+        return _local(value)
+    except (TypeError, ValueError):
+        return str(value)[:16].replace("T", " ")
+
+
 def fmt_due(iso: Optional[str]) -> str:
     if not iso:
         return "not set"
     try:
-        return datetime.fromisoformat(iso).strftime("%d %b %Y, %H:%M UTC")
+        return _local(iso)
     except ValueError:
         return iso
 
@@ -374,6 +389,9 @@ def make_summary(patient: dict, ctx: dict, handoff_type: str, intent: str, lates
         rec.append(f"running bill ₹{patient['running_bill_inr']:,}")
     if rec:
         lines.append("Records on file: " + " | ".join(rec))
+    sources = data_sources_line(patient)
+    if sources:
+        lines.append(sources)
     owner = f"{assigned_to} ({person})" if person else assigned_to
     lines.append(f"Accountable: {owner} | Response due: {fmt_due(due_at)}")
     lines.append(f"Recommended next step: {next_step or 'Contact the patient/family.'}")
@@ -381,6 +399,20 @@ def make_summary(patient: dict, ctx: dict, handoff_type: str, intent: str, lates
         lines.append(extra)
     lines.append("Clinical decisions and financial decisions remain with authorised hospital staff.")
     return "\n".join(lines)
+
+
+def data_sources_line(patient: dict) -> str:
+    """Provenance of the port-backed domains in a governed patient view (ports.governed_view), for the staff brief."""
+    parts = []
+    for domain, info in sorted((patient.get("data_domains") or {}).items()):
+        part = f"{domain}: {info['status']} via {info['adapter']}"
+        if info.get("verification"):
+            part += f" ({info['verification']}"
+            part += f", as of {_as_of(info['observed_at'])})" if info.get("observed_at") else ")"
+        if info["status"] != "available":
+            part += f" -> {info['owner_team']}"
+        parts.append(part)
+    return ("Data sources: " + "; ".join(parts)) if parts else ""
 
 
 def wants_repeat(t: str) -> bool:

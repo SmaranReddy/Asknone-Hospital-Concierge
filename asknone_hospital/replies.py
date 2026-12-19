@@ -122,7 +122,7 @@ T = {
     # ---------------- insurance
     "insurance_status": {
         "en": "{status}.{detail_part} Next update: {next_update}.{docs_part}\n\nI can't confirm coverage or approve a claim. The insurance desk handles that.",
-        "hi": "**दर्ज बीमा स्थिति:** {status}\n\n{detail}\n\n**दस्तावेज़:** {docs}\n\n**अगला अपडेट:** {next_update}\n\nमैं दर्ज स्थिति बता सकता हूँ, लेकिन कवरेज तय नहीं कर सकता, क्लेम मंजूर नहीं कर सकता और बीमाकर्ता के पास कुछ दाखिल नहीं कर सकता — इस डेमो में कोई बीमा प्रणाली जुड़ी नहीं है। बीमाकर्ता से फॉलो-अप बीमा डेस्क करता है। (रिकॉर्ड अंग्रेज़ी में जैसे दर्ज हैं वैसे दिखाए गए हैं।)"},
+        "hi": "**दर्ज बीमा स्थिति:** {status}\n\n{detail}\n\n**दस्तावेज़:** {docs}\n\n**अगला अपडेट:** {next_update}\n\nमैं दर्ज स्थिति बता सकता हूँ, लेकिन कवरेज तय नहीं कर सकता, क्लेम मंजूर नहीं कर सकता और बीमाकर्ता के पास कुछ दाखिल नहीं कर सकता। बीमाकर्ता से फॉलो-अप बीमा डेस्क करता है। (रिकॉर्ड अंग्रेज़ी में जैसे दर्ज हैं वैसे दिखाए गए हैं।)"},
     "insurance_none": {
         "en": "I don't have any insurance details for you yet. If you have cover (employer, government or private), tell me which kind and I'll note it for the insurance desk. I can't confirm coverage.",
         "hi": "आपके लिए अभी कोई बीमा जानकारी दर्ज नहीं है। यदि आपके पास कवर (नियोक्ता, सरकारी योजना या निजी) है तो प्रकार बताइए, मैं बीमा डेस्क के लिए नोट कर लूँगा। मैं किसी कवरेज की पुष्टि नहीं कर सकता।"},
@@ -174,6 +174,23 @@ T = {
     "cost_none": {
         "en": "There's no estimate or bill for you yet, and I won't guess a figure. I've asked the billing team to prepare an estimate and explain what it covers.{ack}",
         "hi": "आपके लिए अभी कोई अनुमान या बिल दर्ज नहीं है, और मैं कोई आंकड़ा अंदाज़े से नहीं बताऊँगा। मैंने वित्तीय सलाहकार से अनुमान तैयार करने और क्या शामिल है/नहीं है यह समझाने को कहा है।{ack}"},
+    # ---------------- a port-backed data domain this hospital cannot provide (ADR-008). "Unavailable" is not "not recorded":
+    # the source is missing, so the family is told AskNone cannot see it and a named desk is asked. Hindi: not yet reviewed.
+    "info_unavailable": {
+        "en": "I can't see your {what} from here, so I won't guess. I've asked the {team} to check and reply to you in this chat.{ack}",
+        "hi": "मैं यहाँ से आपकी {what} नहीं देख सकता, इसलिए अंदाज़ा नहीं लगाऊँगा। मैंने {team} से जाँच करके इसी चैट में जवाब देने को कहा है।{ack}"},
+    "info_staff_task": {
+        "en": "At this hospital the {team} gives you your {what} directly, not through me. I've passed your question to them and they'll reply to you here.{ack}",
+        "hi": "इस अस्पताल में आपकी {what} की जानकारी सीधे {team} देते हैं, मेरे ज़रिए नहीं। मैंने आपका सवाल उन्हें भेज दिया है, वे यहीं जवाब देंगे।{ack}"},
+    "status_unavailable": {"en": "not available to me", "hi": "मेरे पास उपलब्ध नहीं"},
+    "what_domain": {
+        "insurance": {"en": "insurance status", "hi": "बीमा स्थिति"},
+        "billing": {"en": "estimate and bill", "hi": "अनुमान और बिल"},
+        "visit": {"en": "appointment and waiting-time status", "hi": "अपॉइंटमेंट और इंतज़ार की स्थिति"},
+        "diagnostics": {"en": "test and report status", "hi": "जाँच और रिपोर्ट की स्थिति"},
+        "inpatient": {"en": "bed and admission status", "hi": "बेड और भर्ती की स्थिति"},
+        "discharge": {"en": "discharge status", "hi": "डिस्चार्ज की स्थिति"},
+    },
     "cost_adjust": {
         "en": "I can't negotiate, waive, discount or change any charge. Only authorised hospital staff can do that. I've sent your request to the billing team.{ack}",
         "hi": "मैं किसी शुल्क पर मोलभाव, माफ़ी, छूट या बदलाव नहीं कर सकता — यह केवल अधिकृत अस्पताल स्टाफ तय कर सकता है। मैंने पूरी बातचीत के साथ आपका अनुरोध वित्तीय सलाहकार को भेजा है।{ack}"},

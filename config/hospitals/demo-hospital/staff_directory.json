@@ -1,0 +1,165 @@
+{
+  "hospital_id": "demo-hospital",
+  "demo": true,
+  "staff": [
+    {
+      "staff_id": "ST-001",
+      "display_name": "Meera Nair (demo)",
+      "roles": [
+        "coordinator"
+      ],
+      "teams": [
+        "Patient-relations executive",
+        "Patient-relations executive / department coordinator",
+        "Language / interpreter support"
+      ]
+    },
+    {
+      "staff_id": "ST-002",
+      "display_name": "Imran Qureshi (demo)",
+      "roles": [
+        "coordinator"
+      ],
+      "teams": [
+        "Department coordinator / insurance desk",
+        "Department coordinator"
+      ]
+    },
+    {
+      "staff_id": "ST-003",
+      "display_name": "Sr. Anita Joseph (demo)",
+      "roles": [
+        "coordinator"
+      ],
+      "teams": [
+        "OPD nurse / consulting doctor"
+      ]
+    },
+    {
+      "staff_id": "ST-004",
+      "display_name": "Kiran Shah (demo)",
+      "roles": [
+        "coordinator"
+      ],
+      "teams": [
+        "Financial counsellor / treating doctor",
+        "Financial counsellor / treating billing team",
+        "Financial counsellor + treating doctor"
+      ]
+    },
+    {
+      "staff_id": "ST-005",
+      "display_name": "Sunil Pillai (demo)",
+      "roles": [
+        "coordinator"
+      ],
+      "teams": [
+        "Insurance desk / admission desk",
+        "Department coordinator / insurance desk"
+      ]
+    },
+    {
+      "staff_id": "ST-006",
+      "display_name": "Sr. Latha Menon (demo)",
+      "roles": [
+        "coordinator"
+      ],
+      "teams": [
+        "Ward nurse-in-charge / treating doctor / billing",
+        "Ward nurse-in-charge / treating doctor"
+      ]
+    },
+    {
+      "staff_id": "ST-007",
+      "display_name": "Pooja Desai (demo)",
+      "roles": [
+        "coordinator"
+      ],
+      "teams": [
+        "Discharge coordinator / ward nurse"
+      ]
+    },
+    {
+      "staff_id": "ST-008",
+      "display_name": "Neelam Rao (demo)",
+      "roles": [
+        "coordinator"
+      ],
+      "teams": [
+        "Care navigator / specialist nurse"
+      ]
+    },
+    {
+      "staff_id": "ST-009",
+      "display_name": "Dr. Arjun Menon (demo)",
+      "roles": [
+        "doctor"
+      ],
+      "teams": [
+        "Treating doctor",
+        "Treating doctor / specialist",
+        "Consulting doctor",
+        "OPD nurse / consulting doctor",
+        "Financial counsellor + treating doctor"
+      ]
+    },
+    {
+      "staff_id": "ST-010",
+      "display_name": "Dr. Farah Khan (demo)",
+      "roles": [
+        "doctor"
+      ],
+      "teams": [
+        "Emergency response team"
+      ]
+    },
+    {
+      "staff_id": "ST-011",
+      "display_name": "Sr. Rekha Das (demo)",
+      "roles": [
+        "coordinator"
+      ],
+      "teams": [
+        "Emergency response team",
+        "Ward nurse-in-charge / treating doctor"
+      ]
+    },
+    {
+      "staff_id": "ST-012",
+      "display_name": "Rahul Verma (demo)",
+      "roles": [
+        "supervisor"
+      ],
+      "teams": [
+        "Duty manager (patient experience)"
+      ]
+    },
+    {
+      "staff_id": "ST-013",
+      "display_name": "Priya Iyer (demo)",
+      "roles": [
+        "supervisor",
+        "config_approver"
+      ],
+      "teams": [
+        "Hospital operations head"
+      ]
+    },
+    {
+      "staff_id": "ST-014",
+      "display_name": "Vikram Das (demo)",
+      "roles": [
+        "config_editor"
+      ],
+      "teams": []
+    },
+    {
+      "staff_id": "ST-015",
+      "display_name": "Sana Ali (demo)",
+      "roles": [
+        "auditor"
+      ],
+      "teams": []
+    }
+  ]
+}

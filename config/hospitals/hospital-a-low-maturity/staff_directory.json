@@ -1,0 +1,180 @@
+{
+  "hospital_id": "hospital-a-low-maturity",
+  "demo": true,
+  "staff": [
+    {
+      "staff_id": "ST-A01",
+      "display_name": "Tanvi Yadav (demo)",
+      "roles": [
+        "coordinator"
+      ],
+      "teams": [
+        "Front office"
+      ]
+    },
+    {
+      "staff_id": "ST-A02",
+      "display_name": "Zubin Thakur (demo)",
+      "roles": [
+        "coordinator"
+      ],
+      "teams": [
+        "Front office"
+      ]
+    },
+    {
+      "staff_id": "ST-A03",
+      "display_name": "Ananya Yadav (demo)",
+      "roles": [
+        "coordinator"
+      ],
+      "teams": [
+        "OPD nursing"
+      ]
+    },
+    {
+      "staff_id": "ST-A04",
+      "display_name": "Farhan Kapoor (demo)",
+      "roles": [
+        "coordinator"
+      ],
+      "teams": [
+        "OPD nursing"
+      ]
+    },
+    {
+      "staff_id": "ST-A05",
+      "display_name": "Mansi Qureshi (demo)",
+      "roles": [
+        "coordinator"
+      ],
+      "teams": [
+        "Insurance & billing desk"
+      ]
+    },
+    {
+      "staff_id": "ST-A06",
+      "display_name": "Isha Iyengar (demo)",
+      "roles": [
+        "coordinator"
+      ],
+      "teams": [
+        "Insurance & billing desk"
+      ]
+    },
+    {
+      "staff_id": "ST-A07",
+      "display_name": "Pooja Saxena (demo)",
+      "roles": [
+        "coordinator"
+      ],
+      "teams": [
+        "Ward nursing station"
+      ]
+    },
+    {
+      "staff_id": "ST-A08",
+      "display_name": "Gauri Wadia (demo)",
+      "roles": [
+        "coordinator"
+      ],
+      "teams": [
+        "Ward nursing station"
+      ]
+    },
+    {
+      "staff_id": "ST-A09",
+      "display_name": "Rekha Ghosh (demo)",
+      "roles": [
+        "coordinator"
+      ],
+      "teams": [
+        "Ward nursing station"
+      ]
+    },
+    {
+      "staff_id": "ST-A10",
+      "display_name": "Ananya Lobo (demo)",
+      "roles": [
+        "doctor"
+      ],
+      "teams": [
+        "Duty doctor"
+      ]
+    },
+    {
+      "staff_id": "ST-A11",
+      "display_name": "Sameer Chandra (demo)",
+      "roles": [
+        "doctor"
+      ],
+      "teams": [
+        "Duty doctor"
+      ]
+    },
+    {
+      "staff_id": "ST-A12",
+      "display_name": "Wasim Kapoor (demo)",
+      "roles": [
+        "doctor"
+      ],
+      "teams": [
+        "Casualty (emergency)"
+      ]
+    },
+    {
+      "staff_id": "ST-A13",
+      "display_name": "Sameer Lobo (demo)",
+      "roles": [
+        "doctor"
+      ],
+      "teams": [
+        "Casualty (emergency)"
+      ]
+    },
+    {
+      "staff_id": "ST-A14",
+      "display_name": "Kunal Mishra (demo)",
+      "roles": [
+        "supervisor"
+      ],
+      "teams": [
+        "Medical superintendent"
+      ]
+    },
+    {
+      "staff_id": "ST-A15",
+      "display_name": "Farhan Bose (demo)",
+      "roles": [
+        "supervisor"
+      ],
+      "teams": [
+        "Hospital administrator"
+      ]
+    },
+    {
+      "staff_id": "ST-A16",
+      "display_name": "Gopal Joshi (demo)",
+      "roles": [
+        "auditor"
+      ],
+      "teams": []
+    },
+    {
+      "staff_id": "ST-A17",
+      "display_name": "Lalit Bose (demo)",
+      "roles": [
+        "config_editor"
+      ],
+      "teams": []
+    },
+    {
+      "staff_id": "ST-A18",
+      "display_name": "Rekha Thakur (demo)",
+      "roles": [
+        "config_approver"
+      ],
+      "teams": []
+    }
+  ]
+}

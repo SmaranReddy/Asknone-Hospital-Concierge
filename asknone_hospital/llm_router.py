@@ -12,6 +12,7 @@ import json
 import os
 from typing import Iterable, Optional
 
+from . import llm_client
 from .memory import FAST_MODEL, llm_enabled
 
 PROMPT = ("You route messages from a hospital patient or family member to ONE category. Reply with a JSON object "
@@ -20,22 +21,33 @@ PROMPT = ("You route messages from a hospital patient or family member to ONE ca
           "Do not answer the message.\n\nMessage:\n{text}")
 
 
+def _invalid(site: str):
+    """The call succeeded but its output is unusable: count it as rejected (so the presenter's AI indicator never shows success for
+    it) and give no opinion, so the rules decide as if the model were off."""
+    llm_client.note_rejected(site, "invalid output")
+    return None
+
+
 def classify_fallback(text: str, allowed: Iterable[str]) -> Optional[str]:
     """Return an intent from `allowed`, or None when disabled, unavailable or invalid."""
     if not llm_enabled():
         return None
     allowed = sorted(set(allowed))
     try:
-        import anthropic  # optional dependency, see requirements-llm.txt
-        client = anthropic.Anthropic(timeout=10.0, max_retries=0)
-        msg = client.messages.create(
+        msg = llm_client.call("llm_router.classify_fallback", 10.0,
             model=FAST_MODEL(), max_tokens=60, thinking={"type": "disabled"},
             messages=[{"role": "user", "content": PROMPT.format(intents=", ".join(allowed), text=text[:1000])}])
-        raw = "".join(getattr(b, "text", "") for b in msg.content)
+        if msg is None:
+            return None
+        raw = llm_client.text_of(msg)
         label = json.loads(raw[raw.index("{"): raw.rindex("}") + 1]).get("intent")
     except Exception:
-        return None
-    return label if label in allowed and label != "general_coordination" else None
+        return _invalid("llm_router.classify_fallback")
+    if label == "general_coordination":
+        return None                      # the prompt's own "unsure" answer: no opinion, not an error
+    if label not in allowed:
+        return _invalid("llm_router.classify_fallback")
+    return label
 
 
 PICK_PROMPT = ("A patient was offered these appointment slots:\n{options}\nThey replied: \"{text}\"\n"
@@ -48,16 +60,18 @@ def pick_option(text: str, options: list) -> Optional[int]:
     if not llm_enabled() or not options:
         return None
     try:
-        import anthropic  # optional dependency, see requirements-llm.txt
-        client = anthropic.Anthropic(timeout=10.0, max_retries=0)
-        msg = client.messages.create(
+        msg = llm_client.call("llm_router.pick_option", 10.0,
             model=FAST_MODEL(), max_tokens=40, thinking={"type": "disabled"},
             messages=[{"role": "user", "content": PICK_PROMPT.format(options="\n".join(f"{i}. {o}" for i, o in enumerate(options, 1)), text=text[:300])}])
-        raw = "".join(getattr(b, "text", "") for b in msg.content)
+        if msg is None:
+            return None
+        raw = llm_client.text_of(msg)
         n = json.loads(raw[raw.index("{"): raw.rindex("}") + 1]).get("choice")
     except Exception:
-        return None
-    return n if isinstance(n, int) and not isinstance(n, bool) and 1 <= n <= len(options) else None
+        return _invalid("llm_router.pick_option")
+    if not isinstance(n, int) or isinstance(n, bool) or not 0 <= n <= len(options):
+        return _invalid("llm_router.pick_option")
+    return n if n >= 1 else None
 
 
 TOPIC_PROMPT = ("A patient or relative sent this message to a hospital assistant: \"{text}\"\nTopics:\n{topics}\n"
@@ -70,16 +84,18 @@ def pick_topic(text: str, topics: dict) -> Optional[str]:
     if not llm_enabled():
         return None
     try:
-        import anthropic  # optional dependency, see requirements-llm.txt
-        client = anthropic.Anthropic(timeout=10.0, max_retries=0)
-        msg = client.messages.create(
+        msg = llm_client.call("llm_router.pick_topic", 10.0,
             model=FAST_MODEL(), max_tokens=40, thinking={"type": "disabled"},
             messages=[{"role": "user", "content": TOPIC_PROMPT.format(text=text[:500], topics="\n".join(f"- {k}: {v}" for k, v in topics.items()))}])
-        raw = "".join(getattr(b, "text", "") for b in msg.content)
+        if msg is None:
+            return None
+        raw = llm_client.text_of(msg)
         topic = json.loads(raw[raw.index("{"): raw.rindex("}") + 1]).get("topic")
     except Exception:
-        return None
-    return topic if topic in topics else None
+        return _invalid("llm_router.pick_topic")
+    if topic is not None and topic not in topics:
+        return _invalid("llm_router.pick_topic")
+    return topic
 
 
 STANDALONE_PROMPT = ("Chat between a hospital patient and the hospital's assistant:\n{history}\n\nThe patient's next message: \"{text}\"\n\n"
@@ -97,15 +113,15 @@ def standalone(text: str, history: list) -> Optional[str]:
     if not llm_enabled():
         return None
     try:
-        import anthropic  # optional dependency, see requirements-llm.txt
-        client = anthropic.Anthropic(timeout=10.0, max_retries=0)
         lines = "\n".join(f"{'Patient' if m['sender'] == 'patient' else 'Assistant'}: {m['body'][:500]}" for m in history)
-        msg = client.messages.create(model=FAST_MODEL(), max_tokens=150, thinking={"type": "disabled"},
+        msg = llm_client.call("llm_router.standalone", 10.0, model=FAST_MODEL(), max_tokens=150, thinking={"type": "disabled"},
                                      messages=[{"role": "user", "content": STANDALONE_PROMPT.format(history=lines, text=text[:500])}])
-        raw = "".join(getattr(b, "text", "") for b in msg.content)
+        if msg is None:
+            return None
+        raw = llm_client.text_of(msg)
         new = json.loads(raw[raw.index("{"): raw.rindex("}") + 1]).get("message")
     except Exception:
-        return None
+        return _invalid("llm_router.standalone")
     if not isinstance(new, str) or not new.strip() or len(new) > 300:
-        return None
+        return _invalid("llm_router.standalone")
     return None if new.lower().strip(" ?.!") == text.lower().strip(" ?.!") else new.strip()

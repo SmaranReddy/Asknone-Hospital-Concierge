@@ -4,6 +4,8 @@ import os
 import unittest
 from unittest import mock
 
+from asknone_hospital import llm_writer
+
 from asknone_hospital import visitor
 from tests.helpers import Base, T0
 
@@ -29,7 +31,7 @@ def rewrite_calls(client):
 
 
 def writer_calls(client):
-    return [c for c in client.messages.create.call_args_list if c.kwargs.get("max_tokens") == 600]
+    return [c for c in client.messages.create.call_args_list if c.kwargs.get("max_tokens") == llm_writer.MAX_TOKENS]
 
 
 class Followups(Base):

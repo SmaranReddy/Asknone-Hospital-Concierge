@@ -10,7 +10,7 @@ Patterns cover English, Hindi and Hinglish; they were widened from the failures 
 import os
 import re
 
-from . import llm_router, scheduling, tariff
+from . import llm_router, ports, scheduling, tariff
 from .demo_data import HOSPITAL, PATIENT
 from .replies import say
 
@@ -179,6 +179,8 @@ def _doctors(turn):
 
 def _my_appointment(turn):
     p = turn.patient
+    if ports.domain_status(p, "visit") != ports.AVAILABLE:
+        return None              # never answer a visit question from a domain this hospital cannot provide (core states and routes)
     bookings = turn.store.patient_bookings(p["id"], turn.now)
     if bookings:
         lines = "\n".join(f"- {b['doctor'].replace(' (demo)', '')} ({b['specialty']}), {scheduling.fmt_when(b)}" for b in bookings)
@@ -193,6 +195,8 @@ def _my_appointment(turn):
 
 def _bill(turn):
     p, lang, f = turn.patient, turn.lang, turn.patient["facts"]
+    if ports.domain_status(p, "billing") != ports.AVAILABLE:
+        return None              # never fill a domain this hospital cannot provide with invented figures: the core states and routes it
     mock = PATIENT.get(p["id"], {})
     estimate = p.get("estimate_inr") if p.get("estimate_inr") is not None else mock.get("estimate")
     bill = p.get("running_bill_inr") if p.get("running_bill_inr") is not None else mock.get("bill")
@@ -216,6 +220,8 @@ def _bill(turn):
 
 
 def _insurance(turn):
+    if ports.domain_status(turn.patient, "insurance") != ports.AVAILABLE:
+        return None              # see _bill
     p, mock = turn.patient, PATIENT.get(turn.patient["id"], {})
     status = mock.get("insurance") or f"{p.get('insurance_status')}. {p.get('insurance_detail') or ''}".strip()
     parts = [f"**Insurance:** {status}"]
@@ -261,6 +267,10 @@ def _record(turn, topic):
         ap = turn.store.get_approved_content(p["id"], "discharge_instructions")
         body = ap["body"] if ap else "Follow the medicines, diet and wound care exactly as written on your signed discharge summary. The nurse goes through it with you before you leave."
         return "DISCHARGE_INSTRUCTIONS", body
+    # Invented per-patient mock text must never stand in for a data domain this hospital cannot provide (ADR-008/011).
+    domain = {"waiting": "visit", "report": "diagnostics", "admission": "inpatient", "discharge": "discharge"}.get(topic)
+    if domain and ports.domain_status(p, domain) != ports.AVAILABLE:
+        return None
     status = {"followup": "FOLLOWUP_INFORMATION", "discharge": "DISCHARGE_STATUS", "report": "DIAGNOSTICS_UPDATE", "update": "FAMILY_UPDATE",
               "waiting": "WAITING_UPDATE", "admission": "ADMISSION_INFO"}[topic]
     key = {"waiting": "queue"}.get(topic, topic)
@@ -368,7 +378,7 @@ def answer(turn, intent: str, verified: bool):
         if guess:
             turn.store.audit(turn.patient["id"], turn.conv_id, None, "system", "routing.llm_topic", {"topic": guess})
             if guess == "medical":
-                turn.open("clinical_question", intent, assigned_to="Treating doctor / specialist")
+                turn.open("clinical_question", intent)
                 return "CLINICAL_ESCALATION", say(turn.lang, "clinical", ack=turn.last_ack)
             return _topic(turn, guess, verified, intent)
     return None

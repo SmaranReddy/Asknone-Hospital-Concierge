@@ -15,13 +15,14 @@ import re
 from typing import List
 
 from . import demo, nlu, tariff
-from .constants import DEMO_HOSPITAL_INFO
+from . import hospital_config
+from . import llm_client
 from .memory import llm_enabled
 from .replies import EMERGENCY_EN
 
 FACTS = [
     "This is a DEMO of a multi-super-specialty hospital with synthetic data. No real hospital systems are connected.",
-    DEMO_HOSPITAL_INFO["directions"],
+    "{directions}",          # filled from the active hospital manifest (ADR-008)
     "Listed demo rates (first visit; not a quote, the final charge depends on what the doctor orders): General Medicine consultation Rs 800; "
     f"specialist consultations Rs {tariff.specialist_range()[0]:,} to Rs {tariff.specialist_range()[1]:,} depending on the department; ECG Rs 600; MRI brain (plain) Rs 8,500; health checks Rs 2,500 to Rs 7,500. "
     "For any other price, say it is not loaded here and suggest the hospital front desk.",
@@ -61,10 +62,14 @@ def tone_prompt() -> str:
     return text or _FALLBACK_TONE
 
 
+def _directions() -> str:
+    return hospital_config.active().hospital_info["directions"] or "Directions are not loaded here: say so and suggest the front desk."
+
+
 def system_prompt() -> str:
-    facts = FACTS
+    facts = [f.replace("{directions}", _directions()) for f in FACTS]
     if demo.enabled():      # the mock hospital information replaces the "not loaded" line
-        facts = [f for f in FACTS if not f.startswith(("Listed demo rates", "Not loaded"))] + [FACTS[2].split(" For any other price")[0]] + demo.all_hospital_facts()
+        facts = [f for f in facts if not f.startswith(("Listed demo rates", "Not loaded"))] + [FACTS[2].split(" For any other price")[0]] + demo.all_hospital_facts()
     return tone_prompt() + "\n\n" + SCOPE.format(facts="\n".join(f"- {f}" for f in facts))
 
 
@@ -101,7 +106,7 @@ def cache_history(msgs: list) -> list:
 def reply_is_safe(reply: str) -> bool:
     low = reply.lower()
     return bool(reply.strip()) and not _DOSAGE.search(reply) and not any(p in low for p in _UNSAFE_PHRASES) \
-        and not _EMOJI.search(reply) and len(reply) < 1200
+        and not _EMOJI.search(reply) and len(reply) < 1200 and not reply.lstrip().startswith(("{", "[", "```"))
 
 
 def _tidy(reply: str, user_text: str) -> str:
@@ -116,24 +121,22 @@ def _fallback(text: str) -> str:
     if demo.enabled() and (info := demo.hospital_info(t)):
         return info
     if re.search(r"direction|where is|how (do|to) (i )?(get|reach|find)|address|location|entrance|opd|registration|पता|कहाँ", t):
-        return DEMO_HOSPITAL_INFO["directions"]
+        return _directions()
     return GENERIC
 
 
 def _ask_claude(text: str, history: List[dict]) -> str:
-    import anthropic  # optional dependency, see requirements-llm.txt
-    client = anthropic.Anthropic(timeout=15.0, max_retries=0)
     msgs = [{"role": m["role"], "content": m["content"][:1000]} for m in window(list(history)) if m["role"] in ("user", "assistant")]
     while msgs and msgs[0]["role"] != "user":
         msgs.pop(0)
     msgs = [m for i, m in enumerate(msgs) if i == 0 or m["role"] != msgs[i - 1]["role"]]  # roles must alternate
     if not msgs or msgs[-1]["role"] != "user" or msgs[-1]["content"] != text[:1000]:
         msgs.append({"role": "user", "content": text[:1000]})
-    resp = client.messages.create(model=os.environ.get("ASKNONE_LLM_MODEL", "claude-sonnet-5-5"), max_tokens=300,
+    resp = llm_client.call("visitor.answer", 15.0, model=llm_client.main_model(), max_tokens=2048,   # Sonnet 5.5 always thinks; leave room so replies are not cut off (rejected if they are)
                                   output_config={"effort": "low"},          # chat: less thinking, fewer billed output tokens
                                   # breakpoint on the system block only: history slides, the ~2K-token prompt is identical every call
                                   system=[{"type": "text", "text": system_prompt(), "cache_control": {"type": "ephemeral"}}], messages=cache_history(msgs))
-    return "".join(getattr(b, "text", "") for b in resp.content).strip()
+    return "" if resp is None else llm_client.text_of(resp)
 
 
 def answer(text: str, history: List[dict] = ()) -> dict:

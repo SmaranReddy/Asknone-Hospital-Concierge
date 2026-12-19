@@ -1,4 +1,4 @@
-"""Reopening the chat starts fresh; stored history is kept for staff but not shown. Synthetic data only."""
+"""Reopening the chat starts fresh unless the thread holds a live request; stored history is kept for staff. Synthetic data only."""
 from tests.helpers import Base
 
 
@@ -21,13 +21,19 @@ class Reopen(Base):
         a = self.store.conversation_to_open(self.pid)
         self.assertEqual(self.store.conversation_to_open(self.pid), a)
 
-    def test_open_request_does_not_force_the_old_thread_open(self):
+    def test_open_request_reopens_its_thread(self):
+        # Changed during integration (ADR-004): staff accept and reply in the thread that holds the request, so a fresh chat would
+        # hide their reply and let the AI answer while a person owns the issue. Idle threads still open fresh (tests above).
         r = self.send("I'd like to talk to a human")
         self.assertTrue(r["handoff_id"])
+        self.assertEqual(self.store.conversation_to_open(self.pid), self.conv)
+        self.store.accept_handoff(r["handoff_id"], "Asha (demo)")
+        self.store.resolve_handoff(r["handoff_id"], "Asha (demo)", "done")
+        self.assertEqual(self.store.conversation_to_open(self.pid), self.conv)      # still awaiting the family's "yes"
+        self.send("yes")
         fresh = self.store.conversation_to_open(self.pid)
-        self.assertNotEqual(fresh, self.conv)                          # history hidden; the Continue option brings it back
+        self.assertNotEqual(fresh, self.conv)                                     # loop closed: back to a fresh chat
         self.assertEqual(self.store.previous_conversation(self.pid, fresh)["id"], self.conv)
-        self.assertTrue(self.store.open_handoffs_for_conversation(self.conv))
 
     def test_new_conversation_keeps_the_topic_and_slots_but_not_the_messages(self):
         self.send("I'd like to book a cardiology appointment")
