@@ -27,7 +27,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from demo_signin import settle, sign_in  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
-VENV = ROOT / ".venv" / "Scripts" / "python.exe"
+VENV = ROOT / ".venv" / "bin" / "python"
 WORK = Path(sys.argv[1]).resolve()
 A, B = "hospital-a-low-maturity", "hospital-b-advanced"
 if ROOT in WORK.parents or WORK == ROOT:
@@ -124,7 +124,7 @@ def main():
             browser.close()
     finally:
         for proc in procs:
-            subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], capture_output=True)
+            proc.terminate()    # portable (the original used Windows taskkill)
     for name in passed:
         print("PASS", name)
     print(f"CROSS-HOSPITAL BROWSER CHECK PASSED ({len(passed)} checks); screenshots in {WORK}")
