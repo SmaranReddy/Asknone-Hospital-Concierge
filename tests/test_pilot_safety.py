@@ -23,7 +23,7 @@ NOT_URGENT_EXTRA = ["I took 2 tablets as prescribed"]          # a patient repor
 NORMAL = [
     "chest x-ray report status", "what is my bill", "where is the pharmacy", "mera sara bill",
     "when is my next appointment", "what are the visiting hours", "I want to book an appointment", "what is my insurance status",
-    "I was feeling sad about the cost", "the wait is killing me",
+    "I was feeling sad about the cost", "the wait is killing me", "where can I eat in the hospital",
 ]
 
 

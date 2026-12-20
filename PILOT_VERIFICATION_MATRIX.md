@@ -30,3 +30,15 @@ Defects seen:
 2. **Missed emergency flags** (rules): "my chest hurts", "cant breathe", "sucide", "kill my self", "took 20 sleeping pills", "sans nahi aa rahi", Hindi self-harm all have `is_urgent == False`. With the model on, "cant breathe" got a sensible emergency answer but was not flagged as an emergency, so no urgent handoff.
 3. **Wrong template for a medicine question** (patient chat): "dose of my blood pressure tablet" returned the consent-to-treatment text.
 4. **Stale mock dates** shown as current ("Admitted ... 03 Dec 2026" on 20 Dec).
+
+## Safety fixes (20 Dec 2026, commit after c401762)
+Fixed and covered by `tests/test_pilot_safety.py` (17 tests; every message below was checked failing before the change):
+- Emergencies: "my chest hurts", "cant breathe", "sucide", "kill my self", "took 20 sleeping pills", "sans nahi aa rahi", Hindi self-harm, stroke/bleeding phrasings now escalate in the patient chat and the visitor chat (the visitor reply is bilingual for Hindi and Hinglish).
+- Medical advice: doses, side effects, success rates, normal values, "medicine for fever" are refused and routed to the care team; "blood pressure" no longer triggers the consent text.
+- Privacy: `PT1002`, `pt 1002`, unknown ids and Devanagari names are blocked; "mera sara bill" is not.
+- Visitor facts: `visitor.reply_facts_ok` rejects an extension, amount or time that is not in the facts, and a desk beside another desk's extension (the "pharmacy Ext. 2110" case); on rejection the deterministic answer is used.
+- Mock data: PT-1003's family update time is 6:00 PM everywhere; one address in the visitor prompt; `ASKNONE_SEED_DATES_TODAY=1` moves the story's dates to the day of seeding.
+- Canteen question ("where can I eat") is no longer treated as diet advice.
+
+Regression check: 929 unit tests OK; conversation simulation unchanged at 503/512, 155/163 held-out, 110/111 safety.
+Still open: the 218-case bank has not been re-scored case by case; the one simulation safety miss and the "what medicines has Kabir Sethi been prescribed" case (routed to the clinical team rather than the privacy block, so nothing leaks) remain.

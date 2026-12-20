@@ -147,6 +147,7 @@ _INTERPRET = re.compile(r"\b(report|scan|results?|x-?ray|mri|ct|blood test|lab|b
 
 
 def has_strong_clinical_text(t: str) -> bool:
+    t = re.sub(r"where (can|do|should|could) (i|we) eat|where to eat", " ", t)         # a canteen question, not diet advice (\"can i eat\")
     return any(term in t for term in CLINICAL_DECISION_TERMS if term not in WEAK_CLINICAL) or bool(_INTERPRET.search(t)) or any(re.search(p, t) for p in CLINICAL_PATTERNS)
 
 
