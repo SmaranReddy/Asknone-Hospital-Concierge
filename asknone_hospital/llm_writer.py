@@ -11,7 +11,7 @@ from typing import List, Optional
 
 from . import llm_client
 from .memory import llm_enabled
-from .visitor import _tidy, cache_history, reply_is_safe, tone_prompt, window
+from .visitor import _tidy, cache_history, new_clinical_labels, reply_is_safe, tone_prompt, window
 
 SCOPE = """## This chat
 You are writing the reply for a verified patient or family member. You are given the patient's latest message and a DRAFT that holds the
@@ -49,8 +49,54 @@ def grounded(reply: str, *sources: str) -> bool:
     return _digits(reply) <= allowed
 
 
-def rewrite(draft: str, text: str, messages: List[dict], lang: str, after: str = "") -> Optional[str]:
-    """The model's wording of `draft`, or None when disabled, unavailable or not trustworthy."""
+# Weekdays and dates are checked against the draft and earlier replies only, never the patient's message (pilot K07: they typed
+# "monday", the model wrote "Mon 22 Dec 2026" for a Tuesday). Case-sensitive, so "may", "sun" and "sat" as words are not dates.
+_WEEKDAY = r"\b(Mon|Tue|Wed|Thu|Fri|Sat|Sun)(day|s|sday|nesday|rsday|urday|r|rs)?\b|(सोम|मंगल|बुध|गुरु|बृहस्पति|शुक्र|शनि|रवि)वार"
+_HI_DAY = {"सोम": "mon", "मंगल": "tue", "बुध": "wed", "गुरु": "thu", "बृहस्पति": "thu", "शुक्र": "fri", "शनि": "sat", "रवि": "sun"}
+_MON = r"(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*"
+_HI_MON = {"जनवरी": "jan", "फ़रवरी": "feb", "फरवरी": "feb", "मार्च": "mar", "अप्रैल": "apr", "मई": "may", "जून": "jun", "जुलाई": "jul",
+           "अगस्त": "aug", "सितंबर": "sep", "अक्टूबर": "oct", "नवंबर": "nov", "दिसंबर": "dec"}
+_DATE = rf"\b(\d{{1,2}})(?:st|nd|rd|th)? {_MON}|\b{_MON} (\d{{1,2}})\b|(?:(\d{{1,2}}) )?({'|'.join(_HI_MON)})"
+_TITLED = re.compile(r"\b(?:Dr|Mr|Mrs|Ms|Miss|Sr|Shri|Smt)\.? ([A-Z][a-z]+)|\b([A-Z][a-z]{2,}) (?:ji|जी)\b")
+
+
+def _days(s: str, flags=0) -> set:
+    return {(m.group(1) or "")[:3].lower() or _HI_DAY[m.group(3)] for m in re.finditer(_WEEKDAY, s, flags)}
+
+
+def _dates(s: str, flags=0) -> set:
+    """(day or "", month) pairs; Hindi month names map to the English three-letter month."""
+    out = set()
+    for m in re.finditer(_DATE, s, flags):
+        if m.group(6):
+            out.add((m.group(5) or "", _HI_MON[m.group(6)]))
+        else:
+            out.add((m.group(1) or m.group(4) or "", (m.group(2) or m.group(3))[:3].lower()))
+    return out
+
+
+def adds_calendar(reply: str, *sources: str) -> bool:
+    src = " ".join(sources)
+    have = _dates(src, re.I)
+    months = {mon for _d, mon in have}
+    # a date without a day number only needs its month in the sources
+    dates_ok = all((d, mon) in have if d else mon in months for d, mon in _dates(reply))
+    return not (_days(reply) <= _days(src, re.I) and dates_ok)
+
+
+def adds_person(reply: str, allowed: str, others=()) -> bool:
+    """A titled name ("Dr. Mehta", "Sethi ji") or another patient's name in the reply that the draft and the record do not hold."""
+    low = allowed.lower()
+    names = {(m.group(1) or m.group(2)).lower() for m in _TITLED.finditer(reply)}
+    for full in others:
+        names |= {tok.lower() for tok in full.split() if len(tok) >= 3 and (re.search(rf"\b{re.escape(tok)}\b", reply, re.I) if tok.isascii() else tok in reply)}
+    return any(n not in low for n in names)
+
+
+def rewrite(draft: str, text: str, messages: List[dict], lang: str, after: str = "", record: str = "", others=()) -> Optional[str]:
+    """The model's wording of `draft`, or None when disabled, unavailable or not trustworthy.
+
+    record: the patient's own name and family contact (names the reply may use); others: other patients' names it must never add."""
     if not llm_enabled():
         return None
     try:
@@ -77,7 +123,10 @@ def rewrite(draft: str, text: str, messages: List[dict], lang: str, after: str =
     asks = r"(shall|should) i[^.?!]{0,60}\bbook\b|(want|like) me to book"
     invents_offer = re.search(asks, reply or "", re.I) and "book" not in draft.lower()
     drops_offer = re.search(asks, draft, re.I) and "book" not in (reply or "").lower() and lang == "English"
-    ok = reply and not invents_offer and not drops_offer and not claims_booking and not leaks and not reply.startswith(("{", "[", "```")) and reply_is_safe(reply) and grounded(reply, draft, text, *(m["body"] for m in messages if m["sender"] == "assistant"))
+    earlier = [m["body"] for m in messages if m["sender"] == "assistant"]
+    invents = bool(reply) and (adds_calendar(reply, draft, after, *earlier) or new_clinical_labels(reply, draft, after)
+                               or adds_person(reply, " ".join([draft, after, record, *earlier]), others))
+    ok = reply and not invents and not invents_offer and not drops_offer and not claims_booking and not leaks and not reply.startswith(("{", "[", "```")) and reply_is_safe(reply) and grounded(reply, draft, text, *(m["body"] for m in messages if m["sender"] == "assistant"))
     if not ok:
         llm_client.note_rejected("llm_writer.rewrite", "failed validation")   # template sent instead
     return reply if ok else None

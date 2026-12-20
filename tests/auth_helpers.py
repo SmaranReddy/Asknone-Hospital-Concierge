@@ -52,7 +52,7 @@ def otp_sign_in(at, patient_id):
     return at
 
 
-SUPERVISOR = "ST-012"            # Rahul Verma (demo): supervisor of the demo hospital (any team, scheduler, audit)
+SUPERVISOR = "ST-012"            # Harish Bhatt (demo): supervisor of the demo hospital (any team, scheduler, audit)
 
 
 def mint_staff_token(staff_id=SUPERVISOR, db_path=None) -> str:

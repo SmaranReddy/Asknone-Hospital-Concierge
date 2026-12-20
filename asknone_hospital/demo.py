@@ -11,14 +11,21 @@ import os
 import re
 
 from . import llm_router, ports, scheduling, tariff
+from .constants import BILL_DISPUTE_PATTERN
 from .demo_data import HOSPITAL, PATIENT
 from .replies import say
 
 FRONT_DESK = "Front desk"
 # Intents the demo never takes over: the normal rules forward these to the right people.
-KEEP = {"urgent", "deterioration", "consent", "treatment_decision", "clinical_question", "symptom_report", "missed_medicine", "human",
+KEEP = {"urgent", "deterioration", "consent", "treatment_decision", "clinical_question", "symptom_report", "missed_medicine", "missed_checkin", "human",
         "complaint", "distress", "conflicting", "checkin_report"}
 STAFF_ONLY = r"negotiat\w*|waive|discount|concession|bargain|reduce (the |my )?(bill|charges?|cost)|lower (the |my )?(bill|charges?)|छूट|माफ़|माफ कर|kam kar|ambulance|एम्बुलेंस"
+# PATIENT_JOURNEY.md "Bring in a person when": the demo never answers these from mock data, the rules open the owned request
+# (insurer rejects/cuts, affordability, cost dispute or overrun, pharmacy/transport to arrange, a long insurance wait, a missed check-in).
+NEEDS_PERSON = (r"\b(reject\w*|declin\w*|denied)\b|\bcut\b.{0,20}\b(amount|approval|claim)|\b(can'?t|cannot|unable to|not able to) afford|"
+                r"financial (help|assistance|difficulty|trouble)|पैसे नहीं|खर्च नहीं उठा|paise nahi|" + BILL_DISPUTE_PATTERN + "|"
+                r"\barrange\b.{0,40}\b(medicines?|pharmacy|car|cab|taxi|transport|vehicle)|\b(car|cab|taxi|transport|vehicle) to take (me|him|her|us) home|"
+                r"\b(\d+|two|three|four|five|six) (hours?|hrs)\b.{0,40}\b(nobody|no one)\b")
 BOOKING = (r"\b(book|reschedule|cancel|postpone)\b|\b(want|need|would like|wanna) (to (see|meet|consult|visit)|(an? )?(appointment|slot|consultation))|"
            r"\bappointment (with|for)\b|\b(fix|get|make) (me )?(an? )?appointment|अपॉइंटमेंट (बुक|चाहिए|लेना)|appointment (chahiye|book|lena)|दिखाना है|dikhana hai")
 WANTS_VISIT = (BOOKING + r"|\bappt\b|\b(see|meet|consult)\b.{0,20}\b(dr|doctor|specialist|\w+(ologist|iatrician))\b|\b(see|meet) dr\b|"
@@ -327,7 +334,7 @@ def answer(turn, intent: str, verified: bool):
         return _smalltalk(turn, "who")
     # "will someone call me after discharge" is a question about follow-up, not a request for a person now
     after_discharge = intent == "human" and re.search(r"\b(will|would|does|do) (someone|anyone|somebody|you|they)\b.{0,20}\b(call|contact).{0,30}after (the |my )?discharge", t)
-    if (intent in KEEP and not after_discharge) or re.search(STAFF_ONLY, t):
+    if (intent in KEEP and not after_discharge) or re.search(STAFF_ONLY, t) or re.search(NEEDS_PERSON, t):
         return None
     booking = bool(re.search(WANTS_VISIT, t)) and not re.search(f"{MY_APPT}|{WAIT_QUESTION}", t)
     asks_price = bool(re.search(PRICE_WORDS, t))

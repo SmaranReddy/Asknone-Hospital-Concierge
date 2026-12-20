@@ -170,7 +170,7 @@ class Authorisation(_Base):
             with self.assertRaises(StaffForbidden):
                 act()
         # The Store checks the id too, inside its transaction: a matching display name is not enough.
-        self.assertFalse(self.store.human_reply(h["id"], "Rahul Verma (demo)", "spoof", reviewer_id="ST-013"))
+        self.assertFalse(self.store.human_reply(h["id"], "Harish Bhatt (demo)", "spoof", reviewer_id="ST-013"))
         self.assertTrue(owner.reply(h["id"], "I am on it."))
         self.assertTrue(owner.resolve(h["id"], "done"))
         acts = [json.loads(e["details"])["action"] for e in self.events("staff.action")]
@@ -259,7 +259,7 @@ class StaffSignInUi(unittest.TestCase):
             at.button(key="staff_login_verify").click().run()
             self.assertFalse(at.exception, [e.value for e in at.exception])
             self.assertEqual(len(at.metric), 5)                                    # the console, as the signed-in supervisor
-            self.assertTrue(any("Rahul Verma (demo)" in m.value for m in at.sidebar.markdown))
+            self.assertTrue(any("Harish Bhatt (demo)" in m.value for m in at.sidebar.markdown))
 
 
 if __name__ == "__main__":

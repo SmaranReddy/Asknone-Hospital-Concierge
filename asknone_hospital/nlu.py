@@ -8,8 +8,9 @@ from typing import Optional
 
 from .constants import (
     URGENT_TERMS, URGENT_PATTERNS, URGENT_EXTRA_PATTERNS, CLINICAL_PATTERNS, DETERIORATION_TERMS, CLINICAL_DECISION_TERMS, APPROVED_INSTRUCTION_PATTERNS,
-    CONSENT_TERMS, INJECTION_PATTERNS,
+    CONSENT_TERMS, INJECTION_PATTERNS, HINDI_SAFETY_CUES,
 )
+import unicodedata
 from . import hospital_config
 
 WEAK_CLINICAL = {"which medicine", "what medicine", "which treatment", "best treatment", "treatment recommendation"}
@@ -30,6 +31,7 @@ INTENT_PATTERNS = {
     "distress": [r"\b(scared|frightened|terrified|panick\w*|anxious|distress\w*|overwhelmed|can't cope|cannot cope|helpless|crying|desperate)\b", r"घबरा", r"डर लग", r"परेशान", r"ghabra"],
     "checkin_report": [r"\b(feeling|feel|doing) (fine|better|good|okay|ok|well)\b", r"\b(i am|i'm|we are) (fine|okay|ok|better|well|good)\b", r"\b(took|taken|had) (all )?(my|his|her) (medicine|medicines|tablets)\b",
                        r"\bno (fever|pain|bleeding|swelling|vomiting|problem|problems|issue|issues|complaints?)\b", r"मैं ठीक", r"ठीक हूँ", r"ठीक हूं", r"बेहतर महसूस", r"theek hoon", r"theek hun"],
+    "missed_checkin": [r"\b(missed|forgot|skipped|couldn'?t do|did ?n'?t do|did not do)\b.{0,25}\bcheck.?ins?\b", r"चेक.?इन.{0,15}(छूट|नहीं (किया|हुआ))", r"check.?in (miss|chhut)"],
     "missed_medicine": [r"\b(missed|forgot|skipped|didn't take|did not take|haven't taken|have not taken)\b.{0,30}\b(medicine|medicines|dose|doses|tablet|tablets|cycle|dialysis)\b",
                         r"दवा (छूट|नहीं ली)", r"dawa nahi li"],
     "symptom_report": [r"\b(fever|temperature|vomit\w*|nausea|swelling|swollen|wound|stitch\w*|dizzy|dizziness|pain|bleeding|rash|infection|diarrh\w*|headache|cough|not feeling well|feeling unwell|unwell|pus|discharge from)\b",
@@ -115,14 +117,22 @@ def normalize(text: str) -> str:
 # ----------------------------------------------------------------------------- safety
 def _canon_urgent(t: str) -> str:
     """Spelling the fixed lists do not need to know: "can't" and "can’t" -> "cant", "can not" -> "cannot", "my self" -> "myself"."""
-    t = re.sub(r"['’`]", "", t)
+    t = unicodedata.normalize("NFC", re.sub(r"['’`]", "", t))     # one spelling of nukta letters (ढ़ = ढ + ़) for text and patterns
     return re.sub(r"\bcan not\b", "cannot", t).replace("my self", "myself")
+
+
+_URGENT_EXTRA = [re.compile(unicodedata.normalize("NFC", p)) for p in URGENT_EXTRA_PATTERNS]
 
 
 def is_urgent_text(t: str) -> bool:
     c = _canon_urgent(t)
     return (any(term in t for term in URGENT_TERMS) or any(re.search(p, t) for p in URGENT_PATTERNS)
-            or any(re.search(p, c) for p in URGENT_EXTRA_PATTERNS))
+            or any(p.search(c) for p in _URGENT_EXTRA))
+
+
+def hindi_safety_cues(text: str) -> bool:
+    """Devanagari or romanised Hindi: a safety reply (emergency, clinical refusal) then carries Hindi as well as English."""
+    return detect_language(text) == "Hindi" or bool(HINDI_SAFETY_CUES & set(re.findall(r"[a-z]+", normalize(text))))
 
 
 def is_deterioration_text(t: str) -> bool:
@@ -327,6 +337,8 @@ def other_patient_mentioned(text: str, own: dict, all_patients: list, staff_cont
     for num in _PATIENT_ID.findall(t):                     # PT-1002, PT1002, "pt 1002", and ids that do not exist
         if not own_num or num != own_num.group(1):
             return by_num.get(num) or {"id": f"PT-{num}", "name": "unknown"}
+    own_patient = set(normalize(own["name"]).split()) | set(normalize(own.get("family_contact") or "").split())
+    staffless = _without_staff(t, contacts)
     for p in all_patients:
         if p["id"] == own["id"]:
             continue
@@ -338,7 +350,26 @@ def other_patient_mentioned(text: str, own: dict, all_patients: list, staff_cont
         first = normalize(p["name"]).split()[0]
         if first not in own_tokens and first not in COMMON_WORD_NAMES and re.search(r"\b" + re.escape(first) + r"\b", t) and len(first) >= 3:
             return p
+        # Surname alone ("Sethi ka bill", pilot D16), after staff and doctors are taken out of the text ("Dr Nisha Verma", "Sneha Iyer").
+        # shortcut: an untitled surname shared with staff is still read as the patient's; real hospitals need patient ids.
+        last = normalize(p["name"]).split()[-1]
+        hi_last = [n.split()[-1] for n in hi if " " in n]
+        # Devanagari has no \b for its vowel signs: a whole word only, so "खान" (Khan) is not found inside "खाना" (food).
+        if last not in own_patient and len(last) >= 3 and (re.search(r"\b" + re.escape(last) + r"\b", staffless)
+                                                           or any(re.search(rf"(?<![\u0900-\u097f]){h}(?![\u0900-\u097f])", staffless) for h in hi_last)):
+            return p
     return None
+
+
+def _without_staff(t: str, contacts) -> str:
+    """The text with titled names ("dr iyer", "sr. latha menon") and full staff/doctor names removed."""
+    from .scheduling import DOCTORS             # lazy: scheduling is not needed for the rest of nlu
+    t = re.sub(r"\b(dr|doctor|sr|sister|nurse)\b\.? ?[a-z]+( [a-z]+)?|(डॉ|डॉक्टर|डा)\.? ?[\u0900-\u097f]+( [\u0900-\u097f]+)?", " ", t)
+    for name in [d[1] for d in DOCTORS] + list(contacts):
+        full = normalize(re.sub(r"\(.*?\)|^(dr|sr)\.\s*", "", name, flags=re.I))
+        if " " in full:
+            t = t.replace(full, " ")
+    return t
 
 
 # ----------------------------------------------------------------------------- summary (deterministic; never invents)

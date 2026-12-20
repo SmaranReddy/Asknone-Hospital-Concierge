@@ -238,12 +238,12 @@ class UiAppTest(unittest.TestCase):
         self.assertTrue([b for b in self.at.button if (b.key or "").startswith("chip_")])        # AI still active: suggestions offered
         self.staff_click("accept_")
         md = self.markdown()
-        self.assertIn("Rahul Verma (demo) has joined the conversation", md)      # the signed-in staff member (ADR-009), not a typed name
+        self.assertIn("Harish Bhatt (demo) has joined the conversation", md)      # the signed-in staff member (ADR-009), not a typed name
         self.assertIn("AskNone is paused", md)
         self.assertFalse([b for b in self.at.button if (b.key or "").startswith("chip_")])       # a person owns it: no AI suggestions
         self.staff_reply("Hello from the desk.")
         self.assertIn("Hello from the desk.", self.bodies())
-        self.assertIn("<b>Rahul Verma (demo)</b>", self.bodies())                                   # staff author shown on the message
+        self.assertIn("<b>Harish Bhatt (demo)</b>", self.bodies())                                   # staff author shown on the message
         self.staff_click("return_")
         self.assertIn("back with AskNone", self.markdown())
         self.assertIn("AI coordination active", self.markdown())

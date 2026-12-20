@@ -284,6 +284,9 @@ T = {
     "symptom": {
         "en": "I'm sorry you're not feeling well. I can't assess symptoms, so I've asked a nurse to call you back. Don't wait for the callback if it's severe or getting worse. For breathing trouble, chest pain or heavy bleeding, call emergency services now.",
         "hi": "आपकी तबीयत ठीक नहीं है, इसका खेद है। मैं लक्षणों का आकलन या इलाज की सलाह नहीं दे सकता। मैंने नर्स से आपको वापस कॉल करने को कहा है। यदि स्थिति गंभीर है, बिगड़ रही है, या सांस, सीने में दर्द या ज़्यादा खून बहने से जुड़ी है, तो अभी अस्पताल की इमरजेंसी टीम या स्थानीय आपातकालीन सेवा से संपर्क करें — कॉलबैक का इंतज़ार न करें।"},
+    "missed_checkin": {
+        "en": "Thanks for letting me know. I've asked the care navigator to call you and catch up on the check-in.{ack} If you feel worse in the meantime, call the hospital emergency team or your local emergency number.",
+        "hi": "बताने के लिए धन्यवाद। मैंने केयर नैविगेटर से आपको कॉल करके चेक-इन पूरा करने को कहा है।{ack} अगर इस बीच तबीयत बिगड़े तो अस्पताल की इमरजेंसी टीम या स्थानीय आपातकालीन सेवा से संपर्क करें।"},
     "missed_med": {
         "en": "Thanks for telling me. I can't advise on missed medicines, so I've noted it and asked the care team to call you.{ack}",
         "hi": "बताने के लिए धन्यवाद। छूटी दवाओं के बारे में क्या करना है, यह मैं नहीं बता सकता। मैंने इसे दर्ज किया है और केयर नैविगेटर से आपको कॉल करने को कहा है।{ack}"},

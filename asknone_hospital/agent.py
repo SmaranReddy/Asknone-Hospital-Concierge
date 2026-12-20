@@ -10,7 +10,7 @@ import re
 from datetime import datetime, timezone
 from typing import Optional
 
-from .constants import OPEN_STATUSES, JOURNEY_STAGES
+from .constants import OPEN_STATUSES, JOURNEY_STAGES, BILL_DISPUTE_PATTERN
 from . import nlu, memory, llm_router, llm_writer, scheduling, tariff, demo, ports
 from .nlu import normalize, classify_intent, detect_language, extract_slots, make_summary, fmt_due
 from .replies import say, sub, team_name, EMERGENCY_EN, EMERGENCY_HI, T
@@ -34,7 +34,8 @@ INS_COVER_RE = re.compile(r"\b(cover|covered|covers|coverage|eligib\w*|exclusion
 INS_DELAY_RE = re.compile(r"still (waiting|pending|not)|no (update|news|response|reply)|not heard|stuck|waiting (for|since)|\d+ (hours|days)|hours|delay\w*|not settled|unsettled|taking (too )?long|अब तक|इंतज़ार|इंतजार")
 COST_ADJUST_RE = re.compile(r"negotiat\w*|waive|discount|concession|reduce (the )?(bill|charges?|cost)|lower (the )?(bill|charges?)|cheaper|bargain|माफ़|माफ|छूट|कम कर")
 COST_DISPUTE_RE = re.compile(r"\b(why|difference|dispute|unexpected|wrong charge|extra charge|explain the bill|higher than|more than|bill shock|exceed\w*|overcharg\w*|surprise)\b|क्यों|ज़्यादा|ज्यादा")
-ESCALATION_TRIGGERS = (INS_PREAUTH_RE, INS_REJECT_RE, INS_ENHANCE_RE, INS_COVER_RE, INS_DELAY_RE, COST_ADJUST_RE, COST_DISPUTE_RE)
+BILL_DISPUTE_RE = re.compile(BILL_DISPUTE_PATTERN)
+ESCALATION_TRIGGERS = (BILL_DISPUTE_RE, INS_PREAUTH_RE, INS_REJECT_RE, INS_ENHANCE_RE, INS_COVER_RE, INS_DELAY_RE, COST_ADJUST_RE, COST_DISPUTE_RE)
 # Handlers that always open a handoff: their messages are routed on the patient's own words only.
 ALWAYS_ESCALATE = {"afford", "conflicting", "multidisciplinary"}
 # Complaint department -> the handoff type whose route (in the hospital manifest) names the team that handles that department.
@@ -199,7 +200,7 @@ def handle_message(store, patient, conversation_id: str, text: str, role: Option
         if urgent:
             kind = "urgent_safety_escalation" if nlu.is_urgent_text(t) else "patient_deterioration"
             h, created = turn.open(kind, "urgent")
-            body = say(lang, "urgent", ref_part=_refpart(lang, h["id"])) if kind == "urgent_safety_escalation" \
+            body = _say_safety(lang, text, "urgent", ref_part=_refpart(lang, h["id"])) if kind == "urgent_safety_escalation" \
                 else say(lang, "deterioration", ref=h["id"])
             notice = say(lang, "queued_urgent_note") + body
             store.append_message(conversation_id, "system", notice)
@@ -288,7 +289,11 @@ def _humanize(store, turn, status, reply):
         return reply
     if status == "GENERAL_COORDINATION" and turn.ctx.get("offered_slot"):
         return reply                     # a booking offer was pending and this message was not understood: keep the fixed fallback, never improvise
-    new = llm_writer.rewrite(reply, turn.text, store.list_messages(turn.conv_id), turn.lang, tail)
+    p = turn.patient
+    others = [tok for q in store.list_patients() if q["id"] != p["id"] for n in (q["name"], *nlu.DEVANAGARI_NAMES.get(q["id"], ()))
+              for tok in n.split() if tok.lower() not in nlu.COMMON_WORD_NAMES]          # "sara" = "all": a word, not only a name
+    new = llm_writer.rewrite(reply, turn.text, store.list_messages(turn.conv_id), turn.lang, tail,
+                             record=f"{p['name']} {p.get('family_contact') or ''} {' '.join(nlu.DEVANAGARI_NAMES.get(p['id'], ()))}", others=others)
     if new and status == "APPOINTMENT_OFFERED" and (REFUSES_BOOKING.search(new) or "book" not in new.lower()):
         new = None                       # an offer must keep its booking question and never claim booking is impossible
     if new:
@@ -336,17 +341,24 @@ def _repeat_flow(turn, intent):
 
 
 # ======================================================================================= routing
+def _say_safety(lang, text, key, **kw):
+    """A safety reply. Romanised Hindi that detect_language reads as English ("sans nahi aa rahi") gets Hindi first, then English."""
+    if lang == "English" and nlu.hindi_safety_cues(text):
+        return say("Hindi", key, **{**kw, "ack": ""}) + "\n\n" + say("English", key, **kw)
+    return say(lang, key, **kw)
+
+
 def _danger(turn: Turn, intent: str):
     turn.ctx_updates.update(offered_slot=None, offered_alts=None)      # an "ok" after an emergency must not book an earlier offer
     if intent == "urgent":
         h, _ = turn.open("urgent_safety_escalation", intent)              # URGENT and a named team: enforced by the manifest floor
-        return "URGENT_ESCALATION", say(turn.lang, "urgent", ref_part=_refpart(turn.lang, h["id"]))
+        return "URGENT_ESCALATION", _say_safety(turn.lang, turn.text, "urgent", ref_part=_refpart(turn.lang, h["id"]))
     h, _ = turn.open("patient_deterioration", intent)
     return "DETERIORATION_ESCALATION", say(turn.lang, "deterioration", ref=h["id"])
 
 
 # Messages the model never rewords before routing: safety, a request for a person, and greetings.
-NO_REWRITE = {"symptom_report", "missed_medicine", "human", "complaint", "distress", "greeting", "checkin_report"}
+NO_REWRITE = {"symptom_report", "missed_medicine", "missed_checkin", "human", "complaint", "distress", "greeting", "checkin_report"}
 
 
 def _resolve_followup(turn: Turn, intent: str):
@@ -546,6 +558,8 @@ def _general(turn, intent):
 
 
 def _human(turn, intent):
+    if BILL_DISPUTE_RE.search(turn.t) and re.search(r"\b(bill|estimate|billing|charges?)\b|बिल", turn.t):
+        return _cost(turn, "cost")         # "the bill has gone over the estimate, I want someone from billing": the billing team, with the figures
     team = demo.FRONT_DESK if demo.enabled() else turn.patient["stage_owner"]
     h, created = turn.open("human_requested", intent, assigned_to=team)
     return "HANDOFF_PENDING", say(turn.lang, "human", team=team_name(turn.lang, h["assigned_to"]), ack=turn.last_ack)
@@ -563,7 +577,7 @@ def _treatment_decision(turn, intent):
 
 def _clinical(turn, intent):
     turn.open("clinical_question", intent)
-    return "CLINICAL_ESCALATION", say(turn.lang, "clinical", ack=turn.last_ack)
+    return "CLINICAL_ESCALATION", _say_safety(turn.lang, turn.text, "clinical", ack=turn.last_ack)
 
 
 def _symptom(turn, intent):
@@ -591,6 +605,11 @@ BOOKING_ASK = re.compile(r"\b(appointment|appt|book|booking|consultation|checkup
 def wants_new_booking(t: str) -> bool:
     """An explicit request for a NEW appointment (not cancelling, moving or asking about an existing one)."""
     return bool(BOOKING_ASK.search(t)) and not (CANCEL_RE.search(t) or RESCHEDULE_RE.search(t) or MINE_RE.search(t))
+
+
+def _missed_checkin(turn, intent):
+    turn.open("missed_followup", intent, reason="Patient/family reports a missed recovery check-in.")
+    return "MISSED_CHECKIN_ESCALATION", say(turn.lang, "missed_checkin", ack=turn.last_ack)
 
 
 def _missed_medicine(turn, intent):
@@ -710,7 +729,7 @@ def _cost(turn, intent):
     if COST_ADJUST_RE.search(t):
         turn.open("billing_adjustment_request", intent)
         return "COST_ADJUSTMENT_REQUEST", say(lang, "cost_adjust", ack=turn.last_ack)
-    priced = _price(turn)
+    priced = "" if BILL_DISPUTE_RE.search(t) else _price(turn)      # "I dispute this package price" disputes it, it does not ask it
     if priced:
         return "PRICE_INFORMATION", priced
     gated = _domain_gate(turn, "billing", intent)
@@ -719,7 +738,7 @@ def _cost(turn, intent):
     if p.get("estimate_inr") is None and p.get("running_bill_inr") is None:
         turn.open("billing_explanation", intent, reason="No estimate or bill is recorded for this patient.")
         return "COST_NOT_AVAILABLE", say(lang, "cost_none", ack=turn.last_ack)
-    dispute = bool(COST_DISPUTE_RE.search(t))
+    dispute = bool(COST_DISPUTE_RE.search(t) or BILL_DISPUTE_RE.search(t))
     inc, exc = f.get("package_inclusions"), f.get("package_exclusions")
     ins = p.get("insurance_status")
     reply = say(lang, "cost_info", estimate=_money(p.get("estimate_inr"), lang), bill=_money(p.get("running_bill_inr"), lang),
@@ -1283,7 +1302,7 @@ def _doctor_availability(turn, intent):
 
 HANDLERS = {
     "greeting": _greeting, "human": _human, "consent": _consent, "treatment_decision": _treatment_decision,
-    "clinical_question": _clinical, "symptom_report": _symptom, "missed_medicine": _missed_medicine,
+    "clinical_question": _clinical, "symptom_report": _symptom, "missed_medicine": _missed_medicine, "missed_checkin": _missed_checkin,
     "checkin_report": _checkin, "insurance": _insurance, "cost": _cost, "afford": _afford, "waiting": _waiting,
     "appointment": _appointment, "specialty_unclear": _specialty_unclear, "travel": _travel, "prep": _prep,
     "documents": _documents, "memory_note": _memory_note, "history": _history, "report_status": _waiting, "logistics_food": _logistics("food", "food"),

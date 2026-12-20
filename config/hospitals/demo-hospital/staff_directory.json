@@ -11,7 +11,8 @@
       "teams": [
         "Patient-relations executive",
         "Patient-relations executive / department coordinator",
-        "Language / interpreter support"
+        "Language / interpreter support",
+        "Front desk"
       ]
     },
     {
@@ -126,7 +127,7 @@
     },
     {
       "staff_id": "ST-012",
-      "display_name": "Rahul Verma (demo)",
+      "display_name": "Harish Bhatt (demo)",
       "roles": [
         "supervisor"
       ],

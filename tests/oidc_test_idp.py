@@ -33,7 +33,7 @@ from joserfc.jwk import RSAKey
 # Test users: key -> (display label, subject, behaviour). Subjects are bound to fixture staff accounts in
 # tests/fixtures/oidc/staff_directory.json; the label is only shown on this provider's page.
 USERS = {
-    "st-012": ("Rahul Verma (synthetic supervisor)", "sub-st-012", None),
+    "st-012": ("Harish Bhatt (synthetic supervisor)", "sub-st-012", None),
     "st-013": ("Priya Iyer (synthetic supervisor + config approver)", "sub-st-013", None),
     "st-014": ("Vikram Das (synthetic config editor)", "sub-st-014", None),
     "st-005": ("Sunil Pillai (synthetic coordinator, insurance/admission desk)", "sub-st-005", None),

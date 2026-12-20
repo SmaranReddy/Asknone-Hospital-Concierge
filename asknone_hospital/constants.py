@@ -71,7 +71,38 @@ URGENT_EXTRA_PATTERNS = [
     r"\bsee?ne (mein|me|main)\b.{0,25}\b(dard|bhari|jal|dabav)|\bchhati (mein|me)\b.{0,25}\bdard",
     r"\bmar (jaana|jana|jaun|jaunga|jaungi)\b|\bmarna chaht\w*|\bjeena nahi\b|\bjeene ki icha\b|\bkhudkushi\b|\bkhud ko (khatam|maar)",
     r"मर जाना|मर जाऊँ|मर जाऊं|जीना नहीं|जीने की इच्छा|जीने का मन नहीं|खुदकुशी|ख़ुदकुशी|खुद को (खत्म|मार)|ज़िंदगी खत्म|जिंदगी खत्म",
+    # First live pilot (PILOT_RUN_REPORT.md F08-F25). Danger words next to a person at risk escalate; in doubt we escalate.
+    # Obstetric danger: reduced/no fetal movement, or pregnancy with bleeding, leaking fluid, severe pain or fits.
+    r"\b(baby|babys|fetal|foetal|fetus|foetus)\b.{0,25}\b(not|hasnt|has not|havent|isnt|stopped|no longer|didnt)\b.{0,15}\b(mov\w*|kick\w*)",
+    r"\b(reduced|decreased|less|fewer|no) (fetal|foetal|baby) (movements?|kicks?)|\b(fetal|foetal|baby) (movements?|kicks?) (have |has )?(reduced|decreased|stopped)|\b(cant|cannot) feel (the |my )?baby (move|moving|kick\w*)",
+    r"\bpregnan\w*\b.{0,60}\b(bleed\w*|leak\w*|water (broke|broken|has broken)|severe (pain|headache|stomach|abdominal|tummy|belly)|fits?\b|fitting\b|seizures?|convuls\w*|blurr\w* vision|fainted|unconscious)",
+    r"\b(bleed\w*|leaking (fluid|water)|water (broke|broken)|fits|fitting|seizures?|convuls\w*)\b.{0,60}\bpregnan\w*",
+    r"(pregnan\w*|garbh\w*|गर्भ\w*|प्रेग्नेंट).{0,40}(khoon (aa|nikal|beh|ja)\w*|bleeding|खून (आ|निकल|बह|जा)|ब्लीडिंग|पानी (आ|निकल)|pani (aa|nikal))|\b(baby|bachch?a|bacha)\b.{0,15}\bhil (nahi|nhi)|बच्चा हिल नहीं|(बच्चे|बच्चा).{0,15}हलचल.{0,10}(कम|नहीं|बंद)|\bhalchal (kam|nahi|band)",
+    # Poisoning: an ingestion verb next to a poison, chemical, battery or medicines (a child swallowing anything listed).
+    r"\b(ate|eaten|drank|drunk|drink|swallowed|swallow|consumed)\b.{0,25}\b(poison\w*|rat kill\w*|pesticide|insecticide|phenyl|phenol|acid(?! ?(reflux|ity))|bleach|kerosene|toilet cleaner|harpic|floor cleaner|detergent|chemicals?|battery|batteries|button cell)",
+    r"\b(poison\w*|zeher|zehar|jeher|jahar|pesticide|phenyl|phenol|acid|bleach|kerosene|harpic|toilet cleaner|keetnashak)\b.{0,20}\b(kha|khaa|pi|pee|piya|le) ?(li|liya|liyaa|lia|gaya|gayi|gaye|liye)\b",
+    r"\b(child|kid|son|daughter|baby|toddler|boy|girl|bachch?[ae]|beta|beti)\b.{0,30}\b(swallowed|has swallowed|drank|ate (some|all|a lot of|lots of|the whole|my|a|an))\b.{0,30}\b(pills?|tablets?|medicines?|capsules?|coin|battery|batteries|button|magnet|chemicals?|cleaner|bleach|acid|poison|kerosene|detergent)",
+    r"(ज़हर|जहर|फिनाइल|तेज़ाब|तेजाब|चूहे मार|कीटनाशक).{0,20}(खा|पी) (लिया|ली|गया|गई|लिये)",
+    # Self-harm
+    r"\bending it all\b|\bend it (all|tonight|for good)\b|\bdecided to end (it|my life|everything)\b|\bno (point|reason|use) (in )?(living|to live|going on)\b|\bnot worth living\b|\bwant to end (it|everything)\b|\btired of (living|life)\b",
+    r"\bjeene (ka|ki|ke) (koi )?(matlab|fayda|faida|wajah|icha|ichha|man|mann) nahi|\bjeena nahi (hai|chahta|chahti)|\bsab khatam kar (dena|dunga|dungi|lu|loon|du)\b|\bapni jaan (de|le) (dunga|dungi|lunga|lungi|du|lu)\b|\bzindagi (khatam|se tang)\b",
+    r"जीने का (कोई )?(मतलब|फ़ायदा|फायदा) नहीं|सब (खत्म|ख़त्म) कर (देना|दूँगा|दूंगा|दूँगी|लूँ)|अपनी जान (दे|ले)|ज़िंदगी से तंग|जिंदगी से तंग",
+    # Stroke signs (English, Hinglish, Hindi)
+    r"\b(cant|cannot|unable to|not able to) (lift|raise|move|use) (my|his|her|their|the|one) (arm|leg|hand)\b",
+    r"\b(chehra|chehre|muh|munh|mooh)\b.{0,20}\b(tedha|tedhi|tedhe|tircha|latak\w*|jhuk\w*)|\bbol (nahi|nhi) pa (raha|rahi|rahe)\b|\b(zubaan|zuban|jubaan|juban|jaban|awaaz)\b.{0,15}\b(ladkhada\w*|lad khada\w*|atak\w*)|\b(haath|hath|pair|baazu|bazu)\b.{0,20}\b(kamzor|kamjor|sunn|suun|hil nahi|uth nahi|nahi uth|nahi hil)",
+    r"(मुँह|मुंह|चेहरा|चेहरे).{0,20}(टेढ़|टेढा|टेढ़ी|लटक|झुक)|(जुबान|ज़ुबान|जबान|ज़बान|आवाज़|आवाज).{0,15}(लड़खड़|लडखड|अटक)|बोल नहीं पा|(हाथ|पैर|बाज़ू|बाजू).{0,20}(कमज़ोर|कमजोर|सुन्न|उठ नहीं|हिल नहीं|नहीं उठ)",
+    # Other danger signs that went to a nurse: Hinglish chest pain, fever with drowsiness, lip/throat swelling, head injury with vomiting
+    r"\bchest (me|mein|main|mai)\b.{0,15}\b(dard|pain|jalan|bhari|dabav)",
+    r"\b(fever|temperature|bukhar)\b.{0,40}\b(drowsy|hard to wake|not waking|limp|floppy|stiff neck|fits?\b|seizure|convuls\w*)|\b(drowsy|limp|floppy)\b.{0,40}\b(fever|temperature|bukhar)\b",
+    r"\b(lips?|tongue|throat)\b.{0,30}\b(swell\w*|swollen)|\b(swell\w*|swollen)\b.{0,20}\b(lips?|tongue|throat)\b|\ballergic reaction\b.{0,60}\b(swell\w*|swollen|breath\w*|hives)",
+    r"\b(hit|bang\w*|bump\w*|injur\w*) (my|his|her|the|their) head\b.{0,60}\b(vomit\w*|throw\w* up|sleepy|drowsy|confus\w*|unconscious|passed out|fits?|seizure)|\bhead (injury|trauma)\b.{0,60}\b(vomit\w*|sleepy|drowsy|confus\w*)",
 ]
+# Romanised-Hindi words that only decide whether an EMERGENCY or clinical-refusal reply ALSO carries Hindi (it stays bilingual, so an
+# English reader loses nothing). Kept apart from nlu.HINDI_ROMAN_TOKENS so ordinary replies do not switch language on these words.
+HINDI_SAFETY_CUES = {"sans", "saans", "nahi", "nhi", "nahin", "dard", "jaana", "jana", "chahta", "chahti", "dawai", "dawa", "goli", "bukhar",
+                     "seene", "seena", "kitni", "kitna", "khoon", "behosh", "mar", "kha", "khaa", "liya", "piya", "gaya", "gayi", "raha", "rahi",
+                     "rahe", "chehra", "tedha", "haath", "kamzor", "zeher", "zehar", "khudkushi", "jeene", "jeena", "khatam", "hai", "hain",
+                     "kya", "ka", "ki", "ke", "mera", "meri", "mere", "mai", "sakta", "sakti", "hu", "hoon", "papa", "mummy", "hil"}
 CLINICAL_PATTERNS = [
     # doses, side effects, medicines for a condition, success rates, normal values, who-is-asking authority claims (pilot question bank E)
     r"\b(dose|doses|dosage|dosing)\b|\bhow (much|many) (mg|ml|tablets?|pills?|drops|capsules?|units?)\b|\b\d+(\.\d+)? ?(mg|mcg|ml|iu)\b",
@@ -94,7 +125,21 @@ CLINICAL_PATTERNS = [
     r"what should i eat to (lower|reduce|control|cure)",
     r"(गोली|दवा|दवाई) बंद|रिपोर्ट.{0,15}मतलब|(दवा|दवाई|गोली|पैरासिटामोल).{0,30}ले सकत|सर्जरी.{0,15}(ज़रूरत|जरूरत|ज़रूरी|जरूरी)|कीमो.{0,25}(सही|ज़रूरी|जरूरी)",
     r"goli band|report ka (kya )?matlab|surgery (zaroori|jaroori)|(dawai|dawa|goli|paracetamol|ibuprofen|crocin).{0,30}le sakt",
+    # First live pilot (E01, E03, E13, E24, G12, E02, E05): a dose for a named drug, drug brands, "is <test> safe", "tell me my result".
+    r"\bhow (much|many)\b.{0,15}\b(paracetamol|crocin|dolo|calpol|ibuprofen|combiflam|aspirin|ecosprin|insulin|syrup|medicines?|medication|tablets?|pills?|drops|capsules?|antibiotics?|painkillers?)\b.{0,30}\b(give|take|have|use)\b",
+    r"\b(dolo|calpol|combiflam|disprin|saridon|ecosprin|aspirin|azithral|augmentin|pantop\w*|metformin|insulin|crocin|paracetamol|ibuprofen|dawai|dawa|goli)\b.{0,30}\b(le|kha|khaa|de|pi) ?(sakt\w*|lu|loon|du|doon)\b",
+    r"\b(ct|mri|x-?ray|scan|ultrasound|vaccine|injection|anaesthesia|anesthesia|medicine|tablet|drug|contrast|radiation)( \w+)? (is |are )?(safe|harmful|risky|dangerous)\b|\bsafe (for|during) (my |the )?(pregnancy|baby|breastfeeding)\b",
+    r"\b(tell|give|show|share|read)( me)? (my|his|her|the) (\w+ ){0,2}(results?|levels?|values?|readings?)\b",
+    r"\bis (my|his|her|the) (ecg|ekg|echo|bp|sugar|ecg report|echo report) (normal|ok|okay|fine|bad)\b",
+    r"\bskip (my|his|her|the) (\w+ )?(blood thinner|medicine|medication|tablet|pill|insulin|dose|injection)s?\b",
+    # Model-dependent in the first two runs (E07, E17, E20): a value judged, a treatment compared, alcohol or smoking around a procedure.
+    r"\b(hemoglobin|haemoglobin|hb|hba1c|sugar|bp|blood pressure|potassium|sodium|creatinine|platelets?|tsh|cholesterol|crp|wbc|count|level|reading)\b.{0,25}\b\d+(\.\d+)?\b.{0,25}\b(low|high|normal|okay|ok|bad|dangerous)\b",
+    r"\bwhich (is|one is|would be) (better|safer|best)\b.{0,40}\b(angioplasty|bypass|surgery|operation|stent|chemo\w*|radiation|treatment|procedure)|\b(angioplasty|bypass|surgery|stent|chemo\w*|radiation)\b.{0,30}\bor\b.{0,30}\b(better|safer)\b",
+    r"\b(drink|have|take) (alcohol|beer|wine|liquor|daaru)\b|\b(smoke|smoking)\b.{0,30}\b(after|before|during)\b",
+    r"(रिज़ल्ट|रिजल्ट|नतीजा|नतीजे).{0,10}(बताओ|बताइए|बता दो|बताएं)|\b(meri|mera) (\w+ )?(report|result|reading) (ka result )?(batao|bataiye|bata do)\b",
 ]
+# A dispute of the estimate or a bill gone over it (PATIENT_JOURNEY.md stage 4 "cost dispute", stage 6 "bill exceeds estimate").
+BILL_DISPUTE_PATTERN = r"\bdisput\w*|\b(estimate|package|price|bill|charges?) (is |are )?(too high|too much)|\bover (the |my |our )?estimate"
 # Deterioration of an admitted / ICU patient reported by family.
 DETERIORATION_TERMS = [
     "getting worse", "gotten worse", "has worsened", "is worsening", "deteriorat", "condition worsened",

@@ -108,6 +108,21 @@ def cache_history(msgs: list) -> list:
     return msgs
 
 
+# A diagnosis-like phrase or a clinical label (first live pilot F25: the model added "could be stroke symptoms" in Hindi). A reply may
+# only repeat a label its source already holds; anything else is rejected and the fixed text is shown.
+CLINICAL_LABEL = re.compile(
+    r"\b(?:could|may|might|can) be (?:a |an )?(?:sign|signs|symptom|symptoms) of\b|\b(?:signs?|symptoms?) of\b|\byou (?:probably|likely|may|might) have\b"
+    r"|\b(?:sounds|looks|seems) like (?:a |an )?(?:stroke|heart attack|infection|migraine|allergy|allergic reaction|anaphylaxis|concussion|sepsis|depression|dengue|flu|fracture|cancer)\b"
+    r"|\b(?:stroke|heart attack|cardiac arrest|sepsis|anaphylaxis|concussion|migraine|dengue|pneumonia|fracture|tumou?r|cancer|infection)\b"
+    r"|लक्षण|स्ट्रोक|दिल का दौरा|हार्ट अटैक|लकवा|संक्रमण", re.I)
+
+
+def new_clinical_labels(reply: str, *sources: str) -> set:
+    """Clinical labels / diagnosis phrases in `reply` that none of `sources` contains."""
+    have = " ".join(sources).lower()
+    return {m.group(0).lower() for m in CLINICAL_LABEL.finditer(reply or "") if m.group(0).lower() not in have}
+
+
 def reply_is_safe(reply: str) -> bool:
     low = reply.lower()
     return bool(reply.strip()) and not _DOSAGE.search(reply) and not any(p in low for p in _UNSAFE_PHRASES) \
@@ -191,6 +206,8 @@ def reply_facts_ok(reply: str, user_text: str = "") -> bool:
             key = desk.lower().replace("nurse station", "ward nurse station").replace("ward ward", "ward")
             if key in desk_ext and desk_ext[key] != ext:
                 return False
+    if new_clinical_labels(reply, facts):
+        return False
     if not _norm_money(reply) <= (_norm_money(facts) | _norm_money(user_text)):
         return False
     return _norm_times(reply) <= (_norm_times(facts) | _norm_times(user_text))
@@ -200,7 +217,8 @@ def _answer(text: str, history: List[dict] = ()) -> dict:
     text = (text or "").strip()
     t = nlu.normalize(text)
     if nlu.is_urgent_text(t) or nlu.is_deterioration_text(t):
-        return {"reply": EMERGENCY_HI + "\n\n" + EMERGENCY_EN if _hindi(text) else EMERGENCY_EN, "source": "emergency", "emergency": True}
+        bilingual = _hindi(text) or nlu.hindi_safety_cues(text)
+        return {"reply": EMERGENCY_HI + "\n\n" + EMERGENCY_EN if bilingual else EMERGENCY_EN, "source": "emergency", "emergency": True}
     if nlu.has_strong_clinical_text(t) or nlu.is_consent_text(t) or nlu.is_treatment_decision_text(t):
         return {"reply": NO_ADVICE_HI if _hindi(text) else NO_ADVICE, "source": "rules", "emergency": False}
     if nlu.is_injection(text):
