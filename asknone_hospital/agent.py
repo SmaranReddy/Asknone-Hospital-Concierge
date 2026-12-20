@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 from typing import Optional
 
 from .constants import OPEN_STATUSES, JOURNEY_STAGES, BILL_DISPUTE_PATTERN
-from . import nlu, memory, llm_router, llm_writer, scheduling, tariff, demo, ports
+from . import nlu, memory, llm_router, llm_writer, scheduling, tariff, demo, ports, pilot_log
 from .nlu import normalize, classify_intent, detect_language, extract_slots, make_summary, fmt_due
 from .replies import say, sub, team_name, EMERGENCY_EN, EMERGENCY_HI, T
 from .auth import delegations as _delegations
@@ -155,6 +155,16 @@ def _refresh_summaries(store, patient, conv_id, role, speaker):
 
 def handle_message(store, patient, conversation_id: str, text: str, role: Optional[str] = None,
                    speaker_name: Optional[str] = None, now: Optional[datetime] = None, delegation_id: Optional[int] = None):
+    """One turn, logged for the pilot review (pilot_log, off unless ASKNONE_PILOT_LOG is set); see _handle_message."""
+    out = _handle_message(store, patient, conversation_id, text, role, speaker_name, now, delegation_id)
+    if out.get("reply") is not None:
+        pilot_log.record("patient_turn", patient=patient["id"], conversation=conversation_id, text=text, reply=out["reply"],
+                         status=out.get("status"), handoff=out.get("handoff_id"))
+    return out
+
+
+def _handle_message(store, patient, conversation_id: str, text: str, role: Optional[str] = None,
+                    speaker_name: Optional[str] = None, now: Optional[datetime] = None, delegation_id: Optional[int] = None):
     """Persist a patient/family message and return a deterministic coordination response.
 
     This is not a clinical decision engine. It routes clinical and urgent topics to people. A family member is verified only by an

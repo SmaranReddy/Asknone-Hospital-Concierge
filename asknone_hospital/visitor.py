@@ -16,7 +16,7 @@ from typing import List
 
 from . import demo, nlu, tariff
 from . import hospital_config
-from . import llm_client
+from . import llm_client, pilot_log
 from .memory import llm_enabled
 from .replies import EMERGENCY_EN, EMERGENCY_HI
 
@@ -163,6 +163,7 @@ def answer(text: str, history: List[dict] = ()) -> dict:
     """Return {"reply", "source", "emergency", "status"}. source is one of emergency | rules | model | fallback; status names the
     topic in the patient chat's terms (journey_trace RULES), so a visitor gets a Service Journey too."""
     out = _answer(text, history)
+    pilot_log.record("visitor_turn", text=text, reply=out["reply"], source=out["source"], emergency=out["emergency"])
     t = nlu.normalize(text or "")
     out["status"] = ("URGENT" if out["emergency"] else "CLINICAL_QUESTION" if out["reply"] in (NO_ADVICE, NO_ADVICE_HI)
                      else "PROMPT_INJECTION_BLOCKED" if out["reply"] == INJECTION

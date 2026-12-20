@@ -14,7 +14,7 @@ from asknone_hospital import scheduling
 from asknone_hospital.auth import settings as auth_settings
 from asknone_hospital.constants import OPEN_STATUSES
 from asknone_hospital.journey_trace import build_visitor_trace
-from . import concierge, journey_panel, visitor_widget
+from . import concierge, feedback, journey_panel, visitor_widget
 
 
 
@@ -578,6 +578,7 @@ def render(store, patient, ensure_conversation, send, go_fullscreen, sign_out, s
                 sign_out()
             if not patient and c2.button("Sign in", key="sign_in", width="stretch"):
                 sign_in()
+            feedback.render("landing", "landing")
         top, rest = _lp_html(first_name(patient) if patient else "", patient["name"] if patient else "")
         with st.container(key="lp-top"):          # nav + video hero; the collapsed chat card sits over the video and scrolls with it
             st.markdown(top, unsafe_allow_html=True)

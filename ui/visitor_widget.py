@@ -4,7 +4,7 @@ import streamlit.components.v1 as components
 
 from asknone_hospital import visitor
 from asknone_hospital.memory import llm_enabled
-from . import components as c
+from . import components as c, feedback
 
 KEY = "visitor_chat"
 QUICK = [("Directions", "How do I get to the hospital?"), ("Book an appointment", "I want to book an appointment"),
@@ -64,3 +64,4 @@ def render(compact: bool = False, split: bool = False) -> None:
         st.caption(("Answers are written by an AI model within fixed rules. " if llm_enabled()
                     else "AI model is switched off in this demo, so answers are fixed and rule-based. ")
                    + "Demo with synthetic data.")
+        feedback.render("visitor_widget", "visitor")
