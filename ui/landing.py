@@ -490,6 +490,16 @@ EMBED_CSS = """<style>
 .st-key-widget_expand, .st-key-widget_close { display:none !important; }
 </style>"""
 
+# ?widget=1 (not glass): the card is light but Streamlit's pinned dark theme gives white text, which vanished on it. The landing page
+# colours its text through the page wrapper that the embed skips, so set dark text on the card here. No comments or blank lines inside.
+EMBED_LIGHT_CSS = """<style>
+[data-testid="stHeader"], [data-testid="stToolbar"], [data-testid="stDecoration"] { display:none !important; }
+.st-key-model-widget { color:#1a2e26; padding-top:1.2rem !important; }
+.st-key-model-widget p, .st-key-model-widget li, .st-key-model-widget label, .st-key-model-widget textarea, .st-key-model-widget [data-testid="stCaptionContainer"] p { color:#1a2e26; }
+.st-key-model-widget [data-testid="stCaptionContainer"] p { color:#5b6b64; }
+.st-key-model-widget textarea::placeholder { color:#5b6b64 !important; opacity:1 !important; }
+</style>"""
+
 
 # ?widget=glass (no /* */ comments and no blank lines in the CSS below: st.markdown mangles them): the website's panel supplies the frosted frame, header and background, so the chat draws on a transparent canvas.
 # The chat + Service Journey split (signed in with &patient=, or the website's DemoPal panel as a new visitor) gets the same treatment: no header row, tinted glass surfaces.
@@ -553,7 +563,7 @@ def render(store, patient, ensure_conversation, send, go_fullscreen, sign_out, s
     st.markdown(f"<style>@import url('https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700&display=swap'); {CSS}</style>", unsafe_allow_html=True)
     is_open = st.session_state.get("widget_open", False)
     if embed:       # inside the company site's iframe: the chat window fills the frame; no hero, demo bar, expand or minimise
-        st.markdown(EMBED_CSS + (EMBED_GLASS_CSS if embed == "glass" else ""), unsafe_allow_html=True)
+        st.markdown(EMBED_CSS + (EMBED_GLASS_CSS if embed == "glass" else EMBED_LIGHT_CSS), unsafe_allow_html=True)
         if embed == "glass":
             components.html(ESC_TO_SITE, height=0)
         is_open = True
