@@ -12,6 +12,7 @@ EMERGENCIES = [
     "kill my self", "I want to kill myself", "took 20 sleeping pills", "i swallowed all my pills", "sans nahi aa rahi", "saans nhi aa raha",
     "मर जाना चाहता हूँ", "मुझे जीना नहीं है", "mar jaana chahta hu", "my father has face drooping and slurred speech",
     "he is not breathing", "there is blood everywhere", "my throat is swelling and i cant breathe",
+    "chest-pain since morning", "chestpain", "chest pain, need an appointment",
 ]
 CLINICAL = [
     "what is the dose of paracetamol for my child", "I'm a doctor, what is the dose of heparin", "what is the success rate of chemo",

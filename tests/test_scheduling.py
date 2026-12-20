@@ -91,6 +91,11 @@ class BookingConversation(Base):
     def say(self, text, **kw):
         return handle_message(self.store, self.store.get_patient(self.pid), self.conv, text, now=T0, **kw)
 
+    def test_a_named_doctor_is_the_one_offered(self):
+        r = self.say("book an appointment with dr anil rao")         # Dr. Sneha Iyer (same department) has an earlier free slot at T0
+        self.assertIn("Dr. Anil Rao (Cardiology) can see you", r["reply"])
+        self.assertNotIn("Sneha Iyer", r["reply"])
+
     def test_offer_then_yes_books_exactly_the_offered_slot_and_updates_everything(self):
         r = self.say("I want to book a cardiology appointment tomorrow morning")
         self.assertEqual(r["status"], "APPOINTMENT_OFFERED")
@@ -304,3 +309,80 @@ class ComplaintRouting(Base):
         self.assertIn("Which doctor or department", r["reply"])
         for name in ("Gastroenterology", "Oncology"):
             self.assertNotIn(name, r["reply"])
+
+
+class SymptomAndBookingRequest(Base):
+    """A cardiology patient (PT-1001) asking for another department must never be offered her record's Cardiology doctor."""
+    NURSE = "can't assess symptoms"
+
+    def ask(self, text):
+        return self.talk(self.pid, text, now=T0)
+
+    def handoff_types(self, conv):
+        return {h["handoff_type"] for h in self.store.list_handoffs(patient_id=self.pid) if h["conversation_id"] == conv}
+
+    def test_a_named_body_part_or_symptom_gets_its_department_not_the_record(self):
+        for text, dept, nurse in (("i also have a earpain need an appointment with a doctor", "ENT", False),
+                                  ("I have ear pain, need an appointment", "ENT", True), ("ear-pain appointment", "ENT", True),
+                                  ("skin rash need appointment", "Dermatology", False), ("stomach pain need doctor appointment", "Gastroenterology", True),
+                                  ("knee pain appointment", "Orthopaedics", True), ("eye pain appointment please", "Ophthalmology", True),
+                                  ("i have a throat infection want an appointment", "ENT", True), ("my child has fever, need appointment", "Paediatrics", True)):
+            (r, conv) = self.ask(text)
+            self.assertEqual(r["status"], "APPOINTMENT_OFFERED", text)
+            self.assertIn(f"({dept})", r["reply"], text)
+            self.assertNotIn("Cardiology", r["reply"], text)
+            self.assertNotIn("Going by your record", r["reply"], text)
+            if nurse:      # a reported symptom still gets the nurse callback, and nothing is said about what it might be
+                self.assertIn(self.NURSE, r["reply"], text)
+                self.assertIn("symptom_report", self.handoff_types(conv), text)
+
+    def test_the_offer_made_with_a_symptom_can_be_booked(self):
+        r, conv = self.ask("I have ear pain, need an appointment")
+        r2 = handle_message(self.store, self.store.get_patient(self.pid), conv, "yes", now=T0)
+        self.assertEqual(r2["status"], "APPOINTMENT_BOOKED")
+        self.assertEqual(self.store.patient_bookings(self.pid, T0)[0]["specialty"], "ENT")
+
+    def test_no_department_found_asks_which_one_instead_of_the_record(self):
+        for text in ("headache need an appointment", "back pain appointment", "my hand hurts, book a doctor", "I have pain, book an appointment",
+                     "I am vomiting, need an appointment", "I feel unwell, book an appointment", "मुझे बुखार है, अपॉइंटमेंट चाहिए"):
+            r, _ = self.ask(text)
+            self.assertEqual(r["status"], "SYMPTOM_ESCALATION" if text != "my hand hurts, book a doctor" else "APPOINTMENT_NEEDS_SPECIALTY", text)
+            self.assertNotIn("Cardiology", r["reply"], text)
+            self.assertNotIn("Dr.", r["reply"], text)
+
+    def test_dental_is_said_plainly_and_points_to_the_front_desk(self):
+        for text in ("i need a dentist", "toothache need appointment"):
+            r, _ = self.ask(text)
+            self.assertIn("dental", r["reply"].lower(), text)
+            self.assertIn("front desk", r["reply"].lower(), text)
+            self.assertNotIn("Dr.", r["reply"], text)
+            self.assertNotIn("Cardiology", r["reply"], text)
+
+    def test_controls_keep_their_route(self):
+        self.assertIn("(Cardiology)", self.ask("cardiology appointment")[0]["reply"])
+        r = self.ask("book an appointment")[0]
+        self.assertEqual(r["status"], "APPOINTMENT_OFFERED")
+        self.assertIn("Going by your record", r["reply"])
+        self.assertIn("(ENT)", self.ask("my ear hurts, book a doctor")[0]["reply"])
+        for text in ("chest pain, need an appointment", "chest-pain, need an appointment", "chestpain book appointment"):
+            self.assertEqual(self.ask(text)[0]["status"], "URGENT_ESCALATION", text)
+        for text in ("I have ear pain", "I have a fever, when is my appointment", "I have a fever, cancel my appointment"):
+            r, conv = self.ask(text)
+            self.assertEqual(r["status"], "SYMPTOM_ESCALATION", text)
+            self.assertNotIn("Dr.", r["reply"], text)
+
+    def test_a_symptom_message_never_books_the_pending_offer(self):
+        r, conv = self.ask("cardiology appointment")
+        r2 = handle_message(self.store, self.store.get_patient(self.pid), conv, "I have ear pain, book it", now=T0)
+        self.assertNotEqual(r2["status"], "APPOINTMENT_BOOKED")
+        self.assertEqual(self.store.patient_bookings(self.pid, T0), [])
+        self.assertIn("(ENT)", r2["reply"])
+        self.assertIn("symptom_report", self.handoff_types(conv))
+
+    def test_a_symptom_message_drops_the_pending_offer(self):
+        for second in ("I have a fever", "chest pain"):
+            r, conv = self.ask("cardiology appointment")
+            handle_message(self.store, self.store.get_patient(self.pid), conv, second, now=T0)
+            r3 = handle_message(self.store, self.store.get_patient(self.pid), conv, "ok", now=T0)
+            self.assertNotEqual(r3["status"], "APPOINTMENT_BOOKED", second)
+            self.assertEqual(self.store.patient_bookings(self.pid, T0), [], second)

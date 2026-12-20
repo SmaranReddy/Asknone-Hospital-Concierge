@@ -337,6 +337,7 @@ def _repeat_flow(turn, intent):
 
 # ======================================================================================= routing
 def _danger(turn: Turn, intent: str):
+    turn.ctx_updates.update(offered_slot=None, offered_alts=None)      # an "ok" after an emergency must not book an earlier offer
     if intent == "urgent":
         h, _ = turn.open("urgent_safety_escalation", intent)              # URGENT and a named team: enforced by the manifest floor
         return "URGENT_ESCALATION", say(turn.lang, "urgent", ref_part=_refpart(turn.lang, h["id"]))
@@ -410,7 +411,8 @@ def _route(turn: Turn, intent: str):
                 return "REQUEST_REOPENED", say(lang, "reopen_ack", ref=awaiting, team=team_name(lang, h0["assigned_to"]))
 
     # A pending appointment offer: "yes" books exactly that slot, "another time" offers the next one, anything else clears the offer.
-    if ctx.get("offered_slot") and intent not in SAFETY_INTENTS:
+    # A message reporting a symptom never books ("I have ear pain, book it" must not take the pending Cardiology slot): the nurse is told first.
+    if ctx.get("offered_slot") and intent not in SAFETY_INTENTS and intent != "symptom_report":
         reply = _slot_reply(turn, ctx["offered_slot"])
         if reply:
             return reply
@@ -502,7 +504,7 @@ def _apply_context(turn: Turn, intent: str, slots: dict) -> str:
             return "checkin_report"
         if slots.get("specialty_unclear"):
             return "specialty_unclear"
-        if slots.get("specialty") or (ctx.get("topic") == "booking" and (slots.get("appointment_type") or slots.get("date_phrase"))):
+        if slots.get("specialty") or slots.get("dental") or (ctx.get("topic") == "booking" and (slots.get("appointment_type") or slots.get("date_phrase"))):
             return "appointment"
         if ctx.get("topic") == "history":
             return "history"
@@ -573,7 +575,22 @@ def _symptom(turn, intent):
     if day:
         turn.store.set_followup(turn.patient["id"], int(day), "ESCALATED", turn.text)
         turn.ctx_updates["awaiting_checkin"] = None
-    return "SYMPTOM_ESCALATION", say(turn.lang, "symptom", ref=h["id"], owner=_owner_label(h), due=fmt_due(h["due_at"]))
+    turn.ctx_updates.update(offered_slot=None, offered_alts=None)      # a later "ok" must not book an offer made before the symptom was reported
+    reply = say(turn.lang, "symptom", ref=h["id"], owner=_owner_label(h), due=fmt_due(h["due_at"]))
+    if wants_new_booking(turn.t):          # they also asked for an appointment: the nurse callback stays, and the right department's slots are offered
+        if not turn.slots.get("specialty"):
+            turn.slots["complaint_unmapped"] = True      # no department named here: ask which one, never the record's or an earlier one
+        status, offer = _appointment(turn, "appointment")
+        return (status if status == "APPOINTMENT_OFFERED" else "SYMPTOM_ESCALATION"), reply + "\n\n" + offer
+    return "SYMPTOM_ESCALATION", reply
+
+
+BOOKING_ASK = re.compile(r"\b(appointment|appt|book|booking|consultation|checkup|check-up)\b|\b(see|need|want|get) (a|the) (doctor|specialist)\b|अपॉइंटमेंट|dikhana|दिखाना")
+
+
+def wants_new_booking(t: str) -> bool:
+    """An explicit request for a NEW appointment (not cancelling, moving or asking about an existing one)."""
+    return bool(BOOKING_ASK.search(t)) and not (CANCEL_RE.search(t) or RESCHEDULE_RE.search(t) or MINE_RE.search(t))
 
 
 def _missed_medicine(turn, intent):
@@ -824,7 +841,10 @@ def _alts_text(alternatives, offered, lang):
 def _offer(turn, specialty, appt_type, pref, prefix=""):
     """Offer the best free slot (never book it). The offer is remembered in the conversation context until the patient answers."""
     store, lang = turn.store, turn.lang
-    res = scheduling.choose(store.find_free_slots(specialty, turn.now), pref, turn.now)
+    free = store.find_free_slots(specialty, turn.now)
+    named = {d[0] for d in demo._named_doctors(turn.t) if d[2] == specialty} if re.search(r"\bdr\b|doctor", turn.t) else set()
+    free = [s for s in free if s["doctor_id"] in named] or free       # "with Dr Anil Rao": his slots, not a colleague's earlier one
+    res = scheduling.choose(free, pref, turn.now)
     if not res["slot"]:
         turn.open("appointment_coordination", "appointment", reason=f"No free {specialty} slot in the next {scheduling.WINDOW_DAYS} days; scheduling team to find a time.")
         for k in ("offered_slot", "offered_alts"):
@@ -874,7 +894,7 @@ def _appointment(turn, intent):
         turn.ctx_updates["reschedule_of"] = old["id"]
     if turn.slots.get("complaint_unmapped") and not turn.slots.get("specialty"):
         turn.ctx_updates["specialty"] = None          # the new complaint beats any specialty remembered from earlier or from the record
-        return "APPOINTMENT_NEEDS_SPECIALTY", say(lang, "appt_ask_specialty")
+        return "APPOINTMENT_NEEDS_SPECIALTY", (say(lang, "appt_no_dental") if turn.slots.get("dental") else "") + say(lang, "appt_ask_specialty")
     specialty = c.get("specialty") if c.get("specialty") in scheduling.SPECIALTIES else None
     prefix = ""      # corrections (e.g. a new day) are not announced: the new offer itself shows the change (still audited above)
     if not specialty and old:

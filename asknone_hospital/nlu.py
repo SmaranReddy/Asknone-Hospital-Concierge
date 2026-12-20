@@ -75,19 +75,23 @@ SPECIALTIES = [
     ("Neurology / Neuro Sciences", r"neuro\w*|brain|न्यूरो|दिमाग|मस्तिष्क"),
     ("Nephrology", r"nephro\w*|kidney|dialysis|किडनी|गुर्दे"),
     ("Orthopaedics", r"ortho\w*|ऑर्थो|bone|knee|joint|fracture|हड्डी|घुटन"),
-    ("Gastroenterology", r"gastro\w*|गैस्ट्रो|liver|stomach|पेट|लिवर"),
-    ("Pulmonology", r"pulmon\w*|lung|फेफड़"),
+    ("Gastroenterology", r"gastro\w*|गैस्ट्रो|liver|stomach|\bbelly\b|abdom\w*|acidity|पेट|लिवर"),
+    ("Pulmonology", r"pulmon\w*|lung|\bcough\w*|asthma|wheez\w*|फेफड़"),
     ("Ophthalmology", r"ophthal\w*|नेत्र|\beyes?\b|vision|eyesight|आँख|आंख|aankh"),
     # Last, so an earlier department wins ("skin cancer" stays Oncology). Narrow on purpose: bare "son", "period", "hair", "कान" or "नाक" appear in
     # unrelated messages ("my son will stay", "waiting period", "दुकान", "खतरनाक"), so only unambiguous words and phrases are used.
-    ("ENT", r"\bent\b|\bears?\b|throat|\bnose\b|nasal|sinus|tonsil\w*|hearing loss|नाक कान गला|कान दर्द|कान में दर्द|गले में दर्द"),
+    ("ENT", r"\bent\b|\bears?\b|throat|\bnose\b|nasal|sinus|tonsil\w*|hearing (loss|aid|test|problem)|hard of hearing|नाक कान गला|कान दर्द|कान में दर्द|गले में दर्द"),
     ("Dermatology", r"dermat\w*|\bskin\b|\brash\b|\bacne\b|eczema|psoriasis|hair ?fall|त्वचा|चर्म रोग|स्किन"),
-    ("Paediatrics", r"p(a)?ediatric\w*|child specialist|child doctor|children'?s doctor|kids? doctor|बाल रोग|बच्चों के डॉक्टर"),
+    ("Paediatrics", r"p(a)?ediatric\w*|child specialist|child doctor|children'?s doctor|kids? doctor|\b(child|kid|baby)\b.{0,25}\b(fever|cold|unwell|sick)\b|बाल रोग|बच्चों के डॉक्टर"),
     ("Gynaecology", r"gyn(a)?ecolog\w*|\bgynae?\b|obstetric\w*|\bobgyn\b|pregnan\w*|menstrua\w*|\bperiods\b|स्त्री रोग|गर्भावस्था|प्रेग्नेंसी"),
     ("General Medicine", r"general (medicine|physician|doctor|practitioner)|\bgp\b|जनरल (मेडिसिन|डॉक्टर|फिजिशियन)"),
 ]
 # Complaints with no matching department: ask which doctor rather than reuse an old specialty or the one on the record.
-UNMAPPED_COMPLAINT = r"\b(teeth|tooth|dental|gums?|allerg\w*|thyroid|urine|urinary|cough|cold)\b"
+DENTAL = r"\b(teeth|tooth|dental|dentist|gums?)\b"
+UNMAPPED_COMPLAINT = DENTAL + r"|\b(allerg\w*|thyroid|urine|urinary|cold|hurts?|hurting|aches?|aching|sore|injur\w*|pain|fever|headache)\b"
+# "earpain", "ear-pain", "toothache" -> "ear pain", "tooth ache", so the department words and safety terms ("chest pain") see them.
+# "headache" stays whole: the urgent pattern "worst headache" needs it.
+_COMPOUND = re.compile(r"\b(ear|stomach|tooth|chest|back|eye|knee|belly|neck)-?(pain|ache)")
 AMBIGUOUS_SPECIALTY = r"\b(spine|back pain|not sure which|don't know which|do not know which|which doctor|which department|which specialist)\b|कौन सा डॉक्टर|कौन सा विभाग"
 
 HINDI_ROMAN_TOKENS = {"mujhe", "hai", "hain", "kya", "nahi", "nahin", "batao", "bataiye", "chahiye", "karna", "karni", "bima", "dard",
@@ -105,7 +109,7 @@ LANG_REQUEST_NAMES = {"hindi": "Hindi", "हिंदी": "Hindi", "हिन�
 
 
 def normalize(text: str) -> str:
-    return re.sub(r"\s+", " ", (text or "").strip().lower())
+    return _COMPOUND.sub(r"\1 \2", re.sub(r"\s+", " ", (text or "").strip().lower()))
 
 
 # ----------------------------------------------------------------------------- safety
@@ -242,6 +246,8 @@ def extract_slots(text: str) -> dict:
             break
     if "specialty" not in slots and re.search(UNMAPPED_COMPLAINT, t):
         slots["complaint_unmapped"] = True
+        if re.search(DENTAL, t):
+            slots["dental"] = True
     if re.search(r"second opinion|दूसरी राय", t):
         slots["appointment_type"] = "second_opinion"
     elif re.search(r"video|tele.?consult|वीडियो", t):

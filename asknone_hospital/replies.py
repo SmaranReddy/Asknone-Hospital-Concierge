@@ -307,6 +307,7 @@ T = {
     "appt_taken": {"en": "Sorry, that time was just taken. **{when}** with {doctor} is free. Shall I book that instead?", "hi": "वह समय अभी किसी और ने ले लिया। अगला खाली समय **{when}** है, {doctor} के साथ। क्या मैं वही बुक कर दूँ?"},
     "appt_none": {"en": "I can't see a free {specialty} time this week, so I've asked the scheduling team to find you one.{ack}", "hi": "अगले 7 दिनों में {specialty} का कोई खाली समय नहीं दिख रहा, इसलिए मैंने शेड्यूलिंग टीम से आपके लिए समय ढूँढने को कहा है।{ack}"},
     "appt_declined": {"en": "No problem. What day or time works better for you?", "hi": "ठीक है। आपको कौन सा दिन या समय ठीक रहेगा?"},
+    "appt_no_dental": {"en": "There's no dental clinic in this booking system, so I can't book a dentist. The front desk can tell you where to go. ", "hi": "इस बुकिंग सिस्टम में दाँतों का (डेंटल) विभाग नहीं है, इसलिए मैं डेंटिस्ट का अपॉइंटमेंट बुक नहीं कर सकता। फ्रंट डेस्क आपको सही जगह बता देगा। "},
     "appt_ask_specialty": {"en": "Which doctor or department would you like to see? For example heart, eye, bones, skin, ear and throat, children or women's health.", "hi": "आप किस विभाग में दिखाना चाहते हैं? जैसे कार्डियोलॉजी, ऑर्थोपेडिक्स, त्वचा रोग, बाल रोग या स्त्री रोग।"},
     "appt_from_record": {"en": "Going by your record, ", "hi": "मैं देख रहा हूँ कि आप {specialty} से जुड़े हैं, इसलिए वहीं देखता हूँ। "},
     "appt_mine": {"en": "Your upcoming appointments:\n{lines}", "hi": "आपके आने वाले अपॉइंटमेंट:\n{lines}"},
