@@ -177,6 +177,8 @@ def validate_startup(env=None) -> list:
             problems.append("production refuses ASKNONE_STAFF_AUTH=demo: fabricated staff accounts are not hospital-verified")
         if (_env(env).get("ASKNONE_DEMO_OPERATOR_KEY") or "").strip():
             problems.append("production refuses ASKNONE_DEMO_OPERATOR_KEY: there is no demo code panel in production")
+        if (_env(env).get("ASKNONE_DEMO_PICKER") or "").strip():
+            problems.append("production refuses ASKNONE_DEMO_PICKER: choosing a patient from a list skips the patient's own proof of identity")
         if config_source != "registry":
             problems.append("production refuses ASKNONE_CONFIG_SOURCE=file: a manifest's approval block is self-declared; "
                             "production serves only a configuration approved and activated in the registry (ADR-010)")

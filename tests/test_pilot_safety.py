@@ -125,5 +125,45 @@ class MockData(unittest.TestCase):
             self.assertNotIn("03 Dec 2026", visit if store.now().date().isoformat() != "2026-12-03" else "")
 
 
+class DemoPicker(unittest.TestCase):
+    """The demo-only list of synthetic patients (ASKNONE_DEMO_PICKER=1). It signs in through the real code path."""
+
+    def run_app(self, picker):
+        import tempfile
+        from streamlit.testing.v1 import AppTest
+        import tests.apptest_compat  # noqa: F401
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        env = {"ASKNONE_DB_PATH": os.path.join(self.tmp.name, "p.db"), "ASKNONE_DEMO": "1"}
+        if picker:
+            env["ASKNONE_DEMO_PICKER"] = "1"
+        p = mock.patch.dict(os.environ, env)
+        p.start()
+        self.addCleanup(p.stop)
+        at = AppTest.from_file(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "app.py"), default_timeout=60)
+        return at.run()
+
+    def test_no_list_unless_asked_for(self):
+        at = self.run_app(False)
+        self.assertEqual([s.key for s in at.selectbox], [])
+
+    def test_choosing_a_patient_signs_in_as_that_patient(self):
+        at = self.run_app(True)
+        box = at.selectbox(key="demo_picker_choice")
+        self.assertEqual(len(box.options), 8)
+        box.select(next(o for o in box.options if o.startswith("PT-1006")))
+        at.button(key="demo_picker_go").click().run()
+        self.assertFalse(at.exception)
+        self.assertEqual(at.session_state["view"], "landing")
+        self.assertIn("Arjun Rao", " ".join(m.value for m in at.markdown))
+
+    def test_production_refuses_the_picker(self):
+        from asknone_hospital.auth import settings
+        from tests.test_patient_auth import Configuration      # the repo's own production settings that pass startup on their own
+        prod = Configuration.PROD
+        self.assertFalse(any("ASKNONE_DEMO_PICKER" in p for p in settings.validate_startup(prod)))
+        self.assertTrue(any("ASKNONE_DEMO_PICKER" in p for p in settings.validate_startup({**prod, "ASKNONE_DEMO_PICKER": "1"})))
+
+
 if __name__ == "__main__":
     unittest.main()

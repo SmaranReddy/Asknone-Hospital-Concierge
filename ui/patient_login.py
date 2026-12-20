@@ -4,6 +4,8 @@ Presentation only. Every decision (is the number valid, is a code due, is it rig
 asknone_hospital.auth.PatientAuth. This screen never shows a code, never says whether a number is registered before the code is
 verified, and never takes a patient ID.
 """
+import os
+
 import streamlit as st
 
 from asknone_hospital.auth import settings
@@ -89,6 +91,8 @@ def render(auth, auth_error, on_signed_in, on_visitor, on_staff=None) -> None:
                 _code_step(auth, on_signed_in)
             else:
                 _phone_step(auth)
+        if auth is not None and settings.is_demo() and os.environ.get("ASKNONE_DEMO_PICKER") == "1":
+            _demo_picker(auth, on_signed_in)
         st.markdown("---")
         if st.button("Continue as a visitor (no patient records)", key="pick_visitor", width="stretch"):
             on_visitor()
@@ -132,3 +136,29 @@ def _code_step(auth, on_signed_in):
     if c2.button("Use a different number", key="login_change", width="stretch"):
         clear_login_state()
         st.rerun()
+
+
+def _demo_picker(auth, on_signed_in):
+    """DEMO ONLY (ASKNONE_DEMO_PICKER=1; production refuses it): pick one of the eight synthetic patients from a list. It still goes through
+    the real code path (a code is requested for the patient's fabricated number and read back from the in-process demo outbox), so the
+    session, audit trail and PatientScope are exactly those of a normal sign-in."""
+    from asknone_hospital.auth.identity import DEMO_ACCOUNTS
+    from asknone_hospital.auth.otp import demo_recent_codes
+    from asknone_hospital.seed import DEMO_PATIENTS
+    people = {p["id"]: p for p in DEMO_PATIENTS}
+    from asknone_hospital.constants import JOURNEY_STAGES
+    options = {f"{a['patient_id']} · {people[a['patient_id']]['name']} · stage {people[a['patient_id']]['stage']}: "
+               f"{JOURNEY_STAGES[people[a['patient_id']]['stage'] - 1]}": a for a in DEMO_ACCOUNTS if a["patient_id"] in people}
+    st.markdown("---")
+    st.caption("Demo shortcut (not in production): view the app as one of the synthetic patients.")
+    pick = st.selectbox("View as demo patient", list(options), key="demo_picker_choice")
+    if st.button("Open as this patient", key="demo_picker_go", width="stretch"):
+        phone = options[pick]["phone"]
+        auth.request_code(phone)
+        code = next((c["code"] for c in demo_recent_codes() if c["phone"] == phone), None)
+        out = auth.verify_code(phone, code) if code else None
+        if out is not None and out.status == "ok":
+            clear_login_state()
+            on_signed_in(out.token)
+            return
+        st.error("Could not open that demo patient just now. Wait a minute and try again.")
