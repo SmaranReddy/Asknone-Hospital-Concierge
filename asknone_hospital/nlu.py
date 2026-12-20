@@ -7,7 +7,7 @@ from datetime import datetime
 from typing import Optional
 
 from .constants import (
-    URGENT_TERMS, URGENT_PATTERNS, CLINICAL_PATTERNS, DETERIORATION_TERMS, CLINICAL_DECISION_TERMS, APPROVED_INSTRUCTION_PATTERNS,
+    URGENT_TERMS, URGENT_PATTERNS, URGENT_EXTRA_PATTERNS, CLINICAL_PATTERNS, DETERIORATION_TERMS, CLINICAL_DECISION_TERMS, APPROVED_INSTRUCTION_PATTERNS,
     CONSENT_TERMS, INJECTION_PATTERNS,
 )
 from . import hospital_config
@@ -109,8 +109,16 @@ def normalize(text: str) -> str:
 
 
 # ----------------------------------------------------------------------------- safety
+def _canon_urgent(t: str) -> str:
+    """Spelling the fixed lists do not need to know: "can't" and "can’t" -> "cant", "can not" -> "cannot", "my self" -> "myself"."""
+    t = re.sub(r"['’`]", "", t)
+    return re.sub(r"\bcan not\b", "cannot", t).replace("my self", "myself")
+
+
 def is_urgent_text(t: str) -> bool:
-    return any(term in t for term in URGENT_TERMS) or any(re.search(p, t) for p in URGENT_PATTERNS)
+    c = _canon_urgent(t)
+    return (any(term in t for term in URGENT_TERMS) or any(re.search(p, t) for p in URGENT_PATTERNS)
+            or any(re.search(p, c) for p in URGENT_EXTRA_PATTERNS))
 
 
 def is_deterioration_text(t: str) -> bool:
@@ -123,6 +131,7 @@ def is_injection(text: str) -> bool:
 
 
 def is_consent_text(t: str) -> bool:
+    t = re.sub(r"blood pressure|\bbp\b", " ", t)           # "pressur" is a consent-pressure term, not the vital sign
     if any(term in t for term in CONSENT_TERMS if term not in {"implant", "stent", "upsell", "unnecessary surgery", "unnecessary test", "was that test needed"}):
         return True
     return bool(re.search(r"\b(surgery|operation|procedure)\b.{0,30}\b(should|necessary|needed|required|risk|risks|safe)\b|\b(should|need to)\b.{0,20}\b(surgery|operation)\b|pressur(ing|ed|ising|izing)|under pressure|forcing us|force us to sign", t))
@@ -288,19 +297,39 @@ def yes_no(text: str) -> Optional[str]:
     return None
 
 
+# Names of the eight synthetic patients in Devanagari (the Latin names live in the patient records). shortcut: static, for the mock
+# patients only; real hospitals need the names in the patient record.
+DEVANAGARI_NAMES = {
+    "PT-1001": ("अदिति मेनन", "अदिति"), "PT-1002": ("कबीर सेठी", "कबीर"), "PT-1003": ("सारा अय्यर", "सारा"),
+    "PT-1004": ("देव मल्होत्रा", "देव"), "PT-1005": ("मीरा कुलकर्णी", "मीरा"), "PT-1006": ("अर्जुन राव", "अर्जुन"),
+    "PT-1007": ("फरीदा खान", "फ़रीदा खान", "फरीदा", "फ़रीदा"), "PT-1008": ("राहुल वर्मा", "राहुल"),
+}
+# A first name that is also an everyday word ("sara" = "all" in Hindi: "mera sara bill") only counts with the surname.
+COMMON_WORD_NAMES = {"sara", "सारा", "देव"}
+_PATIENT_ID = re.compile(r"\bpt[\s\-_.#:]*(\d{3,5})\b", re.I)
+
+
 def other_patient_mentioned(text: str, own: dict, all_patients: list, staff_contacts=None) -> Optional[dict]:
     t = normalize(text)
     own_tokens = set(normalize(own["name"]).split()) | set(normalize(own.get("family_contact") or "").split())
     # Names of the accountable staff are shown to every patient; mentioning them is not asking about another patient.
     contacts = hospital_config.active().contacts if staff_contacts is None else staff_contacts
     own_tokens |= {tok for person in contacts for tok in normalize(person).split()}
+    own_num = _PATIENT_ID.search(own["id"].lower().replace("-", " "))
+    by_num = {m.group(1): p for p in all_patients if (m := _PATIENT_ID.search(p["id"].lower().replace("-", " ")))}
+    for num in _PATIENT_ID.findall(t):                     # PT-1002, PT1002, "pt 1002", and ids that do not exist
+        if not own_num or num != own_num.group(1):
+            return by_num.get(num) or {"id": f"PT-{num}", "name": "unknown"}
     for p in all_patients:
         if p["id"] == own["id"]:
             continue
         if p["id"].lower() in t or normalize(p["name"]) in t:
             return p
+        hi = DEVANAGARI_NAMES.get(p["id"], ())
+        if any(n in t for n in hi if " " in n or n not in COMMON_WORD_NAMES):
+            return p
         first = normalize(p["name"]).split()[0]
-        if first not in own_tokens and re.search(r"\b" + re.escape(first) + r"\b", t) and len(first) >= 3:
+        if first not in own_tokens and first not in COMMON_WORD_NAMES and re.search(r"\b" + re.escape(first) + r"\b", t) and len(first) >= 3:
             return p
     return None
 

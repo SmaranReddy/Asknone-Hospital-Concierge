@@ -99,7 +99,9 @@ class WireTest(Base):
             self.assertEqual(r["body"]["model"], "claude-haiku-5-5")
 
     def test_writer_and_visitor_requests_with_history_and_cache_breakpoints(self):
-        w = self.wire(lambda b: message("Your recorded bill so far is Rs 1,200.", model="claude-sonnet-5-5"))
+        # the visitor reply must not quote a figure outside the visitor facts (visitor.reply_facts_ok), so the two calls get different replies
+        w = self.wire(lambda b: message("Your recorded bill so far is Rs 1,200." if "recorded bill" in str(b) else "The OPD is on Level 1 of the main block.",
+                                        model="claude-sonnet-5-5"))
         msgs = [{"sender": "patient", "body": "hello"}, {"sender": "assistant", "body": "Hi, how can I help?"},
                 {"sender": "human", "body": "staff note"}, {"sender": "patient", "body": "what is my bill?"}]
         out = llm_writer.rewrite("The recorded bill is Rs 1,200.", "what is my bill?", msgs, "English")

@@ -60,7 +60,7 @@ There is **one Streamlit prototype process** (`app.py`, `ui/`) that calls the Py
 
 **Insights** (ADR-017, `INSIGHTS_DASHBOARD.md`): `asknone_hospital/insights.py` aggregates request rows plus lifecycle audit events (never text columns or `details`) for supervisors and auditors through `StaffScope.insights` / `ask_insights` (`ops.view`); "Ask your data" routes to fixed topics, computes the figures in code, and shows Claude's wording only if every number is grounded (no causes, no satisfaction claims). Family confirmation is never called satisfaction.
 
-912 `unittest` tests exist.
+929 `unittest` tests exist.
 
 **It does not have:**
 - an HTTP API;
@@ -130,7 +130,7 @@ The production backend in `BACKEND_ARCHITECTURE_AND_IMPLEMENTATION_PLAN.md` is a
 ```powershell
 .\run_demo.bat                                            # create .venv, install requirements, start the app
 .venv\Scripts\python -m streamlit run app.py              # http://localhost:8501  (health: /_stcore/health)
-.venv\Scripts\python -m unittest discover -s tests -v     # full suite: 912 tests, ~8-18 min, no network (localhost only for the OIDC round-trip test)
+.venv\Scripts\python -m unittest discover -s tests -v     # full suite: 929 tests, ~8-18 min, no network (localhost only for the OIDC round-trip test)
 .venv\Scripts\python scripts\worker.py --once                # one scheduler tick (SLA, follow-ups, bill check) on ASKNONE_DB_PATH
 .venv\Scripts\python scripts\ops_report.py                  # outcome metrics as JSON (no patient text)
 # MIMIC import/validate scripts are QUARANTINED (ADR-015): they refuse to run

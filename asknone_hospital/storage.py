@@ -24,7 +24,7 @@ from . import clock as clock_mod, hospital_config, observability, roster
 from .replies import say, team_name
 from . import memory as mem
 from . import scheduling
-from .seed import DEMO_PATIENTS, PATIENT_FACTS, SEED_CONTENT, SEED_FOLLOWUPS, PREP_ITEMS, SEED_PREP
+from .seed import DEMO_PATIENTS, PATIENT_FACTS, SEED_CONTENT, SEED_FOLLOWUPS, PREP_ITEMS, SEED_PREP, SEED_ANCHOR, shift_dates
 
 PROFILE_KEYS = ("insurance_type", "out_of_state", "documents", "documents_pending", "language_pref", "insurance_provider", "employer_name",
                 "travel_origin", "accommodation_needed", "attendant_required", "attendant_name", "preferred_contact_method",
@@ -333,8 +333,12 @@ class Store:
 
     def seed_patients(self):
         now = self._ts()
+        demo_patients, patient_facts, seed_content, seed_followups = DEMO_PATIENTS, PATIENT_FACTS, SEED_CONTENT, SEED_FOLLOWUPS
+        if os.environ.get("ASKNONE_SEED_DATES_TODAY") == "1":           # a pilot: the story's "today" is the day of seeding (seed.py)
+            days = (scheduling.to_local(self.now()).date() - SEED_ANCHOR).days
+            demo_patients, patient_facts, seed_content, seed_followups = (shift_dates(x, days) for x in (DEMO_PATIENTS, PATIENT_FACTS, SEED_CONTENT, SEED_FOLLOWUPS))
         with self.connect() as con:
-            for p in DEMO_PATIENTS:
+            for p in demo_patients:
                 con.execute("""INSERT OR IGNORE INTO patients
                 (id,name,age,language,hospital,specialty,stage,owner,family_contact,visit_date,appointment_status,
                  insurance_status,insurance_detail,estimate_inr,running_bill_inr,bill_note,next_update,last_doctor_update,
@@ -343,16 +347,16 @@ class Store:
                      p["family_contact"], p["visit_date"], p["appointment_status"], p["insurance_status"], p["insurance_detail"],
                      p["estimate_inr"], p["running_bill_inr"], p["bill_note"], p["next_update"], p["last_doctor_update"],
                      p["journey_note"], now))
-            for pid, facts in PATIENT_FACTS.items():
+            for pid, facts in patient_facts.items():
                 for k, v in facts.items():
                     con.execute("INSERT OR IGNORE INTO patient_facts(patient_id,key,value) VALUES(?,?,?)",
                                 (pid, k, json.dumps(v, ensure_ascii=False)))
-            for c in SEED_CONTENT:
+            for c in seed_content:
                 con.execute("""INSERT OR IGNORE INTO clinical_content(seed_key,patient_id,kind,body,status,source,author,reviewed_by,reviewed_at,created_at)
                     VALUES(?,?,?,?,?,?,?,?,?,?)""",
                             (f"{c['patient_id']}:{c['kind']}", c["patient_id"], c["kind"], c["body"], c["status"], c["source"],
                              c["author"], c["reviewed_by"], now if c["reviewed_by"] else None, now))
-            for pid, day, due, status, text in SEED_FOLLOWUPS:
+            for pid, day, due, status, text in seed_followups:
                 con.execute("INSERT OR IGNORE INTO followups(patient_id,day,due_date,status,reported_text,updated_at) VALUES(?,?,?,?,?,?)",
                             (pid, day, due, status, text, now))
             for pid, items in SEED_PREP.items():

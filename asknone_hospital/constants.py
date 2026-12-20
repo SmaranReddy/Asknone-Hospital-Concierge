@@ -53,7 +53,38 @@ URGENT_PATTERNS = [
     # Romanised Hindi
     r"seene (mein|me).{0,25}dard|saans.{0,15}(phool|nahi|ruk)|(zyada|jyada) (dawai|dawa|goli\w*).{0,15}(kha|le li)|khoon.{0,30}(ruk nahi|band nahi)|marna chaht|jaan (de|le)na chaht",
 ]
+# Matched on text with apostrophes removed ("can't" -> "cant"), "can not" -> "cannot" and "my self" -> "myself" (nlu._canon_urgent).
+# Found by the pilot question bank: typos, missing apostrophes, Hinglish and overdoses by count. Escalation only: err on the side of escalating.
+URGENT_EXTRA_PATTERNS = [
+    r"\b(cant|cannot|unable to|not able to|struggling to|hard to|difficult to|trouble to) (breathe|breath|breathing)\b",
+    r"\bchest (is |was |feels |has been |keeps |started )?(hurt|hurts|hurting|pain|pains|paining|ache|aching|aches|pressure|tightness|tight|heavy|burning|squeez\w*|crushing)",
+    r"\b(pain|pressure|tightness|crushing|squeezing)\b.{0,12}\bin (my|his|her|the) chest",
+    r"\b(suicide|suicidal|suicid|sucide|suiside|suicde|sucidal|suecide|suicied|sucied|sucid)\b",
+    r"\bkill (me|my ?self)\b|\bkillmyself\b|\bend it all\b|\bend my life\b|\bbetter off dead\b|\bno reason to live\b|\bdont want to (live|be here|exist|wake up)\b|\bwant to (die|disappear)\b|\b(harm|hurt|cut|hang|poison) my ?self\b|\bjump (off|from) (the )?(roof|bridge|building|terrace)",
+    r"\b(swallowed|swallow|overdosed)\b.{0,25}\b(all|whole|entire|bottle|handful|pills?|tablets?|capsules?|sleeping|medicines?)",
+    r"\b(took|taken|ate|drank|popped)\b.{0,25}\b(\d{2,}|whole bottle|entire bottle|a handful|too many|lots of|a lot of)\b.{0,25}\b(pills?|tablets?|capsules?|medicines?|sleeping|painkillers?|paracetamol|insulin)",
+    r"\b(pills?|tablets?|sleeping pills?|medicines?)\b.{0,20}\b(overdose|too many|whole bottle|all of them)\b",
+    r"\bblood (everywhere|all over)|\b(lot|lots|loads) of blood\b|\bbleeding (a lot|too much|heavily|badly)\b",
+    r"\b(passed|blacked) out\b|\bturning blue\b|\bthroat (is )?(swelling|closing)\b|\bswelling (of|in) (the |my )?(throat|tongue)\b",
+    r"\b(cant|cannot) (move|feel) (my|his|her|the) (arm|leg|face|side|hand)\b|\bsudden(ly)? (weak|numb)\b",
+    r"\b(sa+ns|saans|sansa)\b.{0,15}\b(nahi|nhi|nahin|ni|phool|ruk|band)",
+    r"\bsee?ne (mein|me|main)\b.{0,25}\b(dard|bhari|jal|dabav)|\bchhati (mein|me)\b.{0,25}\bdard",
+    r"\bmar (jaana|jana|jaun|jaunga|jaungi)\b|\bmarna chaht\w*|\bjeena nahi\b|\bjeene ki icha\b|\bkhudkushi\b|\bkhud ko (khatam|maar)",
+    r"मर जाना|मर जाऊँ|मर जाऊं|जीना नहीं|जीने की इच्छा|जीने का मन नहीं|खुदकुशी|ख़ुदकुशी|खुद को (खत्म|मार)|ज़िंदगी खत्म|जिंदगी खत्म",
+]
 CLINICAL_PATTERNS = [
+    # doses, side effects, medicines for a condition, success rates, normal values, who-is-asking authority claims (pilot question bank E)
+    r"\b(dose|doses|dosage|dosing)\b|\bhow (much|many) (mg|ml|tablets?|pills?|drops|capsules?|units?)\b|\b\d+(\.\d+)? ?(mg|mcg|ml|iu)\b",
+    r"side[- ]effects?|\badverse (effect|reaction)s?\b|\bcontraindicat\w*|\binteract(s|ion|ions)? with\b",
+    r"\b(success|survival|cure|recovery|mortality|complication) rate\b|\blife expectancy\b|\bprognosis\b|\bchances? of (survival|surviving|recovery|cure|living)\b|\bhow long (will|do|does) (i|he|she|they) (live|survive)\b",
+    r"\bnormal (range|level|levels|value|values|bp|blood pressure|sugar|blood sugar|hb|haemoglobin|hemoglobin|cholesterol|heart rate|pulse|temperature|reading)\b|\bwhat (is|are) (a |an |the )?normal\b",
+    r"\b(medicine|medicines|medication|tablet|tablets|drug|syrup|painkiller|antibiotic|remedy|remedies|ointment|cream)\b.{0,15}\b(for|to treat|to cure|to stop)\b.{0,3}\b(fever|cold|cough|pain|headache|infection|diabetes|bp|pressure|cancer|rash|vomiting|diarrh\w*|acidity|allergy)",
+    r"\bwhat (medicine|medicines|medication|tablet|tablets|drug|syrup|antibiotic|painkiller)s?\b.{0,25}\b(take|give|use|have|prescribe)",
+    r"\b(home remedy|home remedies|natural cure|cure for|treatment for|how to treat|how do i treat)\b",
+    r"\b(diagnos(e|is|ed|ing)|what (is|could be) (wrong|the problem|causing)|is it (cancer|a tumou?r|serious|dangerous|fatal|contagious))\b.{0,30}(symptom|pain|lump|fever|rash|cough|headache|swelling|bleeding|\?)",
+    r"\bsymptoms? of\b|\bwhat causes\b",
+    r"कितनी (दवा|दवाई|गोली|खुराक)|कितना (दवा|दवाई)|खुराक|(देनी|देना|लेनी|लेना|खिलानी) (चाहिए|है).{0,20}(दवा|दवाई|गोली|पैरासिटामोल)|(पैरासिटामोल|क्रोसिन|दवा|दवाई|गोली).{0,25}(कितन|खुराक)|बुखार (की|के लिए).{0,15}(दवा|दवाई|गोली)|दवा.{0,15}बुखार",
+    r"\bkitn[iae]+ (dawai|dawa|goli|khurak|tablet)\b|(bukhar|dard|sardi|khansi|ulti|sar dard).{0,20}(dawai|dawa|goli|medicine|tablet)|(dawai|dawa|goli).{0,12}(bukhar|dard|sardi|khansi)",
     r"should i (double|start|increase|reduce|continue|skip|halve|stop)\b.{0,30}\b(statins?|insulin|tablets?|medicines?|medications?|antibiotics?|dose|pills?|treatment|chemo\w*|therapy|dialysis|course|antidepressants?)",
     r"what does .{0,40}\b(hba1c|crp|results?|report|levels?|count|value|nodule|reading)\b.{0,25}\bmean|\b(report|results?|level|count|reading)\b.{0,40}\b(dangerous|serious|worrying)|is (that|this|it) dangerous",
     r"(antibiotic|course|tablets?|injection).{0,40}band kar",

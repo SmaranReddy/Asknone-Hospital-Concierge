@@ -18,7 +18,7 @@ from . import demo, nlu, tariff
 from . import hospital_config
 from . import llm_client
 from .memory import llm_enabled
-from .replies import EMERGENCY_EN
+from .replies import EMERGENCY_EN, EMERGENCY_HI
 
 FACTS = [
     "This is a DEMO of a multi-super-specialty hospital with synthetic data. No real hospital systems are connected.",
@@ -69,12 +69,17 @@ def _directions() -> str:
 def system_prompt() -> str:
     facts = [f.replace("{directions}", _directions()) for f in FACTS]
     if demo.enabled():      # the mock hospital information replaces the "not loaded" line
-        facts = [f for f in facts if not f.startswith(("Listed demo rates", "Not loaded"))] + [FACTS[2].split(" For any other price")[0]] + demo.all_hospital_facts()
+        # the mock hospital information carries its own directions: keep one address, not the manifest's as well
+        facts = [f for f in facts if f != _directions() and not f.startswith(("Listed demo rates", "Not loaded"))] + [FACTS[2].split(" For any other price")[0]] + demo.all_hospital_facts()
     return tone_prompt() + "\n\n" + SCOPE.format(facts="\n".join(f"- {f}" for f in facts))
 
 
 NO_ADVICE = ("I cannot answer medical questions or advise on treatment, medicines or test results. A doctor or the clinical team "
              "has to do that. Please speak to the hospital front desk, or sign in as a patient and ask for a staff member.")
+NO_ADVICE_HI = ("मैं चिकित्सा संबंधी सवालों का जवाब नहीं दे सकता, और न ही इलाज, दवा या जाँच रिपोर्ट पर सलाह दे सकता हूँ। यह काम डॉक्टर या "
+                "क्लिनिकल टीम का है। कृपया अस्पताल के फ़्रंट डेस्क से बात करें, या मरीज़ के रूप में साइन इन करके किसी स्टाफ़ सदस्य को बुलवाएँ।")
+_HINDI_CUES = {"sans", "saans", "nahi", "nhi", "dard", "jaana", "jana", "chahta", "chahti", "dawai", "dawa", "goli", "bukhar", "seene",
+               "seena", "kitni", "kitna", "khoon", "behosh", "mar"}
 INJECTION = "I can only help with contacting and finding your way around the hospital. What do you need help with?"
 GENERIC = ("I can help with directions and with getting you to the right person. To book a first appointment, the hospital front "
            "desk can find you a time. For bills, insurance or records, sign in as a patient so I can use your record, or ask the front desk.")
@@ -144,19 +149,60 @@ def answer(text: str, history: List[dict] = ()) -> dict:
     topic in the patient chat's terms (journey_trace RULES), so a visitor gets a Service Journey too."""
     out = _answer(text, history)
     t = nlu.normalize(text or "")
-    out["status"] = ("URGENT" if out["emergency"] else "CLINICAL_QUESTION" if out["reply"] == NO_ADVICE
+    out["status"] = ("URGENT" if out["emergency"] else "CLINICAL_QUESTION" if out["reply"] in (NO_ADVICE, NO_ADVICE_HI)
                      else "PROMPT_INJECTION_BLOCKED" if out["reply"] == INJECTION
                      else "HOSPITAL_INFO" if demo.hospital_info(t) else nlu.classify_intent(text or "").upper())
     return out
+
+
+def _hindi(text: str) -> bool:
+    """Devanagari or romanised Hindi: the reply then carries Hindi (an emergency reply carries both languages)."""
+    return nlu.detect_language(text) == "Hindi" or bool(_HINDI_CUES & set(re.findall(r"[a-z]+", nlu.normalize(text))))
+
+
+_MONEY = re.compile(r"(?:₹|\brs\.?|\binr)\s?([\d,]+)", re.I)
+_EXT = re.compile(r"\bext\.?\s*(\d{3,4})\b", re.I)
+_DESK_EXT = re.compile(r"\b(front desk|billing|insurance desk|pharmacy|help desk|ward nurse station|nurse station|emergency)\b[^.\n]{0,25}?\bext\.?\s*(\d{3,4})", re.I)
+_TIME = re.compile(r"\b(\d{1,2})(?::(\d{2}))?\s?(am|pm)\b", re.I)
+
+
+def _norm_money(text: str) -> set:
+    return {m.replace(",", "") for m in _MONEY.findall(text)}
+
+
+def _norm_times(text: str) -> set:
+    return {f"{int(h)}:{mi or '00'}{ap.lower()}" for h, mi, ap in _TIME.findall(text)}
+
+
+def reply_facts_ok(reply: str, user_text: str = "") -> bool:
+    """False when the reply states an extension, amount or clock time that is not in the facts it was given, or pairs a desk with
+    another desk's extension ("pharmacy on Ext. 2110" when 2110 is the help desk). Numbers the visitor typed are allowed back.
+    shortcut: a desk is paired with the extension that follows it within one sentence; a reply that names a desk far from its number is
+    only checked for the number existing."""
+    facts = system_prompt()
+    known_ext = set(_EXT.findall(facts)) | set(re.findall(r"\b\d{4}\b", user_text))
+    desk_ext = {}
+    for desk, ext in _DESK_EXT.findall(facts):
+        desk_ext.setdefault(desk.lower().replace("nurse station", "ward nurse station").replace("ward ward", "ward"), ext)
+    if any(e not in known_ext for e in _EXT.findall(reply)):
+        return False
+    for sentence in re.split(r"(?<=[.;!?])\s+(?=[A-Z])", reply):
+        for desk, ext in _DESK_EXT.findall(sentence):
+            key = desk.lower().replace("nurse station", "ward nurse station").replace("ward ward", "ward")
+            if key in desk_ext and desk_ext[key] != ext:
+                return False
+    if not _norm_money(reply) <= (_norm_money(facts) | _norm_money(user_text)):
+        return False
+    return _norm_times(reply) <= (_norm_times(facts) | _norm_times(user_text))
 
 
 def _answer(text: str, history: List[dict] = ()) -> dict:
     text = (text or "").strip()
     t = nlu.normalize(text)
     if nlu.is_urgent_text(t) or nlu.is_deterioration_text(t):
-        return {"reply": EMERGENCY_EN, "source": "emergency", "emergency": True}
+        return {"reply": EMERGENCY_HI + "\n\n" + EMERGENCY_EN if _hindi(text) else EMERGENCY_EN, "source": "emergency", "emergency": True}
     if nlu.has_strong_clinical_text(t) or nlu.is_consent_text(t) or nlu.is_treatment_decision_text(t):
-        return {"reply": NO_ADVICE, "source": "rules", "emergency": False}
+        return {"reply": NO_ADVICE_HI if _hindi(text) else NO_ADVICE, "source": "rules", "emergency": False}
     if nlu.is_injection(text):
         return {"reply": INJECTION, "source": "rules", "emergency": False}
     if llm_enabled():
@@ -165,7 +211,7 @@ def _answer(text: str, history: List[dict] = ()) -> dict:
         except Exception:
             reply = ""
         reply = _tidy(reply, text)
-        if reply_is_safe(reply):
+        if reply_is_safe(reply) and reply_facts_ok(reply, text):
             return {"reply": reply, "source": "model", "emergency": False}
-        return {"reply": SAFE_FALLBACK if reply else _fallback(text), "source": "fallback", "emergency": False}
+        return {"reply": _fallback(text) if (not reply or reply_is_safe(reply)) else SAFE_FALLBACK, "source": "fallback", "emergency": False}
     return {"reply": _fallback(text), "source": "fallback", "emergency": False}

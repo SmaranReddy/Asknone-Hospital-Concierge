@@ -31,7 +31,7 @@ DEMO_PATIENTS = [
         "insurance_status": "Cashless approved with a provisional limit", "insurance_detail": "The insurer has approved an initial amount. Any request for a higher approved amount must be reviewed by the insurance desk.",
         "estimate_inr": 460000, "running_bill_inr": 492000,
         "bill_note": "The running bill is ₹32,000 above the current estimate. The billing team must verify itemised charges and applicable policy limits.",
-        "next_update": "Ward-family update due by 2:00 PM", "last_doctor_update": "The treating team has not yet approved a new family update for today.",
+        "next_update": "Ward-family update due by 6:00 PM", "last_doctor_update": "The treating team has not yet approved a new family update for today.",
         "journey_note": "Ward coordination, family updates and running-bill visibility are active for this demo record.",
     },
     {
@@ -188,3 +188,37 @@ SAMPLE_APPROVED_PREP = (
     "insurance card and photo ID. Follow any test-specific instructions already provided by your department. "
     "For questions about stopping or changing medicines, contact the treating clinician; this assistant cannot advise on medication changes."
 )
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------
+# The records above were written for a demo day, 3 Dec 2026. For a pilot that runs later, ASKNONE_SEED_DATES_TODAY=1 moves every date in
+# them by the same number of days so "today" in the story is the day the database is seeded (the story keeps its order and gaps).
+import copy
+import re
+from datetime import date
+
+SEED_ANCHOR = date(2026, 12, 3)
+_DMY = re.compile(r"\b(\d{2}) ([A-Z][a-z]{2}) (20\d\d)\b")
+_ISO = re.compile(r"\b(20\d\d)-(\d\d)-(\d\d)\b")
+
+
+def shift_dates(obj, days: int):
+    """A copy of `obj` (strings, lists, tuples, dicts) with '03 Dec 2026' and '2026-12-04' dates moved by `days`. Dict keys are kept."""
+    if isinstance(obj, str):
+        def dmy(m):
+            try:
+                return f"{datetime.strptime(m.group(0), '%d %b %Y').date() + timedelta(days=days):%d %b %Y}"
+            except ValueError:
+                return m.group(0)
+
+        def iso(m):
+            try:
+                return (date(int(m.group(1)), int(m.group(2)), int(m.group(3))) + timedelta(days=days)).isoformat()
+            except ValueError:
+                return m.group(0)
+        return _ISO.sub(iso, _DMY.sub(dmy, obj))
+    if isinstance(obj, dict):
+        return {k: shift_dates(v, days) for k, v in obj.items()}
+    if isinstance(obj, (list, tuple)):
+        return type(obj)(shift_dates(v, days) for v in obj)
+    return copy.copy(obj)
