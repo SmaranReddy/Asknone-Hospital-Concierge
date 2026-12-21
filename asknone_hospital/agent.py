@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 from typing import Optional
 
 from .constants import OPEN_STATUSES, JOURNEY_STAGES, BILL_DISPUTE_PATTERN
-from . import nlu, memory, llm_router, llm_writer, scheduling, tariff, demo, ports, pilot_log
+from . import nlu, memory, llm_router, llm_writer, scheduling, tariff, demo, demo_data, ports, pilot_log
 from .nlu import normalize, classify_intent, detect_language, extract_slots, make_summary, fmt_due
 from .replies import say, sub, team_name, EMERGENCY_EN, EMERGENCY_HI, T
 from .auth import delegations as _delegations
@@ -797,7 +797,10 @@ def _cost(turn, intent):
 
 def _afford(turn, intent):
     turn.open("affordability_concern", intent)
-    return "AFFORDABILITY_ESCALATION", say(turn.lang, "afford", ack=turn.last_ack)
+    reply = say(turn.lang, "afford", ack=turn.last_ack)
+    if demo.enabled():          # the hospital's own cost-help facts (EMI, schemes, financial counsellor) go with the handoff
+        reply += "\n\n" + demo_data.HOSPITAL["payment_help"][1 if turn.lang == "Hindi" else 0]
+    return "AFFORDABILITY_ESCALATION", reply
 
 
 # ---- waiting
@@ -1019,11 +1022,36 @@ def _picked_slot(turn, slot_id):
     return None
 
 
+ACCEPT_LONG = re.compile(r"\b(book|confirm) (it|that|this|the (slot|appointment))\b|\bgo ahead\b|\bplease book\b|\bbook (it|that) (please|for me)\b")
+NEG_BOOK = re.compile(r"\b(don'?t|do not|not|never)\s+(book|confirm)\b")
+
+
+def _long_yes(turn, slot_id):
+    """A long message that clearly accepts the offered slot ("Tuesday morning works, ... so I'd rather not rush. Please book it.").
+    Only when it names no other day, part of day or clock time than the slot on offer, asks nothing and negates nothing."""
+    t, text = turn.t, turn.text
+    slot = turn.store.get_slot(slot_id)
+    if not slot or "?" in text or not ACCEPT_LONG.search(t) or OFFER_OTHER.search(t) or NEG_BOOK.search(t):
+        return False
+    pref = scheduling.parse_preference(text, None, turn.now)
+    start = slot["start_at"]
+    hour = int(start[11:13])
+    if pref["date"] and pref["date"].isoformat() != start[:10]:
+        return False
+    if pref["time"] and start[11:16] != pref["time"].strftime("%H:%M"):
+        return False
+    part = pref["part"]
+    if part and not ((part == "morning" and hour < 13) or (part == "afternoon" and 14 <= hour < 16) or (part == "evening" and hour >= 16)):
+        return False
+    return True
+
+
 def _slot_reply(turn, slot_id):
     """Answer to a pending offer. Returns (status, reply), or None to let the message be routed normally (the offer is then dropped)."""
     store, p, lang, text, t = turn.store, turn.patient, turn.lang, turn.text, turn.t
     short = len(t.split()) <= 8 and "?" not in text
     is_yes = short and (nlu.yes_no(text) == "yes" or bool(OFFER_YES.search(t))) and not OFFER_OTHER.search(t)
+    is_yes = is_yes or (not short and _long_yes(turn, slot_id))
     picked = _extreme_slot(turn, slot_id) or (None if OFFER_OTHER.search(t) else _picked_slot(turn, slot_id))
     if picked is None and not is_yes and short and not OFFER_OTHER.search(t):
         picked = _model_picked_slot(turn, slot_id)         # optional: the model may only choose among the pending slots, never invent one

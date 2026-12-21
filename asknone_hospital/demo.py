@@ -23,6 +23,7 @@ STAFF_ONLY = r"negotiat\w*|waive|discount|concession|bargain|reduce (the |my )?(
 # PATIENT_JOURNEY.md "Bring in a person when": the demo never answers these from mock data, the rules open the owned request
 # (insurer rejects/cuts, affordability, cost dispute or overrun, pharmacy/transport to arrange, a long insurance wait, a missed check-in).
 NEEDS_PERSON = (r"\b(reject\w*|declin\w*|denied)\b|\bcut\b.{0,20}\b(amount|approval|claim)|\b(can'?t|cannot|unable to|not able to) afford|"
+                r"\b(that'?s|it'?s|this is) (a lot|too much) for us\b|"
                 r"financial (help|assistance|difficulty|trouble)|पैसे नहीं|खर्च नहीं उठा|paise nahi|" + BILL_DISPUTE_PATTERN + "|"
                 r"\barrange\b.{0,40}\b(medicines?|pharmacy|car|cab|taxi|transport|vehicle)|\b(car|cab|taxi|transport|vehicle) to take (me|him|her|us) home|"
                 r"\b(\d+|two|three|four|five|six) (hours?|hrs)\b.{0,40}\b(nobody|no one)\b")
