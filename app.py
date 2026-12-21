@@ -1,4 +1,5 @@
 import hmac
+import os
 import html
 
 import streamlit as st
@@ -112,8 +113,9 @@ def set_view(view):
 
 # ?embed=true&widget=1 (the company landing page's floating agent; Streamlit hides "embed" from query_params, so "widget" is ours): just
 # the chat window, as a visitor. Signing in uses the normal one-time-code screen: a patient id is never read from the URL.
-EMBED = st.query_params.get("widget") in ("1", "glass")       # "glass": the website's floating panel draws the frame, the chat is transparent inside it
-EMBED_STYLE = st.query_params.get("widget")
+CHAT_FIRST = os.environ.get("ASKNONE_CHAT_FIRST") == "1"      # the pilot: after sign-in go straight to the chat window, no landing page
+EMBED = st.query_params.get("widget") in ("1", "glass") or CHAT_FIRST       # "glass": the website's floating panel draws the frame, the chat is transparent inside it
+EMBED_STYLE = st.query_params.get("widget") or ("1" if CHAT_FIRST else None)
 
 # ---------- Patient authentication (asknone_hospital/auth, PATIENT_AUTHENTICATION.md) ----------
 # The session token lives only in this browser session's server-side state (Streamlit keeps session_state on the server, one per
@@ -286,7 +288,7 @@ def start_live_updates(live_conv_id):
 # Switching is done in-session (not by a link) so the signed-in session and the conversation carry over.
 if STAFF_ONLY:
     st.session_state["view"] = "app"         # the staff surface has no patient sign-in or landing page
-elif "view" not in st.session_state and EMBED:
+elif "view" not in st.session_state and EMBED and not CHAT_FIRST:      # chat first still starts at sign-in
     st.session_state.update(view="landing", widget_open=True)      # the widget opens straight into the chat, as a visitor
 elif "view" not in st.session_state:
     st.session_state["view"] = "select"      # a reload is a new session: always start at sign-in
@@ -301,7 +303,7 @@ if st.session_state["view"] == "select":
 if st.session_state["view"] == "landing":
     landing.render(scope, patient, ensure_conversation, patient_send, lambda: (set_view("app"), st.rerun()), sign_out,
                    lambda: (set_view("select"), st.rerun()),
-                   embed=EMBED_STYLE if EMBED else False)
+                   embed=EMBED_STYLE if EMBED else False, chat_first=CHAT_FIRST)
     if principal is not None:            # a signed-in family: keep the floating chat live (a visitor has no conversation to watch)
         start_live_updates(st.session_state.get("conversation_id"))
     st.stop()

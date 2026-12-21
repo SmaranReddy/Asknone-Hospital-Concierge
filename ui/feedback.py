@@ -5,10 +5,10 @@ import streamlit as st
 from asknone_hospital import pilot_log
 
 
-def render(where: str, key: str) -> None:
+def render(where: str, key: str, compact: bool = False) -> None:
     if not pilot_log.path():
         return
-    with st.popover("Give feedback", width="content"):
+    with (st.popover(" ", icon=":material/rate_review:", help="Give feedback") if compact else st.popover("Give feedback", width="content")):
         rating = st.feedback("thumbs", key=f"fb_rating_{key}")
         comment = st.text_area("What worked or did not?", key=f"fb_text_{key}", max_chars=600,
                                placeholder="Optional. Please do not type real personal or medical details: this is a test with made-up data.")

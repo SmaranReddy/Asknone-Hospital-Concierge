@@ -558,7 +558,7 @@ ESC_TO_SITE = ("<script>try { var d = window.parent.document; if (d.__anEsc) d.r
                " d.addEventListener('keydown', d.__anEsc); } catch (e) {}</script>")
 
 
-def render(store, patient, ensure_conversation, send, go_fullscreen, sign_out, sign_in, embed=False) -> None:
+def render(store, patient, ensure_conversation, send, go_fullscreen, sign_out, sign_in, embed=False, chat_first=False) -> None:
     """store: the signed-in patient's PatientScope (None for a visitor). patient: that patient's record, from the scope."""
     st.markdown(f"<style>@import url('https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700&display=swap'); {CSS}</style>", unsafe_allow_html=True)
     is_open = st.session_state.get("widget_open", False)
@@ -608,6 +608,14 @@ def render(store, patient, ensure_conversation, send, go_fullscreen, sign_out, s
                                      help="Hide the service journey" if split else "Show the service journey"):
                 st.session_state["widget_journey"] = not split
                 st.rerun()
+            if chat_first:
+                with b1:
+                    feedback.render("chat_first", "chat_first", compact=True)
+            if chat_first:       # the pilot's chat-only page has no demo bar, so sign-out lives in the chat header (b1 is hidden in embeds)
+                if patient and b2.button(" ", key="widget_signout", icon=":material/logout:", help="Sign out"):
+                    sign_out()
+                if not patient and b2.button(" ", key="widget_signin", icon=":material/login:", help="Sign in as a patient"):
+                    sign_in()
             if b1.button(" ", key="widget_expand", icon=":material/open_in_full:", help="Open full screen"):
                 go_fullscreen()
             if b2.button(" ", key="widget_close", icon=":material/remove:", help="Minimise"):

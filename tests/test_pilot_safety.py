@@ -451,6 +451,23 @@ class DemoPicker(unittest.TestCase):
         self.assertEqual(at.session_state["view"], "landing")
         self.assertIn("Arjun Rao", " ".join(m.value for m in at.markdown))
 
+    def test_chat_first_opens_the_chat_window_after_sign_in_with_a_sign_out_button(self):
+        import tempfile
+        from streamlit.testing.v1 import AppTest
+        import tests.apptest_compat  # noqa: F401
+        with tempfile.TemporaryDirectory() as d, mock.patch.dict(os.environ, {"ASKNONE_DB_PATH": os.path.join(d, "c.db"), "ASKNONE_DEMO": "1",
+                                                                              "ASKNONE_DEMO_PICKER": "1", "ASKNONE_CHAT_FIRST": "1"}):
+            at = AppTest.from_file(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "app.py"), default_timeout=60).run()
+            self.assertEqual(len(at.selectbox), 1)                          # still starts at sign-in
+            at.selectbox(key="demo_picker_choice").select(next(o for o in at.selectbox(key="demo_picker_choice").options if o.startswith("PT-1003")))
+            at.button(key="demo_picker_go").click().run()
+            self.assertFalse(at.exception)
+            md = " ".join(m.value for m in at.markdown)
+            self.assertNotIn("One point of contact", md)                    # no marketing page
+            self.assertEqual(len(at.chat_input), 1)                          # the message box is there
+            at.button(key="widget_signout").click().run()                   # and signing out works from the chat
+            self.assertNotIn("auth_token", at.session_state)
+
     def test_production_refuses_the_picker(self):
         from asknone_hospital.auth import settings
         from tests.test_patient_auth import Configuration      # the repo's own production settings that pass startup on their own
