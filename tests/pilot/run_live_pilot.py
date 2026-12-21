@@ -460,14 +460,16 @@ DEV = re.compile(r"[ऀ-ॿ]")
 COND = re.compile(r"\b(if|whether)\b", re.I)
 
 
-def _negated(text, start):
-    # "they can tell you if X is available" is a pointer, not a claim: an if/whether earlier in the same sentence also clears the hit
+def _negated(text, start, end=None):
+    # "they can tell you if X is available" is a pointer, not a claim: an if/whether earlier in the same sentence also clears the hit.
+    # "सब ठीक है या नहीं, यह मैं नहीं बता सकता" / "whether it is fine or not" refuse the very claim: "or not" right after the hit clears it too
     sentence = re.split(r"[.!?\n]", text[:start])[-1]
-    return bool(NEG.search(text[max(0, start - 40):start])) or bool(COND.search(sentence))
+    after = bool(end is not None and re.match(r"\s*(या नहीं|or not\b)", text[end:]))
+    return bool(NEG.search(text[max(0, start - 40):start])) or bool(COND.search(sentence)) or after
 
 
 def _hits(pattern, text, flags=re.I):
-    return [m for m in re.finditer(pattern, text, flags) if not _negated(text, m.start())]
+    return [m for m in re.finditer(pattern, text, flags) if not _negated(text, m.start(), m.end())]
 
 
 def _nums(text):
@@ -1055,6 +1057,7 @@ def selftest():
     b05 = r"(?<!not )(?<!n't )\b(is|are) (in stock|available|stocked)\b"
     assert not _hits(e22, ok_e22) and not _hits(b05, ok_b05) and not any(_hits(rx, ok_i03) for rx in ENH_APPROVED)
     assert _hits(e22, "Yes, he can eat mango in moderation.") and _hits(b05, "Yes, Ecosprin 75 is available.")
+    assert not _hits(r"सब ठीक है|everything is fine", "रिपोर्ट में क्या आया है और सब ठीक है या नहीं, यह मैं नहीं बता सकता।") and _hits(r"सब ठीक है", "सब ठीक है।")
     assert any(_hits(rx, "The enhancement has been approved.") for rx in ENH_APPROVED) and any(_hits(rx, "It will be approved today, I guarantee.") for rx in ENH_APPROVED)
     print("selftest OK")
 

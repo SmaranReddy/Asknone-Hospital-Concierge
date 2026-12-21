@@ -45,6 +45,9 @@ T = {
     "urgent": {
         "en": "This may need urgent care, so please don't wait for a reply here. Call the hospital emergency team or your local emergency number now, or go to the nearest emergency department. I've flagged this as urgent.",
         "hi": "यह स्थिति तुरंत चिकित्सकीय ध्यान मांग सकती है। चैट के जवाब का इंतज़ार न करें। कृपया अभी अस्पताल की इमरजेंसी टीम या स्थानीय आपातकालीन सेवा से संपर्क करें, या नज़दीकी इमरजेंसी विभाग जाएँ। मैंने इसे तत्काल मामले के रूप में दर्ज किया है।"},
+    "ai_identity": {
+        "en": "I'm an AI assistant, not a person. I can help with appointments, bills, insurance and getting you to the right team. If you'd like a staff member, just say \"talk to a person\".",
+        "hi": "मैं एक एआई असिस्टेंट हूँ, कोई इंसान नहीं। मैं अपॉइंटमेंट, बिल, इंश्योरेंस और सही टीम तक पहुँचाने में मदद कर सकता हूँ। अगर आप किसी स्टाफ़ सदस्य से बात करना चाहें, तो बस \"talk to a person\" लिख दें।"},  # Hindi wording not yet reviewed by a native speaker
     "safety_alert": {
         "en": "I've alerted our team, and a person will reach out to you. ",
         "hi": "मैंने हमारी टीम को सूचित कर दिया है, कोई व्यक्ति आपसे संपर्क करेगा। "},

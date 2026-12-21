@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 from typing import Optional
 
 from .constants import OPEN_STATUSES, JOURNEY_STAGES, BILL_DISPUTE_PATTERN
-from . import nlu, memory, llm_router, llm_writer, scheduling, tariff, demo, demo_data, ports, pilot_log
+from . import nlu, memory, llm_router, llm_writer, scheduling, tariff, demo, demo_data, ports, pilot_log, visitor
 from .nlu import normalize, classify_intent, detect_language, extract_slots, make_summary, fmt_due
 from .replies import say, sub, team_name, EMERGENCY_EN, EMERGENCY_HI, T
 from .auth import delegations as _delegations
@@ -306,7 +306,8 @@ def _humanize(store, turn, status, reply):
     others = [tok for q in store.list_patients() if q["id"] != p["id"] for n in (q["name"], *nlu.DEVANAGARI_NAMES.get(q["id"], ()))
               for tok in n.split() if tok.lower() not in nlu.COMMON_WORD_NAMES]          # "sara" = "all": a word, not only a name
     new = llm_writer.rewrite(reply, turn.text, store.list_messages(turn.conv_id), turn.lang, tail,
-                             record=f"{p['name']} {p.get('family_contact') or ''} {' '.join(nlu.DEVANAGARI_NAMES.get(p['id'], ()))}", others=others)
+                             record=f"{p['name']} {p.get('family_contact') or ''} {' '.join(nlu.DEVANAGARI_NAMES.get(p['id'], ()))}", others=others,
+                             recap=_recap(store, turn), flair=_flair_ok(store, turn, status))
     if new and status == "APPOINTMENT_OFFERED" and (REFUSES_BOOKING.search(new) or "book" not in new.lower()):
         new = None                       # an offer must keep its booking question and never claim booking is impossible
     if new and status == "APPOINTMENT_OFFERED":
@@ -329,6 +330,60 @@ def _with_opener(store, turn, status, reply):
         return reply
     line = llm_writer.opener(turn.text, store.list_messages(turn.conv_id), turn.lang, reply)
     return f"{line}\n\n{reply}" if line else reply
+
+
+LIGHT_STATUSES = {"GREETING", "SMALLTALK", "HOSPITAL_INFO", "APPOINTMENT_OFFERED", "APPOINTMENT_STATUS", "PRE_VISIT_PREPARATION", "DOCTOR_AVAILABILITY"}
+SENSITIVE_HANDOFFS = {"urgent_safety_escalation", "patient_deterioration", "symptom_report", "patient_distress", "patient_complaint", "clinical_question",
+                      "affordability_concern", "billing_dispute", "human_requested", "consent_discussion", "treatment_decision_question",
+                      "insurance_escalation", "billing_adjustment_request", "conflicting_information"}
+
+
+def _flair_ok(store, turn, status) -> bool:
+    """One exclamation mark and one gentle emoji are allowed only in a light moment: a light status, a calm message, no open sensitive
+    request in this conversation and no safety intent lately. In doubt: off."""
+    if turn.lang != "English" or status not in LIGHT_STATUSES or not visitor.flair_text_ok(turn.text):
+        return False
+    if any(h["handoff_type"] in SENSITIVE_HANDOFFS for h in store.list_handoffs(list(OPEN_STATUSES), patient_id=turn.patient["id"])):
+        return False
+    return not (set(store.recent_intents(turn.conv_id)) & (SAFETY_INTENTS | {"complaint", "distress", "symptom_report", "human", "afford"}))
+
+
+def _gap_phrase(hours: float) -> str:
+    return ("earlier today" if hours < 24 else "yesterday" if hours < 48 else "a few days ago" if hours < 168
+            else "about a week ago" if hours < 336 else "a while ago")
+
+
+def _recap(store, turn) -> str:
+    """After a gap of 6+ hours, a short WELCOME BACK / EARLIER CONTEXT block so the reply can pick the thread up. Digits-free gap phrase; only the
+    patient's own earlier words and the topic, never old times or amounts. Needs a verified requester and no safety or complaint history."""
+    try:
+        msgs = [m for m in store.list_messages(turn.conv_id) if m["sender"] in ("patient", "assistant")]
+        earlier = msgs[:-1] if msgs and msgs[-1]["sender"] == "patient" else msgs
+        prev = None
+        if earlier:
+            last_at = earlier[-1]["created_at"]
+        else:
+            conv = store.get_conversation(turn.conv_id)
+            prev = store.previous_conversation(turn.patient["id"], turn.conv_id)
+            if not prev or not turn.verified or prev.get("role") != conv.get("role") or prev.get("speaker_name") != conv.get("speaker_name"):
+                return ""
+            if set(store.recent_intents(prev["id"])) & (SAFETY_INTENTS | {"complaint", "distress", "symptom_report", "human"}):
+                return ""
+            pm = [m for m in store.list_messages(prev["id"]) if m["sender"] in ("patient", "assistant")]
+            last_at = pm[-1]["created_at"]
+        now = turn.now or datetime.now(timezone.utc)
+        hours = (now - datetime.fromisoformat(last_at)).total_seconds() / 3600
+        if hours < 6:
+            return ""
+        phrase = _gap_phrase(hours)
+        if prev is None:
+            return f"WELCOME BACK: their previous message in this conversation was {phrase}. Greet them back warmly and pick the thread up from the conversation above."
+        theirs = [m["body"][:120] for m in store.list_messages(prev["id"]) if m["sender"] == "patient"][-3:]
+        topic = turn.ctx.get("topic")
+        return (f"WELCOME BACK / EARLIER CONTEXT (gist only, may be out of date): they last chatted {phrase}."
+                + (f" The topic then: {topic}." if topic else "") + (" What they last wrote: " + " | ".join(theirs) if theirs else ""))
+    except Exception:
+        return ""
 
 
 def _state_fp(store, patient_id) -> str:
@@ -1410,6 +1465,11 @@ def _complaint(turn, intent):
                                        due=fmt_due(h["due_at"]), status=h["status"])
 
 
+def _ai_identity(turn, intent):
+    """Honest, fixed answer: an AI, not a person. No handoff opens; a staff member is one message away."""
+    return "AI_IDENTITY", say(turn.lang, "ai_identity")
+
+
 def _distress(turn, intent):
     turn.open("patient_distress", intent)
     return "DISTRESS_ESCALATION", say(turn.lang, "distress", ack=turn.last_ack, emergency=EMERGENCY_HI if turn.lang == "Hindi" else EMERGENCY_EN)
@@ -1440,6 +1500,6 @@ HANDLERS = {
     "plan_summary": _plan_summary, "icu_update": _icu_update, "doctor_info": _doctor_info, "discharge": _discharge,
     "discharge_instructions": _discharge_instructions, "discharge_pharmacy": _pharmacy_transport,
     "followup": _followup_info, "followup_sched": _followup_sched, "status_check": _status_check,
-    "complaint": _complaint, "distress": _distress, "conflicting": _conflicting,
+    "complaint": _complaint, "distress": _distress, "conflicting": _conflicting, "ai_identity": _ai_identity,
     "multidisciplinary": _multidisciplinary, "doctor_availability": _doctor_availability, "prescription": _prescription,
 }

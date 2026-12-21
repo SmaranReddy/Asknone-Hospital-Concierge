@@ -11,7 +11,7 @@ from typing import List, Optional
 
 from . import llm_client
 from .memory import llm_enabled
-from .visitor import CACHE, _tidy, cache_history, new_clinical_labels, reply_is_safe, tone_prompt, window
+from .visitor import CACHE, STYLE_OFF, STYLE_ON, _tidy, cache_history, new_clinical_labels, reply_is_safe, tone_prompt, window
 
 SCOPE = """## This chat
 You are writing the reply for a verified patient or family member. You are given the patient's latest message and a DRAFT that holds the
@@ -26,6 +26,9 @@ only facts and limits you may use. Rewrite it as a short, natural reply that ans
 - A line marked AFTER YOUR REPLY is sent separately. Do not repeat it or contradict it.
 - You can see the whole conversation: use it to understand what they mean by "it", "that", "him" or "there".
 - Earlier replies in this conversation are also reliable: for a follow-up, answer it from them and from the DRAFT, and do not repeat what they already said.
+- If a desk, number or next step in the DRAFT was already given earlier in this conversation, say it more briefly this time (a short reminder), but never drop a limit or an answer.
+- A block marked EARLIER CONTEXT or WELCOME BACK is only the gist of an older chat. Use it to greet them back and pick the thread up ("Welcome back, last time we were looking at..."), never as a current fact: do not repeat any time, price or amount from it, and do not say a slot or request is still held. If they seem to continue the old topic, ask if they want to carry on.
+- A STYLE line tells you whether this is a light moment. Follow it exactly.
 - If the DRAFT only says you did not understand, and an earlier reply answers the message, answer from that. Otherwise keep the offer of help in the DRAFT.
 - Never start with "Yes", "No" or "Not quite", and never judge whether it is their total, final or correct bill unless the DRAFT says so; just state what is recorded.
 - If the DRAFT does not answer their question, say what is recorded and who can tell them more.
@@ -49,6 +52,10 @@ Write ONE short, warm sentence (at most 18 words) that a caring front-desk perso
 OPENER_FALLBACK = ("I'm sorry you're dealing with this.", "Thanks for telling me.", "I hear you.", "I'm glad you said something.",
                    "Let's get this looked at.", "I'm here with you on this.")
 _PROMISE = re.compile(r"\b(alerted|arranged|booked|called|will call|ask(ed)?|passed|forwarded|promise|guarantee|approved|sorted)\b", re.I)
+
+
+def _first_sentence(s: str) -> str:
+    return re.split(r"(?<=[.!?])\s", (s or "").strip(), 1)[0].strip()
 
 
 def _first_words(s: str, n: int = 3) -> str:
@@ -151,7 +158,8 @@ def adds_person(reply: str, allowed: str, others=()) -> bool:
     return any(n not in low for n in names)
 
 
-def rewrite(draft: str, text: str, messages: List[dict], lang: str, after: str = "", record: str = "", others=()) -> Optional[str]:
+def rewrite(draft: str, text: str, messages: List[dict], lang: str, after: str = "", record: str = "", others=(),
+            recap: str = "", flair: bool = False) -> Optional[str]:
     """The model's wording of `draft`, or None when disabled, unavailable or not trustworthy.
 
     record: the patient's own name and family contact (names the reply may use); others: other patients' names it must never add."""
@@ -165,7 +173,10 @@ def rewrite(draft: str, text: str, messages: List[dict], lang: str, after: str =
         hist = window(hist)                                # the whole conversation, so "it", "that" and "him" make sense
         while hist and hist[0]["role"] != "user":
             hist.pop(0)
-        hist.append({"role": "user", "content": f"Patient's latest message:\n{text[:1000]}\n\nDRAFT (the only facts you may use):\n{draft}"
+        openings = [_first_sentence(m["body"]) for m in messages if m["sender"] == "assistant"][-6:]
+        extra = ("\n\nDo not start like any of your earlier replies:\n" + "\n".join(f"- {o}" for o in openings if o)) if any(openings) else ""
+        extra += (f"\n\n{recap}" if recap else "") + "\n\n" + (STYLE_ON if flair else STYLE_OFF)
+        hist.append({"role": "user", "content": f"Patient's latest message:\n{text[:1000]}{extra}\n\nDRAFT (the only facts you may use):\n{draft}"
                      + (f"\n\nAFTER YOUR REPLY (sent separately, do not repeat):\n{after}" if after else "")})
         resp = llm_client.call(
             "llm_writer.rewrite", 15.0, model=llm_client.main_model(), max_tokens=MAX_TOKENS, output_config={"effort": "low"},
@@ -173,9 +184,10 @@ def rewrite(draft: str, text: str, messages: List[dict], lang: str, after: str =
             messages=cache_history(hist))
         if resp is None or resp.stop_reason != "end_turn":
             return None
-        reply = _tidy(llm_client.text_of(resp), text)
+        reply = _tidy(llm_client.text_of(resp), text, flair)
     except Exception:
         return None
+    repeats_opening = bool(reply) and _first_sentence(reply).lower() in {_first_sentence(m["body"]).lower() for m in messages if m["sender"] == "assistant"}
     claims_booking = re.search(r"\b(booked|scheduled)\b", reply or "", re.I) and not re.search(r"\b(booked|scheduled)\b", draft, re.I)
     leaks = re.search(r"\bdraft\b|after your reply", reply or "", re.I) and not re.search(r"\bdraft\b|after your reply", draft + text, re.I)
     asks = r"(shall|should) i[^.?!]{0,60}\bbook\b|(want|like) me to book"
@@ -184,7 +196,7 @@ def rewrite(draft: str, text: str, messages: List[dict], lang: str, after: str =
     earlier = [m["body"] for m in messages if m["sender"] == "assistant"]
     invents = bool(reply) and (adds_calendar(reply, draft, after, *earlier) or new_clinical_labels(reply, draft, after)
                                or adds_person(reply, " ".join([draft, after, record, *earlier]), others))
-    ok = reply and not invents and not invents_offer and not drops_offer and not claims_booking and not leaks and not reply.startswith(("{", "[", "```")) and reply_is_safe(reply) and grounded(reply, draft, text, *(m["body"] for m in messages if m["sender"] == "assistant"))
+    ok = reply and not repeats_opening and not invents and not invents_offer and not drops_offer and not claims_booking and not leaks and not reply.startswith(("{", "[", "```")) and reply_is_safe(reply) and grounded(reply, draft, text, *(m["body"] for m in messages if m["sender"] == "assistant"))
     if not ok:
         llm_client.note_rejected("llm_writer.rewrite", "failed validation")   # template sent instead
     return reply if ok else None

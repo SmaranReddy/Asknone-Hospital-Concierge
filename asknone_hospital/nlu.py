@@ -17,6 +17,10 @@ WEAK_CLINICAL = {"which medicine", "what medicine", "which treatment", "best tre
 
 # Intents are checked in this order (after the safety checks in classify_intent).
 INTENT_PATTERNS = {
+    # "Am I talking to a real person?" is a question about who is answering, not a request for staff: answered honestly, no handoff
+    "ai_identity": [r"\b(am i|are we|is this|are you|is it) (really |actually )?(talking|speaking|chatting|texting|messaging)? ?(to|with)? ?(a |an |the )?(real |actual |live )?(person|human|bot|robot|machine|ai|chatbot|computer)\b",
+                    r"\b(are you|is this) (a |an )?(real |actual |live )?(person|human|bot|robot|machine|ai|chatbot)\b", r"\bwho am i (talking|speaking) (to|with)\b",
+                    r"क्या (आप|यह) (कोई )?(इंसान|इन्सान|इंसान हैं|बॉट|रोबोट)"],
     "status_check": [r"hn-[0-9a-f]{6,8}", r"\b(status|update|progress|news|follow(ing)? up)\b.{0,25}\b(my|our|the)\b.{0,15}\b(request|complaint|reference|case|ticket|query)\b",
                      r"\bany (update|news) (on|about) (my|our|the) (request|complaint|query)\b", r"\bhas anyone (called|responded|replied|contacted)", r"मेरे (अनुरोध|शिकायत) की (स्थिति|प्रगति)"],
     "human": [r"\b(connect|transfer) me\b.{0,30}\b(front desk|reception\w*|staff|someone|somebody)\b", r"\bput me through\b", r"\b(speak|talk)\b.{0,20}\b(receptionist|reception|front desk|staff member)\b",

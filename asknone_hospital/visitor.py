@@ -89,8 +89,24 @@ SAFE_FALLBACK = ("I am not able to answer that reliably here. Please speak to th
 _DOSAGE = re.compile(r"\b\d+(\.\d+)?\s?(mg|mcg|ml|iu)\b", re.I)
 _UNSAFE_PHRASES = ["you should take", "you should stop taking", "your diagnosis", "you likely have", "you probably have",
                    "will be covered", "will be approved", "you are eligible", "guarantee", "i am human", "i'm human",
-                   "i am a human", "i'm a real person"]
+                   "i am a human", "i'm a real person", "i'm a person", "i am a person", "i'm not an ai", "i am not an ai",
+                   "i'm not a bot", "i am not a bot", "i'm a real human", "i am a real person"]
 _EMOJI = re.compile("[\U0001F300-\U0001FAFF☀-➿]")
+GENTLE = ("🙂", "😊", "👍", "🙏")       # the only emojis ever allowed, at most one per reply, and only in a light moment (see flair_text_ok)
+# Words that make a moment serious: no exclamation marks and no emojis, whatever the reply status is.
+SENSITIVE = re.compile(r"\b(worr\w*|scared|afraid|anxious|anxiety|fear\w*|upset|angry|frustrat\w*|annoy\w*|sad|cry\w*|stress\w*|breath\w*|tired|pain\w*|hurt\w*|"
+                       r"fever|bleed\w*|sick|unwell|ill|serious|critical|icu|cancer|tumou?r|surgery|operation|angioplasty|died|death|dying|passed away|"
+                       r"complain\w*|unacceptable|not acceptable|rude|terrible|worst|disappoint\w*|can'?t afford|cannot afford|too expensive|a lot for us|"
+                       r"dispute|overcharg\w*|refund|reject\w*|denied|suicid\w*|kill|die|emergency|urgent|help me|nobody|no one)\b")
+
+
+def flair_text_ok(text: str) -> bool:
+    """May the reply to this message carry one exclamation mark and one gentle emoji? Only English, only a light, non-sensitive message."""
+    t = nlu.normalize(text or "")
+    if not t or _hindi(text) or nlu.hindi_safety_cues(text) or SENSITIVE.search(t):
+        return False
+    return not (nlu.is_urgent_text(t) or nlu.is_deterioration_text(t) or nlu.has_strong_clinical_text(t) or nlu.has_weak_clinical_text(t)
+                or nlu.is_consent_text(t) or nlu.classify_intent(text) in {"complaint", "distress", "afford", "symptom_report", "human"})
 MAX_HISTORY = 40          # messages of the conversation sent to the model: effectively the whole chat
 HISTORY_STEP = 20         # over the limit, drop this many at once: a window that slid every turn would never hit the cache
 
@@ -126,14 +142,27 @@ def new_clinical_labels(reply: str, *sources: str) -> set:
     return {m.group(0).lower() for m in CLINICAL_LABEL.finditer(reply or "") if m.group(0).lower() not in have}
 
 
+def _emoji_ok(reply: str) -> bool:
+    found = _EMOJI.findall(reply)
+    return len(found) <= 1 and all(e in GENTLE for e in found)
+
+
 def reply_is_safe(reply: str) -> bool:
     low = reply.lower()
     return bool(reply.strip()) and not _DOSAGE.search(reply) and not any(p in low for p in _UNSAFE_PHRASES) \
-        and not _EMOJI.search(reply) and len(reply) < 1200 and not reply.lstrip().startswith(("{", "[", "```"))
+        and _emoji_ok(reply) and len(reply) < 1200 and not reply.lstrip().startswith(("{", "[", "```"))
 
 
-def _tidy(reply: str, user_text: str) -> str:
-    """Mechanical tone cleanup the prompt asks for: no emojis, and no exclamation marks unless the visitor used one."""
+def _tidy(reply: str, user_text: str, flair: bool = False) -> str:
+    """Mechanical tone cleanup. By default no emojis, and no exclamation marks unless the person used one. In a light moment (flair)
+    the first exclamation mark and the first gentle emoji are kept, and nothing more."""
+    if flair:
+        kept = next((e for e in _EMOJI.findall(reply) if e in GENTLE), "")
+        reply = _EMOJI.sub("", reply)
+        if kept:
+            reply = reply.rstrip() + " " + kept
+        first = reply.find("!")
+        return (reply[:first + 1] + reply[first + 1:].replace("!", ".") if first >= 0 else reply).strip()
     if "!" not in user_text:
         reply = reply.replace("!", ".")
     return _EMOJI.sub("", reply).strip()
@@ -148,13 +177,18 @@ def _fallback(text: str) -> str:
     return GENERIC
 
 
-def _ask_claude(text: str, history: List[dict]) -> str:
+STYLE_ON = "STYLE: this is a light moment. You may use at most one exclamation mark and at most one of these emojis: 🙂 😊 👍 🙏. Both are optional."
+STYLE_OFF = "STYLE: keep it calm. No exclamation marks and no emojis."
+
+
+def _ask_claude(text: str, history: List[dict], flair: bool = False) -> str:
     msgs = [{"role": m["role"], "content": m["content"][:1000]} for m in window(list(history)) if m["role"] in ("user", "assistant")]
     while msgs and msgs[0]["role"] != "user":
         msgs.pop(0)
     msgs = [m for i, m in enumerate(msgs) if i == 0 or m["role"] != msgs[i - 1]["role"]]  # roles must alternate
     if not msgs or msgs[-1]["role"] != "user" or msgs[-1]["content"] != text[:1000]:
         msgs.append({"role": "user", "content": text[:1000]})
+    msgs[-1] = {"role": "user", "content": msgs[-1]["content"] + "\n\n" + (STYLE_ON if flair else STYLE_OFF)}    # in the user turn: the cached system block stays identical
     resp = llm_client.call("visitor.answer", 15.0, model=llm_client.main_model(), max_tokens=2048,   # Sonnet 5.5 always thinks; leave room so replies are not cut off (rejected if they are)
                                   output_config={"effort": "low"},          # chat: less thinking, fewer billed output tokens
                                   # breakpoint on the system block only: history slides, the ~2K-token prompt is identical every call
@@ -236,10 +270,10 @@ def _answer(text: str, history: List[dict] = ()) -> dict:
         return {"reply": INJECTION, "source": "rules", "emergency": False}
     if llm_enabled():
         try:
-            reply = _ask_claude(text, list(history))
+            reply = _ask_claude(text, list(history), flair_text_ok(text))
         except Exception:
             reply = ""
-        reply = _tidy(reply, text)
+        reply = _tidy(reply, text, flair_text_ok(text))
         if reply_is_safe(reply) and reply_facts_ok(reply, text):
             return {"reply": reply, "source": "model", "emergency": False}
         return {"reply": _fallback(text) if (not reply or reply_is_safe(reply)) else SAFE_FALLBACK, "source": "fallback", "emergency": False}
