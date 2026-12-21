@@ -622,7 +622,8 @@ class Store:
                 flat["documents"] = [d for d, st in v.items() if st in ("provided", "verified")]
                 flat["documents_pending"] = [d for d, st in v.items() if st == "pending"]
             elif k == "preferred_language":
-                flat["language_pref"] = v
+                if f.get("source") != "patient_reported_llm":      # a model-inferred preference must never override the language the person is writing in
+                    flat["language_pref"] = v
             else:
                 flat[k] = v
         return flat

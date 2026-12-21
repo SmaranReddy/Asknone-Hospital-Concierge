@@ -58,7 +58,7 @@ def _remember_from_message(store, patient, conv_id, text, verified, now=None, us
     results = {k: store.remember(patient["id"], k, v, "patient_reported", conv_id, "patient", now=now) for k, v in facts.items()}
     # A danger-sign message is never sent to the model, not even for fact extraction (data minimisation; the rules decide safety).
     for k, v in (memory.llm_extract(text, facts) if use_llm else {}).items():
-        if k not in facts:
+        if k not in facts and k != "preferred_language":      # a language preference comes only from an explicit request, never from a model guess
             results[k] = store.remember(patient["id"], k, v, "patient_reported_llm", conv_id, "assistant-llm", only_if_absent=True, now=now)
     return results
 

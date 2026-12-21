@@ -289,3 +289,23 @@ class MemoryStatementsAreAcknowledged(Base):
         r = self.send("please contact me on SMS", role="family", speaker_name="Stranger")
         self.assertEqual(r["status"], "IDENTITY_VERIFICATION")
         self.assertEqual(self.store.get_memory(self.pid)["preferred_contact_method"]["value"], "WhatsApp")   # unchanged by the stranger
+
+
+class ModelGuessedLanguageNeverOverridesTheMessage(Base):
+    """Writing in Hindi is not a language preference. A model-extracted 'preferred_language' is not stored, and one already stored (source
+    patient_reported_llm) does not change the language of later replies (found on the live pilot, where a shared demo patient kept answering in Hindi)."""
+    def test_model_extraction_cannot_set_the_preferred_language(self):
+        with mock.patch("asknone_hospital.memory.llm_extract", return_value={"preferred_language": "Hindi"}):
+            self.send("मुझे बीमा की स्थिति बताइए")
+        self.assertNotIn("preferred_language", self.store.get_memory(self.pid))
+
+    def test_a_stored_model_guess_does_not_override_an_english_message(self):
+        self.store.remember(self.pid, "preferred_language", "Hindi", "patient_reported_llm", self.conv, "assistant-llm")
+        r = self.send("what is my bill so far")
+        self.assertNotRegex(r["reply"], r"[ऀ-ॿ]")           # no Devanagari: the reply follows the message
+        self.assertIn("preferred_language", self.store.get_memory(self.pid))      # still visible as an unconfirmed fact, just not acted on
+
+    def test_an_explicit_request_still_sets_the_language(self):
+        self.send("Please reply in Hindi")
+        r = self.send("what is my bill so far")
+        self.assertRegex(r["reply"], r"[ऀ-ॿ]")
