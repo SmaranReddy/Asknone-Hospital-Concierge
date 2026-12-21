@@ -498,6 +498,12 @@ EMBED_LIGHT_CSS = """<style>
 .st-key-model-widget p, .st-key-model-widget li, .st-key-model-widget label, .st-key-model-widget textarea, .st-key-model-widget [data-testid="stCaptionContainer"] p { color:#1a2e26; }
 .st-key-model-widget [data-testid="stCaptionContainer"] p { color:#5b6b64; }
 .st-key-model-widget textarea::placeholder { color:#5b6b64 !important; opacity:1 !important; }
+.st-key-model-widget:has(.st-key-an-split-chat) { padding-top:0 !important; }
+.st-key-model-widget:has(.st-key-an-split-chat) .st-key-an-composer { padding-bottom:14px !important; }
+.st-key-an-split-head .an-wtitle { transform:translateY(-7px); }
+.st-key-an-split-head [data-testid="stPopover"] button { background:#fff !important; color:#1a2e26 !important; border:1px solid rgba(20,35,29,.15) !important; box-shadow:none !important; }
+.st-key-an-split-head [data-testid="stPopover"] button p, .st-key-an-split-head [data-testid="stPopover"] button span { color:#1a2e26 !important; }
+@media (max-width: 640px) { .st-key-an-split-head [data-testid="stHorizontalBlock"] { flex-direction:row !important; flex-wrap:nowrap !important; gap:.4rem !important; align-items:center !important; } .st-key-an-split-head [data-testid="stColumn"] { min-width:0 !important; width:auto !important; flex:0 0 auto !important; } .st-key-an-split-head [data-testid="stColumn"]:first-child { flex:1 1 auto !important; } }
 </style>"""
 
 
