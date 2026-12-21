@@ -13,6 +13,7 @@ Rules (PATIENT_AUTHENTICATION.md):
 """
 import hashlib
 import hmac
+import os
 import secrets
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
@@ -228,6 +229,15 @@ class PatientAuth:
                               {"session": ref, "kind": kind, "delegation_id": delegation_id, "challenge": challenge_ref,
                                "phone": mask_phone(phone) if phone else None})
         return token
+
+    def demo_sign_in(self, patient_id: str) -> Optional[str]:
+        """DEMO ONLY: a session for one of the synthetic patients chosen from the demo list (ui/patient_login._demo_picker), with no code, so
+        testers can switch patients freely without the one-code-a-minute limit. None unless demo mode AND ASKNONE_DEMO_PICKER=1 (production
+        refuses both: auth.settings). The session, its audit record and PatientScope are the same as after a code sign-in."""
+        from . import settings
+        if not settings.is_demo() or os.environ.get("ASKNONE_DEMO_PICKER") != "1" or not self.store.get_patient(patient_id):
+            return None
+        return self._issue_session(patient_id, "patient", challenge_ref="demo-picker")
 
     def authenticate(self, token, touch: bool = True) -> Optional[Principal]:
         """The principal for a live session, or None. touch=True counts this as user activity (extends the idle window)."""

@@ -139,11 +139,9 @@ def _code_step(auth, on_signed_in):
 
 
 def _demo_picker(auth, on_signed_in):
-    """DEMO ONLY (ASKNONE_DEMO_PICKER=1; production refuses it): pick one of the eight synthetic patients from a list. It still goes through
-    the real code path (a code is requested for the patient's fabricated number and read back from the in-process demo outbox), so the
-    session, audit trail and PatientScope are exactly those of a normal sign-in."""
+    """DEMO ONLY (ASKNONE_DEMO_PICKER=1; production refuses it): pick one of the eight synthetic patients from a list. The session is a normal one (auth.demo_sign_in): same audit
+    record and PatientScope, but no code, so testers can switch patients as often as they like."""
     from asknone_hospital.auth.identity import DEMO_ACCOUNTS
-    from asknone_hospital.auth.otp import demo_recent_codes
     from asknone_hospital.seed import DEMO_PATIENTS
     people = {p["id"]: p for p in DEMO_PATIENTS}
     from asknone_hospital.constants import JOURNEY_STAGES
@@ -153,12 +151,9 @@ def _demo_picker(auth, on_signed_in):
     st.caption("Demo shortcut (not in production): view the app as one of the synthetic patients.")
     pick = st.selectbox("View as demo patient", list(options), key="demo_picker_choice")
     if st.button("Open as this patient", key="demo_picker_go", width="stretch"):
-        phone = options[pick]["phone"]
-        auth.request_code(phone)
-        code = next((c["code"] for c in demo_recent_codes() if c["phone"] == phone), None)
-        out = auth.verify_code(phone, code) if code else None
-        if out is not None and out.status == "ok":
+        token = auth.demo_sign_in(options[pick]["patient_id"])
+        if token:
             clear_login_state()
-            on_signed_in(out.token)
+            on_signed_in(token)
             return
-        st.error("Could not open that demo patient just now. Wait a minute and try again.")
+        st.error("Could not open that demo patient: the demo list is not enabled on this server.")

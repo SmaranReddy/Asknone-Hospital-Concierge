@@ -451,6 +451,30 @@ class DemoPicker(unittest.TestCase):
         self.assertEqual(at.session_state["view"], "landing")
         self.assertIn("Arjun Rao", " ".join(m.value for m in at.markdown))
 
+    def test_the_same_patient_can_be_opened_again_straight_away(self):
+        at = self.run_app(True)                                    # one database: the old code path allowed one code a minute per number
+        for _ in range(3):
+            box = at.selectbox(key="demo_picker_choice")
+            box.select(next(o for o in box.options if o.startswith("PT-1001")))
+            at.button(key="demo_picker_go").click().run()
+            self.assertFalse(at.exception)
+            self.assertEqual(at.session_state["view"], "landing")
+            self.assertIn("Aditi", " ".join(m.value for m in at.markdown))
+            at.button(key="sign_out").click().run()                # back to the sign-in screen
+            self.assertEqual(at.session_state["view"], "select")
+
+    def test_demo_sign_in_is_refused_without_the_flag(self):
+        import tempfile
+        from asknone_hospital.auth import runtime
+        from asknone_hospital.storage import Store
+        with tempfile.TemporaryDirectory() as d, mock.patch.dict(os.environ, {"ASKNONE_DB_PATH": os.path.join(d, "x.db"), "ASKNONE_DEMO": "1"}):
+            os.environ.pop("ASKNONE_DEMO_PICKER", None)
+            auth, _ = runtime.build(Store())
+            self.assertIsNone(auth.demo_sign_in("PT-1001"))
+            os.environ["ASKNONE_DEMO_PICKER"] = "1"
+            self.assertIsNotNone(auth.demo_sign_in("PT-1001"))
+            self.assertIsNone(auth.demo_sign_in("PT-9999"))
+
     def test_chat_first_opens_the_chat_window_after_sign_in_with_a_sign_out_button(self):
         import tempfile
         from streamlit.testing.v1 import AppTest
