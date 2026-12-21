@@ -403,6 +403,22 @@ class PilotDemoData(Base):
                 self.assertNotIn(name, patients, x["display_name"])
 
 
+class VisitingQuestions(Base):
+    pid = "PT-1003"
+
+    def setUp(self):
+        env = mock.patch.dict(os.environ, {"ASKNONE_DEMO": "1"})      # the visiting rules are the mock hospital information
+        env.start()
+        self.addCleanup(env.stop)
+        super().setUp()
+
+    def test_a_relative_visiting_the_patient_gets_the_visiting_rules_not_the_family_update(self):
+        for m in ("can my 10 year old son visit me in the ICU?", "can my wife visit me tonight", "can my brother come and visit me"):
+            r, _ = self.talk(self.pid, m)               # a new chat each time: an earlier turn would change how a repeat is read
+            self.assertEqual(r["status"], "HOSPITAL_INFO", m)
+            self.assertIn("Visiting hours", r["reply"], m)
+
+
 class DemoPicker(unittest.TestCase):
     """The demo-only list of synthetic patients (ASKNONE_DEMO_PICKER=1). It signs in through the real code path."""
 
