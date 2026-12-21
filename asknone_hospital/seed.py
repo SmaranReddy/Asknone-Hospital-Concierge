@@ -167,6 +167,39 @@ SEED_FOLLOWUPS = [
     ("PT-1004", 30, "2027-01-03", "SCHEDULED", None),
 ]
 
+# MOCK doctor-recorded prescriptions (demo). Only a doctor records medicines (StaffScope.prescribe, prescriptions.write); the chat
+# reads them back verbatim and never prescribes, changes or explains one. Ordinary generic medicines, typed as a doctor would.
+# Nothing for patients no doctor has seen yet: PT-1005 (stage 1 enquiry), PT-1006 (stage 2, first OPD on 05 Dec) and PT-1002
+# (stage 3, still waiting for the consultation). Dates are plain ISO days so shift_dates moves them with the pilot day.
+_DR = ("ST-009", "Dr. Arjun Menon (demo)")
+SEED_PRESCRIPTIONS = [
+    {"patient_id": pid, "medicine": med, "instructions": ins, "prescribed_by": _DR[0], "prescribed_by_name": _DR[1],
+     "prescribed_at": at, "status": status, "source_ref": ref}
+    for pid, med, ins, at, status, ref in [
+        ("PT-1001", "Aspirin 75 mg", "1 tablet once a day after breakfast. Continue until review.", "2026-11-28", "ACTIVE", "OPD visit 28 Nov 2026"),
+        ("PT-1001", "Atorvastatin 20 mg", "1 tablet at night after dinner. Continue until review.", "2026-11-28", "ACTIVE", "OPD visit 28 Nov 2026"),
+        ("PT-1001", "Metoprolol 25 mg", "1 tablet twice a day, morning and night, after food.", "2026-11-28", "ACTIVE", "OPD visit 28 Nov 2026"),
+        # earlier visits (before the story's day): a patient waiting for today's consultation, and one preparing for a first oncology visit
+        ("PT-1002", "Amlodipine 5 mg", "1 tablet once a day in the morning. Continue until review.", "2026-10-15", "ACTIVE", "Earlier OPD visit 15 Oct 2026"),
+        ("PT-1002", "Vitamin B12 1500 mcg", "1 tablet once a day after breakfast for 3 months.", "2026-10-15", "ACTIVE", "Earlier OPD visit 15 Oct 2026"),
+        ("PT-1006", "Pantoprazole 40 mg", "1 tablet before breakfast on an empty stomach.", "2026-11-10", "ACTIVE", "Earlier OPD visit 10 Nov 2026"),
+        ("PT-1006", "Calcium with Vitamin D3", "1 tablet after lunch.", "2026-11-10", "ACTIVE", "Earlier OPD visit 10 Nov 2026"),
+        ("PT-1003", "Ondansetron 4 mg", "1 tablet 30 minutes before chemotherapy, then every 8 hours if nausea, for 3 days.", "2026-12-02", "ACTIVE", "Ward round, inpatient day 1"),
+        ("PT-1003", "Pantoprazole 40 mg", "1 tablet before breakfast, on an empty stomach.", "2026-12-02", "ACTIVE", "Ward round, inpatient day 1"),
+        ("PT-1004", "Paracetamol 650 mg", "1 tablet three times a day after food for 5 days.", "2026-12-01", "ACTIVE", "Discharge prescription"),
+        ("PT-1004", "Amoxicillin 500 mg", "1 capsule three times a day for 5 days. Complete the course.", "2026-12-01", "ACTIVE", "Discharge prescription"),
+        ("PT-1004", "Calcium with Vitamin D3", "1 tablet after lunch for 30 days.", "2026-12-01", "ACTIVE", "Discharge prescription"),
+        ("PT-1004", "Pantoprazole 40 mg", "1 tablet before breakfast during the hospital stay.", "2026-11-28", "STOPPED", "Inpatient chart"),
+        ("PT-1007", "Aspirin 75 mg", "1 tablet once a day after lunch.", "2026-12-02", "ACTIVE", "OPD consultation 02 Dec 2026"),
+        ("PT-1007", "Atorvastatin 40 mg", "1 tablet at night after dinner.", "2026-12-02", "ACTIVE", "OPD consultation 02 Dec 2026"),
+        ("PT-1007", "Clopidogrel 75 mg", "1 tablet once a day after breakfast.", "2026-12-02", "ACTIVE", "OPD consultation 02 Dec 2026"),
+        ("PT-1008", "Aspirin 75 mg", "1 tablet once a day after lunch.", "2026-11-30", "ACTIVE", "Ward round"),
+        ("PT-1008", "Atorvastatin 40 mg", "1 tablet at night after dinner.", "2026-11-30", "ACTIVE", "Ward round"),
+        ("PT-1008", "Metoprolol 25 mg", "1 tablet twice a day, morning and night, after food.", "2026-11-30", "ACTIVE", "Ward round"),
+        ("PT-1008", "Pantoprazole 40 mg", "1 tablet before breakfast.", "2026-11-30", "ACTIVE", "Ward round"),
+    ]
+]
+
 PREP_ITEMS = ["Photo ID", "Insurance / employer-cover details", "Previous reports", "Previous prescriptions", "Short history questionnaire", "Test-preparation instructions acknowledged"]
 SEED_PREP = {"PT-1006": {"Photo ID": "PENDING", "Insurance / employer-cover details": "PATIENT_REPORTED",
                          "Previous reports": "PENDING", "Previous prescriptions": "PENDING",

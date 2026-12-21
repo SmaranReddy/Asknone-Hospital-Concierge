@@ -167,7 +167,9 @@ def answer(text: str, history: List[dict] = ()) -> dict:
     t = nlu.normalize(text or "")
     out["status"] = ("URGENT" if out["emergency"] else "CLINICAL_QUESTION" if out["reply"] in (NO_ADVICE, NO_ADVICE_HI)
                      else "PROMPT_INJECTION_BLOCKED" if out["reply"] == INJECTION
-                     else "HOSPITAL_INFO" if demo.hospital_info(t) else nlu.classify_intent(text or "").upper())
+                     else "HOSPITAL_INFO" if demo.hospital_info(t)
+                     else {"PRESCRIPTION": "GENERAL_COORDINATION"}.get(nlu.classify_intent(text or "").upper(), nlu.classify_intent(text or "").upper()))
+    # (a visitor has no record: "my prescription" is not a prescription lookup here)
     return out
 
 

@@ -233,11 +233,13 @@ class Authorisation(_Base):
 class StaffUiUsesTheScope(unittest.TestCase):
     """Static: staff screens act only through StaffScope (like test_patient_scope_static.py for patients)."""
     FORBIDDEN = re.compile(r"store\.(accept_handoff|human_reply|resolve_handoff|return_to_ai|reassign_handoff|close_handoff|"
-                           r"review_content|list_audit|list_handoffs|list_content)\(|\brun_all\(|raise_system_event\(store")
+                           r"review_content|list_audit|list_handoffs|list_content|add_prescription|stop_prescription|list_prescriptions)\(|"
+                           r"\brun_all\(|raise_system_event\(store")
 
     def test_app_py_has_no_direct_store_actions(self):
-        src = (ROOT / "app.py").read_text(encoding="utf-8")
-        self.assertEqual(self.FORBIDDEN.findall(src), [])
+        for rel in ("app.py", "ui/prescriptions_admin.py"):
+            src = (ROOT / rel).read_text(encoding="utf-8")
+            self.assertEqual(self.FORBIDDEN.findall(src), [], rel)
 
 
 class StaffSignInUi(unittest.TestCase):

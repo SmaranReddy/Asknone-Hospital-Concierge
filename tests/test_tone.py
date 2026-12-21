@@ -26,6 +26,7 @@ DUMMY = {
     "ctx": "", "directions": "The main entrance is on Level 1.", "stay": "", "prep": "", "text": "Level 1, main block.",
     "topic": "booking request", "info": "", "what": "food or diet", "n": "2", "s": "s", "state": "with the billing team",
     "group": "", "new": "Thursday", "old": "Monday", "field": "date", "ref": "H-1", "ref_part": "", "owner": "", "due": "",
+    "medicine": "Atorvastatin 20 mg", "instructions": "1 tablet at night after dinner.", "tail": "This is what your doctor recorded.",
 }
 
 BANNED = [

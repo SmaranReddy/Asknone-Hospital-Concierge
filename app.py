@@ -18,7 +18,7 @@ from asknone_hospital.storage import Store
 from asknone_hospital.staff import runtime as staff_runtime
 from asknone_hospital.staff.scope import StaffAuthRequired, StaffForbidden, StaffScope
 from asknone_hospital.mimic import link as mimic_link
-from ui import components, concierge, config_admin, insights_dashboard, ops_dashboard, roster_admin, landing, mimic_view, patient_login, staff_login, visitor_widget
+from ui import components, concierge, config_admin, insights_dashboard, ops_dashboard, prescriptions_admin, roster_admin, landing, mimic_view, patient_login, staff_login, visitor_widget
 from ui.theme import inject_css
 
 st.set_page_config(page_title="Full screen Model website", page_icon="🏥", layout="wide")
@@ -549,6 +549,8 @@ if staff and nav == NAV[1]:
                 st.rerun() if staff.review_content(d["id"], "edit", edited) else st.error(staff.last_error)
             if c3.button("Reject", key=f"reject_{d['id']}"):
                 st.rerun() if staff.review_content(d["id"], "reject") else st.error(staff.last_error)
+
+    prescriptions_admin.render(staff)          # doctors record medicines; the chat only reads them back
 
     closed = [h for h in staff.list_handoffs(["RESOLVED"])][:10]
     if closed:

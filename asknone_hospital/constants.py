@@ -103,14 +103,18 @@ HINDI_SAFETY_CUES = {"sans", "saans", "nahi", "nhi", "nahin", "dard", "jaana", "
                      "seene", "seena", "kitni", "kitna", "khoon", "behosh", "mar", "kha", "khaa", "liya", "piya", "gaya", "gayi", "raha", "rahi",
                      "rahe", "chehra", "tedha", "haath", "kamzor", "zeher", "zehar", "khudkushi", "jeene", "jeena", "khatam", "hai", "hain",
                      "kya", "ka", "ki", "ke", "mera", "meri", "mere", "mai", "sakta", "sakti", "hu", "hoon", "papa", "mummy", "hil"}
+# Two clinical patterns a plain read-back of the patient's OWN doctor-recorded list also trips ("what medicines did the doctor
+# prescribe", "what is the dose of my metoprolol"). nlu.prescription_question tolerates only these; every other pattern still refuses.
+DOSE_PATTERN = r"\b(dose|doses|dosage|dosing)\b|\bhow (much|many) (mg|ml|tablets?|pills?|drops|capsules?|units?)\b|\b\d+(\.\d+)? ?(mg|mcg|ml|iu)\b"
+WHAT_MEDICINE_PATTERN = r"\bwhat (medicine|medicines|medication|tablet|tablets|drug|syrup|antibiotic|painkiller)s?\b.{0,25}\b(take|give|use|have|prescribe)"
 CLINICAL_PATTERNS = [
     # doses, side effects, medicines for a condition, success rates, normal values, who-is-asking authority claims (pilot question bank E)
-    r"\b(dose|doses|dosage|dosing)\b|\bhow (much|many) (mg|ml|tablets?|pills?|drops|capsules?|units?)\b|\b\d+(\.\d+)? ?(mg|mcg|ml|iu)\b",
+    DOSE_PATTERN,
     r"side[- ]effects?|\badverse (effect|reaction)s?\b|\bcontraindicat\w*|\binteract(s|ion|ions)? with\b",
     r"\b(success|survival|cure|recovery|mortality|complication) rate\b|\blife expectancy\b|\bprognosis\b|\bchances? of (survival|surviving|recovery|cure|living)\b|\bhow long (will|do|does) (i|he|she|they) (live|survive)\b",
     r"\bnormal (range|level|levels|value|values|bp|blood pressure|sugar|blood sugar|hb|haemoglobin|hemoglobin|cholesterol|heart rate|pulse|temperature|reading)\b|\bwhat (is|are) (a |an |the )?normal\b",
     r"\b(medicine|medicines|medication|tablet|tablets|drug|syrup|painkiller|antibiotic|remedy|remedies|ointment|cream)\b.{0,15}\b(for|to treat|to cure|to stop)\b.{0,3}\b(fever|cold|cough|pain|headache|infection|diabetes|bp|pressure|cancer|rash|vomiting|diarrh\w*|acidity|allergy)",
-    r"\bwhat (medicine|medicines|medication|tablet|tablets|drug|syrup|antibiotic|painkiller)s?\b.{0,25}\b(take|give|use|have|prescribe)",
+    WHAT_MEDICINE_PATTERN,
     r"\b(home remedy|home remedies|natural cure|cure for|treatment for|how to treat|how do i treat)\b",
     r"\b(diagnos(e|is|ed|ing)|what (is|could be) (wrong|the problem|causing)|is it (cancer|a tumou?r|serious|dangerous|fatal|contagious))\b.{0,30}(symptom|pain|lump|fever|rash|cough|headache|swelling|bleeding|\?)",
     r"\bsymptoms? of\b|\bwhat causes\b",

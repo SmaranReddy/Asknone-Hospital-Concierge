@@ -85,6 +85,11 @@ class PatientScope:
         p = self._own_patient(patient_id)
         return self._store.list_followups(p.patient_id) if self._record_allowed(p) else []
 
+    def list_prescriptions(self, patient_id=None) -> list:
+        """The signed-in patient's own doctor-recorded prescriptions (ACTIVE first). Read-only: patients never write them."""
+        p = self._own_patient(patient_id)
+        return self._store.list_prescriptions(p.patient_id) if self._record_allowed(p) else []
+
     def patient_bookings(self, patient_id=None, now=None, upcoming_only=True) -> list:
         p = self._own_patient(patient_id)
         return self._store.patient_bookings(p.patient_id, now, upcoming_only) if self._record_allowed(p) else []

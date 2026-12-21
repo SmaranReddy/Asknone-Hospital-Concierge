@@ -167,6 +167,34 @@ class UiAppTest(unittest.TestCase):
         staff.run()
         self.assertTrue(any("Doctor review queue" in m.value for m in staff.markdown))
 
+    def test_a_doctor_records_a_prescription_in_the_staff_console_and_the_patient_sees_it(self):
+        from asknone_hospital.storage import Store
+        doc = AppTest.from_file(str(ROOT / "app.py"), default_timeout=60)
+        doc.session_state["view"] = "app"
+        doc.session_state["nav"] = "🧑‍⚕️ Staff console"
+        doc.session_state["staff_token"] = mint_staff_token("ST-009")        # Dr. Arjun Menon (demo)
+        doc.run()
+        self.assertFalse(doc.exception, [e.value for e in doc.exception])
+        self.assertTrue(any("Prescriptions (doctor-recorded" in m.value for m in doc.markdown))
+        pick = doc.selectbox(key="rx_patient")
+        pick.set_value([o for o in pick.options if "PT-1001" in o][0]).run()
+        doc.text_input(key="rx_medicine").set_value("Pantoprazole 40 mg")
+        doc.text_area(key="rx_instructions").set_value("1 tablet before breakfast for 14 days (demo)")
+        doc.button(key="rx_add").click().run()
+        self.assertFalse(doc.exception, [e.value for e in doc.exception])
+        rows = Store().list_prescriptions("PT-1001")
+        self.assertIn(("Pantoprazole 40 mg", "ST-009"), [(r["medicine"], r["prescribed_by"]) for r in rows])
+        self.chat("what are the medicines prescribed by the doctor for me")          # self.at is signed in as PT-1001
+        self.assertIn("1 tablet before breakfast for 14 days (demo)", self.bodies())
+        rx = [r for r in rows if r["medicine"] == "Pantoprazole 40 mg"][0]
+        doc.button(key=f"rx_stop_{rx['id']}").click().run()
+        self.assertEqual([r["status"] for r in Store().list_prescriptions("PT-1001") if r["id"] == rx["id"]], ["STOPPED"])
+
+    def test_a_supervisor_sees_no_prescription_form(self):
+        staff = self.staff_app()
+        self.assertFalse([b for b in staff.button if b.key == "rx_add"])
+        self.assertTrue(any("Only a signed-in doctor can record prescriptions" in i.value for i in staff.info))
+
     def test_all_sections_render_for_every_patient(self):
         for i, pid in enumerate(PATIENTS):
             self.pick(i)

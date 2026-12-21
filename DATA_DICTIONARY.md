@@ -57,6 +57,9 @@ The other imported tables are stored for completeness but **not used** by AskNon
 
 ## AskNone side (application database)
 
+(Doctor-recorded prescriptions are MOCK data in the `prescriptions` table, described in `DATABASE_DESIGN.md`; they are not MIMIC data
+and no MIMIC record is ever copied into them.)
+
 | Table / row | Holds |
 |---|---|
 | `external_record_links` | `patient_id` (AskNone test case, e.g. `PT-ME0001`), `source` (`mimic-iv-demo`), `source_version`, `test_patient_id`, `test_encounter_id`, `created_by`, `created_at`. Opaque test IDs only. |

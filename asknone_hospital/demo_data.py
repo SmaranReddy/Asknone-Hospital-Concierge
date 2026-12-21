@@ -1,8 +1,9 @@
 """MOCK data for the client demo. Everything here is invented: the address, extensions, timings, rates and patient details.
 
 Used only when ASKNONE_DEMO=1 (see demo.py). No medicine, dose or clinical judgement belongs in this file: patient notes say what the
-mock care team has recorded and point to the signed documents for anything clinical. Money figures for a patient must add up with the
-seeded record (seed.py).
+mock care team has recorded and point to the signed documents for anything clinical. The one allowed exception is the doctor-recorded
+MOCK prescription list, and it lives in seed.py (SEED_PRESCRIPTIONS, prescribed by "(demo)" doctors), not here: the chat reads it back
+verbatim and never adds, changes or explains a medicine. Money figures for a patient must add up with the seeded record (seed.py).
 """
 
 # topic -> (English, Hindi). Hospital-wide information: no patient record needed.

@@ -18,7 +18,7 @@ from .replies import say
 FRONT_DESK = "Front desk"
 # Intents the demo never takes over: the normal rules forward these to the right people.
 KEEP = {"urgent", "deterioration", "consent", "treatment_decision", "clinical_question", "symptom_report", "missed_medicine", "missed_checkin", "human",
-        "complaint", "distress", "conflicting", "checkin_report"}
+        "complaint", "distress", "conflicting", "checkin_report", "prescription"}
 STAFF_ONLY = r"negotiat\w*|waive|discount|concession|bargain|reduce (the |my )?(bill|charges?|cost)|lower (the |my )?(bill|charges?)|छूट|माफ़|माफ कर|kam kar|ambulance|एम्बुलेंस"
 # PATIENT_JOURNEY.md "Bring in a person when": the demo never answers these from mock data, the rules open the owned request
 # (insurer rejects/cuts, affordability, cost dispute or overrun, pharmacy/transport to arrange, a long insurance wait, a missed check-in).

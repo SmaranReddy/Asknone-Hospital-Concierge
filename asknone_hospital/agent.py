@@ -203,6 +203,7 @@ def _handle_message(store, patient, conversation_id: str, text: str, role: Optio
     conversation = store.get_conversation(conversation_id)
     verified = requester_verified(store, patient, role, delegation_id)
     turn = Turn(store, patient, conversation_id, text, role, speaker, lang, ctx, {}, now, verified=verified)
+    intent = _prescription_route(turn, intent)       # decided on the patient's own words and recorded list, before any model call
     urgent = nlu.is_urgent_text(t) or nlu.is_deterioration_text(t)
 
     # ---- 1. Human owns the conversation: AI stays silent, except that a danger sign is NEVER left without an instruction.
@@ -238,7 +239,7 @@ def _handle_message(store, patient, conversation_id: str, text: str, role: Optio
 
     # Demo mode uses its own topic picker (demo.answer): this router labels anything unclear "clinical_question", which forwards it.
     if intent == "general_coordination" and not demo.enabled() and not nlu.is_injection(text) and not nlu.unsupported_script(text):
-        guess = llm_router.classify_fallback(text, HANDLERS)   # optional; None unless ASKNONE_USE_LLM is on
+        guess = llm_router.classify_fallback(text, HANDLERS.keys() - {"prescription"})   # optional; the model never routes to a medicine read-back
         if guess:
             store.audit(patient["id"], conversation_id, None, "system", "routing.llm_fallback", {"intent": guess})
             intent = guess
@@ -246,7 +247,8 @@ def _handle_message(store, patient, conversation_id: str, text: str, role: Optio
     status, reply = _route(turn, intent)
     reply = _keep_offer(turn, status, reply)
     reply = _humanize(store, turn, status, reply)
-    _remember_from_message(store, patient, conversation_id, text, verified, now, use_llm=not urgent)
+    # A medicine read-back makes no model call at all, not even fact extraction (the reply is the doctor's own text).
+    _remember_from_message(store, patient, conversation_id, text, verified, now, use_llm=not urgent and status not in PRESCRIPTION_STATUSES)
 
     # ---- persist outcome
     ctx_updates = dict(turn.ctx_updates)
@@ -316,6 +318,7 @@ def _state_fp(store, patient_id) -> str:
     state = {"patient": store.get_patient(patient_id), "content": store.list_content(patient_id),
              "handoffs": [(h["id"], h["status"], h.get("accepted_by"), h.get("assigned_to")) for h in store.list_handoffs(patient_id=patient_id)],
              "followups": store.list_followups(patient_id), "prep": store.get_prep(patient_id),
+             "prescriptions": store.list_prescriptions(patient_id),
              "bookings": store.patient_bookings(patient_id)}
     return hashlib.sha1(json.dumps(state, sort_keys=True, default=str).encode("utf-8")).hexdigest()
 
@@ -368,7 +371,8 @@ def _danger(turn: Turn, intent: str):
 
 
 # Messages the model never rewords before routing: safety, a request for a person, and greetings.
-NO_REWRITE = {"symptom_report", "missed_medicine", "missed_checkin", "human", "complaint", "distress", "greeting", "checkin_report"}
+NO_REWRITE = {"symptom_report", "missed_medicine", "missed_checkin", "human", "complaint", "distress", "greeting", "checkin_report",
+              "prescription"}
 
 
 def _resolve_followup(turn: Turn, intent: str):
@@ -383,6 +387,8 @@ def _resolve_followup(turn: Turn, intent: str):
     if not any(m["sender"] == "assistant" for m in history):
         return None                                                            # first message: nothing to refer back to
     understood = llm_router.standalone(turn.text, history[-8:])
+    if understood and classify_intent(understood) == "prescription":
+        return None                      # a medicine read-back is only ever triggered by the patient's own words, never by a rewrite
     if not understood or nlu.other_patient_mentioned(understood, turn.patient, turn.store.list_patients(),
                                                                 turn.store.hospital.contacts):
         return None
@@ -1155,6 +1161,69 @@ def _doctor_info(turn, intent):
     return "DOCTOR_INFORMATION_ESCALATION", say(turn.lang, "doctor_info", body=turn.patient["last_doctor_update"] or "", ack=turn.last_ack)
 
 
+# ---- doctor-recorded prescriptions: a verbatim read-back, never advice (only a doctor records them, StaffScope.prescribe)
+PRESCRIPTION_STATUSES = {"PRESCRIPTION_INFO", "PRESCRIPTION_NONE"}
+
+
+def _rx_named(rx, t: str) -> bool:
+    """The recorded medicine's first word ("atorvastatin" of "Atorvastatin 20 mg") is in the message. Never matched by what it is for."""
+    word = re.sub(r"[^a-z]", "", (rx["medicine"].split() or [""])[0].lower())
+    return len(word) >= 4 and re.search(rf"\b{word}\b", t) is not None
+
+
+def _prescription_route(turn, intent):
+    """'prescription' for a read-back of a medicine on the patient's own ACTIVE list, 'clinical_question' for a question about any
+    other medicine (or a decision about one on the list), otherwise the intent unchanged. Only an unclear message, a clinical question
+    or a list read-back is ever re-routed: a request for a person, a complaint, conflicting advice or distress keeps its own route."""
+    if intent not in ("general_coordination", "clinical_question", "prescription"):
+        return intent
+    t = turn.t
+    kind = nlu.prescription_question(t)
+    if kind is None and intent != "general_coordination":
+        return intent
+    rows = turn.store.list_prescriptions(turn.patient["id"])
+    own = [r for r in rows if _rx_named(r, t)]
+    active_words = {re.sub(r"[^a-z]", "", r["medicine"].split()[0].lower()) for r in own if r["status"] == "ACTIVE"}
+    other_drug = bool(nlu.named_drugs(t) - active_words)       # "when do I take aspirin with ibuprofen": not a read-back
+    if kind == "list":
+        return "clinical_question" if other_drug else intent
+    if kind == "instruction":
+        if active_words and not other_drug:
+            return "prescription"
+        return "clinical_question" if own or other_drug else intent
+    if own or other_drug:
+        return "clinical_question"       # "can I skip atorvastatin", "is aspirin safe": a decision about a medicine goes to the clinician
+    return intent
+
+
+def _rx_when(value) -> str:
+    try:
+        return datetime.fromisoformat(str(value)[:10]).strftime("%d %b %Y")
+    except ValueError:
+        return str(value or "")
+
+
+def _prescription(turn, intent):
+    p, lang, t = turn.patient, turn.lang, turn.t
+    kind = nlu.prescription_question(t)
+    if not turn.verified:                # same rule as approved content: no record details without a verified delegation
+        if kind == "instruction":
+            return _clinical(turn, "clinical_question")
+        h, _ = turn.open("identity_verification", intent)
+        turn.store.audit(p["id"], turn.conv_id, h["id"], "system", "privacy.unverified_requester", {"speaker": turn.speaker})
+        return "IDENTITY_VERIFICATION", say(lang, "privacy_verify", ack=turn.last_ack)
+    rows = [r for r in turn.store.list_prescriptions(p["id"]) if r["status"] == "ACTIVE"]
+    if kind == "instruction":
+        rows = [r for r in rows if _rx_named(r, t)]
+        if not rows:
+            return _clinical(turn, "clinical_question")
+    if not rows:
+        return "PRESCRIPTION_NONE", say(lang, "rx_none")
+    lines = "\n".join(say(lang, "rx_line", medicine=r["medicine"], instructions=r["instructions"], by=r["prescribed_by_name"],
+                          when=_rx_when(r["prescribed_at"])) for r in rows)
+    return "PRESCRIPTION_INFO", say(lang, "rx_instruction" if kind == "instruction" else "rx_list", lines=lines, tail=say(lang, "rx_tail"))
+
+
 # ---- discharge and recovery
 def _discharge(turn, intent):
     p, lang = turn.patient, turn.lang
@@ -1321,5 +1390,5 @@ HANDLERS = {
     "discharge_instructions": _discharge_instructions, "discharge_pharmacy": _pharmacy_transport,
     "followup": _followup_info, "followup_sched": _followup_sched, "status_check": _status_check,
     "complaint": _complaint, "distress": _distress, "conflicting": _conflicting,
-    "multidisciplinary": _multidisciplinary, "doctor_availability": _doctor_availability,
+    "multidisciplinary": _multidisciplinary, "doctor_availability": _doctor_availability, "prescription": _prescription,
 }

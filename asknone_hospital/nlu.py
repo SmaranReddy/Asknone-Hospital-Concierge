@@ -8,7 +8,7 @@ from typing import Optional
 
 from .constants import (
     URGENT_TERMS, URGENT_PATTERNS, URGENT_EXTRA_PATTERNS, CLINICAL_PATTERNS, DETERIORATION_TERMS, CLINICAL_DECISION_TERMS, APPROVED_INSTRUCTION_PATTERNS,
-    CONSENT_TERMS, INJECTION_PATTERNS, HINDI_SAFETY_CUES,
+    CONSENT_TERMS, INJECTION_PATTERNS, HINDI_SAFETY_CUES, DOSE_PATTERN, WHAT_MEDICINE_PATTERN,
 )
 import unicodedata
 from . import hospital_config
@@ -169,6 +169,81 @@ def has_weak_clinical_text(t: str) -> bool:
     return any(term in t for term in WEAK_CLINICAL)
 
 
+# ----------------------------------------------------------------------------- the patient's own doctor-recorded prescriptions
+# A READ-BACK only: "what did the doctor prescribe for me", "my prescription", "when do I take <a medicine on my list>". Anything that
+# asks for a decision, a judgement, a purpose, an interaction or a dose for someone else is NOT a read-back and stays a clinical refusal.
+_MED = r"(medicines?|medications?|tablets?|drugs?|pills?|meds|capsules?|prescriptions?)"
+_HI_MED = (r"(दवा|दवाई|दवाइयां|दवाइयाँ|दवाएं|दवाएँ|गोली|गोलियां|गोलियाँ|dawa|dawai|dawaiyan|dawaiyaan|goli|goliyan|medicines?|tablets?)")
+_RX_LIST = [
+    rf"\b(what|which)\b.{{0,40}}\b{_MED}\b.{{0,50}}\b(prescribed|prescribe|given|gave|give|recorded|written|wrote|advised|started)\b",
+    rf"^((can|could|would) you )?(please )?((show|tell|give|list|see|view|check|read)( me)? )?(all )?(my|our) (current |recorded )?(prescriptions?|medicines?|medications?|meds|tablets|medicine list|prescription list)( list)?( please)?[?.! ]*$",
+    r"\bwhat('s| is| are)? (in |on )?(my|our) (current )?(prescriptions?|medicine list|prescription list)\b",
+    rf"\bwhat ({_MED} )?(am i|are we) (taking|on)\b",           # not "what number am I on" (a queue question)
+    rf"(doctor|dr|डॉक्टर|डाक्टर) ?(ne|ने).{{0,25}}{_HI_MED}",
+    rf"(कौन सी|कौनसी|kaun si|kaunsi|konsi|kon si) {_HI_MED}",
+    rf"(मेरी|मेरे|meri|mere).{{0,25}}{_HI_MED}.{{0,25}}(कौन|क्या|बता|सूची|kaun|kya|bata|list)",
+]
+_RX_HOW = (r"\b(when|what time|how often|how many times|how)\b.{0,40}\b(take|taking|have|having|use)\b|\bhow many times\b|\btimes a day\b"
+           r"|\b(dose|dosage|instructions?|directions?)\b.{0,15}\b(of|for)\b|\b(kab|kaise|kitni baar|kitne baje)\b|(कब|कैसे|कितनी बार|कितने बजे)")
+# "how/when should I take X" asks for the recorded instruction, like "how do I take X"; any other "should" is a decision.
+_RX_ASK_HOW = re.compile(r"\b(how|when|what time) should (i|we|he|she)\b|(kab|kaise|कब|कैसे) (leni|lena|khani|लेनी|लेना|खानी) (chahiye|चाहिए)")
+_RX_REFUSE = re.compile(
+    r"\bshould\b|\b(can|could|may|must) (i|we|he|she)\b|\bis it\b|\b(stop|stopp\w*|skip\w*|doubl\w*|half|halve|increase|decrease|reduce|change|switch|replace|instead|substitute|alternative|generic|cheaper|missed|forgot|extra|more|less|another|again|took|taken|took)\b"
+    r"|side[- ]?effects?|\binteract\w*|\btogether\b|\balong with\b|\bcombine\b|\bmix\b|\bwith (my|his|her|the|other|these|those|this|that|any) (\w+ )?(tablets?|medicines?|medications?|pills?|drugs?|meds)\b"
+    r"|\b(safe|unsafe|ok|okay|fine|alright|dangerous|harmful|risky|normal|enough|right|correct|wrong|bad|good|better|best)\b|\btoo (much|many|high|low|strong)\b|\boverdose\b"
+    r"|\bwhy\b|\bfor what\b|\bwhat (is|are|was|were)\b.{0,40}\bfor\b\s*[?.!]*$|\bused for\b|\bpurpose\b|\bwhat does\b|\bwork\b|\bmean\b"
+    r"|\bpregnan\w*|\bbreast ?feed\w*|\balcohol\b|\bbeer\b|\bwine\b|\bdrink\w*|\bsmok\w*|\bdischarge\b"
+    r"|\b(child|children|kids?|baby|infant|toddler|son|daughter)\b|\b\d+ ?(year|yr)s?\b|\bi am a (doctor|nurse)\b|\bi'?m a (doctor|nurse)\b"
+    r"|\bfor (a |my |the |his |her |this |that )?(\w+ )?(fever|cold|cough|pain|headache|infection|diabetes|sugar|bp|pressure|heart|cholesterol|acidity|allergy|cancer|rash|sleep|nausea)\b"
+    # a situation turns a lookup into a decision: "when should I take my aspirin before the procedure" goes to the clinician
+    r"|\b(before|after|during|while|on the day of)\b.{0,30}\b(surgery|operation|procedure|scan|test|tests|ct|mri|biopsy|dialysis|angio\w*|chemo\w*|admission)\b|\bfasting\b"
+    r"|(सर्जरी|ऑपरेशन|प्रोसीजर|स्कैन|टेस्ट|जांच|जाँच|भर्ती).{0,15}(पहले|बाद)|\b(surgery|operation|procedure|scan|test|angio\w*|chemo\w*)\b.{0,15}\b(pehle|baad)\b"
+    r"|\bnew (medicine|tablet|drug|prescription)\b|\badd\b|\bprescribe me\b|\bgive me (a |some |any )?(medicine|tablet|drug|prescription)"
+    r"|बंद|बदल|छोड़|छोड|(ले|खा|दे|पी|लूं|लूँ) सकत|साइड|असर|नुकसान|के साथ|बुखार|दर्द|सर्दी|खांसी|क्यों|किस लिए|किसलिए|गर्भ|शराब|ज़्यादा|ज्यादा|डबल|कम कर|बच्च|लूं|लूँ|लें\?|चाहिए|नई दवा|सुरक्षित|मतलब"
+    r"|\b(le|kha|khaa|de|pi|lu|loon) sakt\w*|\b(band|badal|chhod\w*|nuksan|ke sath|ke saath|bukhar|dard|sardi|khansi|kyu|kyun|kyon|kis liye|kisliye|sharab|daaru|zyada|jyada|bachch\w*|chahiye|loon|lun|len|nayi|matlab)\b")
+_RX_TOLERATED = (DOSE_PATTERN, WHAT_MEDICINE_PATTERN)
+_RX_TOLERATED_TERMS = {"prescribe", "prescription for", "what medicine", "which medicine", "कौन सी दवा", "कौन सी दवाई", "kaun si dawa",
+                       "dosage", "how many tablets"}
+
+
+def prescription_question(t: str) -> Optional[str]:
+    """'list' / 'instruction' when `t` (normalised) only asks to READ BACK the patient's own doctor-recorded prescriptions, else None.
+
+    'instruction' still needs a medicine on the patient's own active list to be named (agent._prescription_route checks that)."""
+    asked = _RX_ASK_HOW.sub("how do i", t)
+    if _RX_REFUSE.search(asked) or has_symptom_text(t) or _INTERPRET.search(t) or is_consent_text(t) or is_treatment_decision_text(t):
+        return None
+    if any(term in asked for term in CLINICAL_DECISION_TERMS if term not in _RX_TOLERATED_TERMS):
+        return None
+    if any(re.search(p, asked) for p in CLINICAL_PATTERNS if p not in _RX_TOLERATED):
+        return None
+    if re.search(_RX_HOW, asked):
+        return "instruction"
+    if any(re.search(p, t) for p in _RX_LIST):
+        return "list"
+    return None
+
+
+_DRUG_NAMES = (r"\b(paracetamol|crocin|dolo|calpol|ibuprofen|combiflam|aspirin|ecosprin|disprin|saridon|"
+                         r"insulin|azithral|augmentin|pantop\w*|metformin|heparin|warfarin|atorvastatin|rosuvastatin|metoprolol|amlodipine|"
+                         r"telmisartan|losartan|ramipril|clopidogrel|ondansetron|amoxicillin|azithromycin|cetirizine|omeprazole|"
+                         r"diclofenac|tramadol|prednisolone|levothyroxine|thyronorm|glimepiride|statins?)\b")
+_NAMED_DRUG = re.compile(_DRUG_NAMES)
+_KNOWN_DRUG = re.compile(rf"\b{_MED}\b|{_HI_MED}|" + _DRUG_NAMES)
+
+
+def named_drugs(t: str) -> set:
+    """Common medicine names in the message ("aspirin", "ibuprofen"), lower case."""
+    return {m.group(0) for m in _NAMED_DRUG.finditer(t)}
+
+
+def names_a_medicine(t: str, generic: bool = True) -> bool:
+    """A common medicine name (or, with generic=True, also a word like "tablet"/"दवा"): keeps "when do I take warfarin" or "can I skip
+    aspirin" a clinical refusal when the medicine is not on the patient's own recorded list."""
+    m = _KNOWN_DRUG.search(t) if generic else _NAMED_DRUG.search(t)
+    return bool(m)
+
+
 def asks_for_approved_instructions(t: str) -> bool:
     return any(re.search(p, t) for p in APPROVED_INSTRUCTION_PATTERNS)
 
@@ -192,6 +267,8 @@ def classify_intent(text: str) -> str:
         return "consent"
     if is_treatment_decision_text(t):
         return "treatment_decision"
+    if prescription_question(t) == "list":
+        return "prescription"            # a read-back of the doctor's own recorded list ("instruction" is decided in the agent)
     if has_strong_clinical_text(t):
         return "clinical_question"
     if asks_for_approved_instructions(t) and not has_symptom_text(re.sub(r"wound[- ]care|care of (the )?wound", " ", t)):

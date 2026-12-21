@@ -248,6 +248,22 @@ T = {
     "plan_none": {
         "en": "There's no doctor-approved plan summary yet, and I won't write one myself. I've asked the treating doctor to approve a simple summary for you.{ack}",
         "hi": "अभी डॉक्टर द्वारा स्वीकृत कोई योजना सारांश उपलब्ध नहीं है, और मैं खुद नहीं लिखूँगा। मैंने उपचार कर रहे डॉक्टर से आपके लिए सरल भाषा का सारांश स्वीकृत करने को कहा है।{ack}"},
+    # ---------------- doctor-recorded prescriptions: the doctor's own words, read back verbatim (never reworded by the model)
+    "rx_list": {
+        "en": "**Medicines your doctor recorded for you (demo record):**\n\n{lines}\n\n{tail}",
+        "hi": "**आपके डॉक्टर द्वारा आपके लिए दर्ज दवाएँ (डेमो रिकॉर्ड):**\n\n{lines}\n\n{tail}"},
+    "rx_instruction": {
+        "en": "**What your doctor recorded (demo record):**\n\n{lines}\n\n{tail}",
+        "hi": "**आपके डॉक्टर ने जो दर्ज किया है (डेमो रिकॉर्ड):**\n\n{lines}\n\n{tail}"},
+    "rx_line": {
+        "en": "- **{medicine}**: {instructions} (prescribed by {by}, {when})",
+        "hi": "- **{medicine}**: {instructions} (डॉक्टर: {by}, {when})"},
+    "rx_tail": {
+        "en": "This is exactly what your doctor recorded. I can't change, explain or advise on medicines. For any change or question, please ask your doctor or nurse: send your question here and I'll pass it to them.",
+        "hi": "यह ठीक वही है जो आपके डॉक्टर ने दर्ज किया है (निर्देश डॉक्टर के मूल शब्दों में हैं)। मैं दवाओं में बदलाव, उनकी व्याख्या या उनके बारे में सलाह नहीं दे सकता। किसी भी बदलाव या सवाल के लिए अपने डॉक्टर या नर्स से पूछें: अपना सवाल यहाँ लिखें, मैं उसे उन तक पहुँचा दूँगा।"},
+    "rx_none": {
+        "en": "No medicines have been recorded by your doctor yet. The doctor adds them here after your visit. If you have a question about medicines, send it here and I'll pass it to your doctor or nurse.",
+        "hi": "अभी आपके डॉक्टर ने कोई दवा दर्ज नहीं की है। डॉक्टर विज़िट के बाद दवाएँ यहाँ दर्ज करते हैं। दवाओं के बारे में कोई सवाल हो तो यहाँ लिखें, मैं उसे आपके डॉक्टर या नर्स तक पहुँचा दूँगा।"},
     "instructions_ok": {
         "en": "**Discharge instructions (approved by {by}):** {body}\n\nI can't change or add medicines, doses, diet or wound care. If you have questions, the ward nurse or care team can help.",
         "hi": "**डॉक्टर द्वारा स्वीकृत डिस्चार्ज निर्देश (स्वीकृति: {by}):** {body}\n\nमैं दवाएँ, खुराक, आहार या घाव की देखभाल में कोई बदलाव या जोड़ नहीं कर सकता। किसी भी प्रश्न पर केयर नैविगेटर या वार्ड नर्स मदद करेंगे। (मूल पाठ अंग्रेज़ी में है; हिंदी वॉइस-नोट/अनुवाद इस डेमो में उपलब्ध नहीं।)"},

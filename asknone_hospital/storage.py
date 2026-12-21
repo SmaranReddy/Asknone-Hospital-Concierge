@@ -24,7 +24,7 @@ from . import clock as clock_mod, hospital_config, observability, roster
 from .replies import say, team_name
 from . import memory as mem
 from . import scheduling
-from .seed import DEMO_PATIENTS, PATIENT_FACTS, SEED_CONTENT, SEED_FOLLOWUPS, PREP_ITEMS, SEED_PREP, SEED_ANCHOR, shift_dates
+from .seed import DEMO_PATIENTS, PATIENT_FACTS, SEED_CONTENT, SEED_FOLLOWUPS, PREP_ITEMS, SEED_PREP, SEED_ANCHOR, SEED_PRESCRIPTIONS, shift_dates
 
 PROFILE_KEYS = ("insurance_type", "out_of_state", "documents", "documents_pending", "language_pref", "insurance_provider", "employer_name",
                 "travel_origin", "accommodation_needed", "attendant_required", "attendant_name", "preferred_contact_method",
@@ -155,6 +155,15 @@ class Store:
                 test_patient_id TEXT NOT NULL, test_encounter_id TEXT NOT NULL, created_by TEXT NOT NULL, created_at TEXT NOT NULL,
                 UNIQUE(source, test_encounter_id)
             );
+            -- Doctor-recorded prescriptions (MOCK in this prototype). Written only through StaffScope.prescribe by a doctor
+            -- (prescriptions.write); patients read their own through PatientScope. Instructions are stored exactly as typed.
+            CREATE TABLE IF NOT EXISTS prescriptions (
+                id INTEGER PRIMARY KEY AUTOINCREMENT, seed_key TEXT UNIQUE, patient_id TEXT NOT NULL REFERENCES patients(id),
+                medicine TEXT NOT NULL, instructions TEXT NOT NULL, prescribed_by TEXT NOT NULL, prescribed_by_name TEXT NOT NULL,
+                prescribed_at TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE','STOPPED')),
+                stopped_at TEXT, stopped_by TEXT, source TEXT NOT NULL, source_ref TEXT
+            );
+            CREATE INDEX IF NOT EXISTS idx_prescriptions_patient ON prescriptions(patient_id, status);
             CREATE TABLE IF NOT EXISTS doctors (
                 id TEXT PRIMARY KEY, name TEXT NOT NULL, specialty TEXT NOT NULL
             );
@@ -333,10 +342,11 @@ class Store:
 
     def seed_patients(self):
         now = self._ts()
-        demo_patients, patient_facts, seed_content, seed_followups = DEMO_PATIENTS, PATIENT_FACTS, SEED_CONTENT, SEED_FOLLOWUPS
+        seeds = (DEMO_PATIENTS, PATIENT_FACTS, SEED_CONTENT, SEED_FOLLOWUPS, SEED_PRESCRIPTIONS)
         if os.environ.get("ASKNONE_SEED_DATES_TODAY") == "1":           # a pilot: the story's "today" is the day of seeding (seed.py)
             days = (scheduling.to_local(self.now()).date() - SEED_ANCHOR).days
-            demo_patients, patient_facts, seed_content, seed_followups = (shift_dates(x, days) for x in (DEMO_PATIENTS, PATIENT_FACTS, SEED_CONTENT, SEED_FOLLOWUPS))
+            seeds = tuple(shift_dates(x, days) for x in seeds)
+        demo_patients, patient_facts, seed_content, seed_followups, seed_rx = seeds
         with self.connect() as con:
             for p in demo_patients:
                 con.execute("""INSERT OR IGNORE INTO patients
@@ -359,6 +369,13 @@ class Store:
             for pid, day, due, status, text in seed_followups:
                 con.execute("INSERT OR IGNORE INTO followups(patient_id,day,due_date,status,reported_text,updated_at) VALUES(?,?,?,?,?,?)",
                             (pid, day, due, status, text, now))
+            for i, r in enumerate(seed_rx):          # seed_key = position: reruns and upgraded databases never duplicate
+                stopped = r["status"] == "STOPPED"
+                con.execute("""INSERT OR IGNORE INTO prescriptions(seed_key,patient_id,medicine,instructions,prescribed_by,prescribed_by_name,
+                    prescribed_at,status,stopped_at,stopped_by,source,source_ref) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
+                            (f"rx:{i}", r["patient_id"], r["medicine"], r["instructions"], r["prescribed_by"], r["prescribed_by_name"],
+                             r["prescribed_at"], r["status"], r["prescribed_at"] if stopped else None, r["prescribed_by"] if stopped else None,
+                             "seed_demo", r["source_ref"]))
             for pid, items in SEED_PREP.items():
                 for item in PREP_ITEMS:
                     con.execute("INSERT OR IGNORE INTO prep_items(patient_id,item,status,updated_at) VALUES(?,?,?,?)",
@@ -1101,6 +1118,49 @@ class Store:
                         {"kind": row["kind"], "id": content_id})
             return True
 
+    # ------------------------------------------------------------------ prescriptions (doctor-recorded; the chat only reads them back)
+    RX_MEDICINE_MAX, RX_INSTRUCTIONS_MAX = 120, 500
+
+    def add_prescription(self, patient_id: str, medicine: str, instructions: str, by_id: str, by_name: str,
+                         source: str = "staff_console", source_ref: Optional[str] = None) -> int:
+        """Record a doctor's prescription exactly as typed. Callers are StaffScope.prescribe (doctor only) and tests."""
+        medicine, instructions = " ".join((medicine or "").split()), (instructions or "").strip()
+        if not medicine or not instructions or not (by_id or "").strip() or not (by_name or "").strip():
+            raise ValueError("Medicine, instructions and the prescribing doctor are required.")
+        if len(medicine) > self.RX_MEDICINE_MAX or len(instructions) > self.RX_INSTRUCTIONS_MAX:
+            raise ValueError(f"Medicine is limited to {self.RX_MEDICINE_MAX} characters and instructions to {self.RX_INSTRUCTIONS_MAX}.")
+        with self.connect() as con:
+            if not con.execute("SELECT 1 FROM patients WHERE id=?", (patient_id,)).fetchone():
+                raise ValueError("Unknown patient.")
+            cur = con.execute("""INSERT INTO prescriptions(patient_id,medicine,instructions,prescribed_by,prescribed_by_name,prescribed_at,
+                status,source,source_ref) VALUES(?,?,?,?,?,?,'ACTIVE',?,?)""",
+                              (patient_id, medicine, instructions, by_id, by_name, self._ts(), source, source_ref))
+            self._audit(con, patient_id, None, None, by_name, "prescription.recorded", {"id": cur.lastrowid, "prescribed_by": by_id})
+            return cur.lastrowid
+
+    def get_prescription(self, rx_id: int):
+        with self.connect(False) as con:
+            row = con.execute("SELECT * FROM prescriptions WHERE id=?", (rx_id,)).fetchone()
+        return dict(row) if row else None
+
+    def stop_prescription(self, rx_id: int, by_id: str) -> bool:
+        """Mark an ACTIVE prescription stopped (atomic: only the first stop wins). Rows are never deleted."""
+        with self.connect() as con:
+            row = con.execute("SELECT patient_id FROM prescriptions WHERE id=?", (rx_id,)).fetchone()
+            cur = con.execute("UPDATE prescriptions SET status='STOPPED', stopped_at=?, stopped_by=? WHERE id=? AND status='ACTIVE'",
+                              (self._ts(), by_id, rx_id))
+            if cur.rowcount != 1:
+                self.last_error = "No active prescription with that number."
+                return False
+            self._audit(con, row["patient_id"], None, None, by_id, "prescription.stopped", {"id": rx_id, "stopped_by": by_id})
+            return True
+
+    def list_prescriptions(self, patient_id: str) -> list:
+        """One patient's prescriptions, ACTIVE first, newest first within each status."""
+        with self.connect(False) as con:
+            return [dict(r) for r in con.execute(
+                "SELECT * FROM prescriptions WHERE patient_id=? ORDER BY status='STOPPED', prescribed_at DESC, id", (patient_id,)).fetchall()]
+
     # ------------------------------------------------------------------ follow-ups and prep
     def list_followups(self, patient_id: str):
         with self.connect(False) as con:
@@ -1229,7 +1289,7 @@ class Store:
 
     def reset_demo_data(self):
         with self.connect() as con:
-            for t in ("audit_events", "messages", "handoffs", "conversations", "clinical_content", "followups",
+            for t in ("audit_events", "messages", "handoffs", "conversations", "clinical_content", "prescriptions", "followups",
                       "prep_items", "patient_facts", "slots", "patients"):
                 con.execute(f"DELETE FROM {t}")
         self.seed_patients()

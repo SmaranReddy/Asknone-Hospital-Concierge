@@ -21,6 +21,7 @@ RULES = [
     (("INSURANCE", "AFFORDABILITY", "COST", "BILLING"), "Insurance and Billing", [RECORD]),
     (("PRE_VISIT", "DOCUMENTS", "HISTORY", "TRAVEL"), "Pre-visit Preparation", [(KNOWLEDGE, "Preparation Checklist")]),
     (("PLAN", "DISCHARGE", "DIAGNOSTICS"), "Care Plan and Discharge", [RECORD, (KNOWLEDGE, "Approved Content")]),
+    (("PRESCRIPTION",), "Doctor-recorded Medicines", [RECORD, (SYSTEM, "Prescription Lookup")]),
     (("FOLLOWUP", "CHECKIN"), "Follow-up", [RECORD]),
     (("MEMORY_RECORDED",), "Remember Details", [(SYSTEM, "Save to Memory")]),
     (("REPEAT",), "Repeat Answer", []),

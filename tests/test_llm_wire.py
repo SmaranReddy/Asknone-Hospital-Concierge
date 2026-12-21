@@ -229,6 +229,20 @@ class WireTest(Base):
         self.assertIsNotNone(res["handoff_id"], res)
         self.assertEqual(self.store.get_handoff(res["handoff_id"])["handoff_type"], "billing_adjustment_request")
 
+    def test_a_prescription_read_back_is_identical_with_the_model_on_and_makes_no_call(self):
+        q = "what are the medicines prescribed by the doctor for me"
+        with mock.patch.dict(os.environ, {"ASKNONE_USE_LLM": "0"}):
+            off = self.send(q)
+            off_dose = self.send("when do I take atorvastatin")
+        w = self.wire(lambda b: message('{"message": "what medicine should I take?", "intent": "clinical_question"}', model="claude-sonnet-5-5"))
+        self.conv = self.store.create_conversation(self.pid)
+        on = self.send(q)
+        on_dose = self.send("when do I take atorvastatin")       # a follow-up turn: the rewriter is not asked either
+        self.assertEqual((on["status"], on["reply"]), (off["status"], off["reply"]))
+        self.assertEqual((on_dose["status"], on_dose["reply"]), (off_dose["status"], off_dose["reply"]))
+        self.assertEqual(on["status"], "PRESCRIPTION_INFO")
+        self.assertEqual(w.requests, [])
+
     def test_disabled_means_no_request_at_all(self):
         w = self.wire(lambda b: message("x"))
         with mock.patch.dict(os.environ, {"ASKNONE_USE_LLM": "0"}):

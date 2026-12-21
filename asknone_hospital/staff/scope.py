@@ -159,6 +159,38 @@ class StaffScope:
         ok = self._store.review_content(content_id, p.label, action, edited_body)
         return self._act(p, ok, f"content.{action}:{content_id}")
 
+    # ------------------------------------------------------------------ prescriptions (only a doctor records medicines)
+    # shortcut: this prototype has no treating-doctor assignment, so a doctor (prescriptions.write) may record for any patient of
+    # this hospital; bind it to the HIS treating-doctor/encounter relationship before a real pilot. Every write and read is audited.
+    def _rx_allowed(self, p, patient_id) -> bool:
+        return p.can("prescriptions.write") or (p.can("prescriptions.read") and self._patient_allowed(p, patient_id))
+
+    def prescribable_patients(self) -> list:
+        self.require("prescriptions.write")
+        return self._store.list_patients()
+
+    def list_prescriptions(self, patient_id) -> list:
+        p = self.principal
+        if not self._rx_allowed(p, patient_id):
+            self._deny(p, "view this patient's prescriptions", patient_id)
+        self._audit_read(p, "staff.viewed_prescriptions", patient_id)
+        return self._store.list_prescriptions(patient_id)
+
+    def prescribe(self, patient_id, medicine: str, instructions: str) -> int:
+        """Record a prescription as the authenticated doctor. Raises ValueError on empty/oversized text or an unknown patient."""
+        p = self.require("prescriptions.write")
+        rx_id = self._store.add_prescription(patient_id, medicine, instructions, p.staff_id, p.display_name)
+        self._act(p, True, f"prescription.record:{rx_id}", patient_id=patient_id)
+        return rx_id
+
+    def stop_prescription(self, rx_id: int) -> bool:
+        p = self.require("prescriptions.write")
+        rx = self._store.get_prescription(rx_id)
+        if not rx:
+            self.last_error = "No such prescription."
+            return False
+        return self._act(p, self._store.stop_prescription(rx_id, p.staff_id), f"prescription.stop:{rx_id}", patient_id=rx["patient_id"])
+
     # ------------------------------------------------------------------ patients
     def _patient_allowed(self, p, patient_id) -> bool:
         if p.can("patient.view_all"):
