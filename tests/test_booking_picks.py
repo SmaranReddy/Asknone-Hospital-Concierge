@@ -131,3 +131,13 @@ class Picks(Base):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RefusedTodayPrefersTheNamedDay(unittest.TestCase):
+    def test_that_is_today_i_cannot_make_it_means_the_other_day(self):
+        from datetime import datetime, timezone
+        from asknone_hospital import scheduling
+        now = datetime(2026, 12, 21, 4, 0, tzinfo=timezone.utc)          # a Monday
+        p = scheduling.parse_preference("That's today, I won't make it, I'm at my relative's place. Can I have Tuesday 9 AM instead?", "today", now)
+        self.assertEqual(p["date"].isoformat(), "2026-12-22")
+        self.assertEqual(scheduling.parse_preference("can I come today", None, now)["date"].isoformat(), "2026-12-21")

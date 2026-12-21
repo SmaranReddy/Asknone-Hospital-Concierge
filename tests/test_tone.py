@@ -13,6 +13,7 @@ from tests.helpers import Base
 
 # Plausible values for every placeholder used by the templates.
 DUMMY = {
+    'alert': "I've alerted our team. ",
     "price": "₹600", "first": "₹800", "fu": "₹500", "lo": "₹900", "hi": "₹2,000", "lines": "**ECG:** ₹600",
     "name": "Asha", "team": "billing team", "note": "Your scan is booked for today.", "ack": "", "emergency": "",
     "status": "Cashless pre-approval pending", "detail": "The insurer asked for one more letter.", "detail_part": "",

@@ -114,7 +114,7 @@ class WireTest(Base):
             self.assert_valid_request(r)
             self.assertEqual(r["body"]["model"], "claude-sonnet-5-5")
             self.assertEqual(r["body"]["output_config"], {"effort": "low"})
-            self.assertEqual(r["body"]["system"][0]["cache_control"], {"type": "ephemeral"})
+            self.assertEqual(r["body"]["system"][0]["cache_control"], visitor.CACHE)
             self.assertNotIn("staff note", json.dumps(r["body"]))           # staff messages are not sent to the model
         self.assertEqual(llm_client.status()["ok"], 2)
 

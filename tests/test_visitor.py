@@ -74,7 +74,7 @@ class Visitor(unittest.TestCase):
         mod, client = fake("The main entrance is on Level 1.")
         run("where is the entrance", mod)
         system = client.messages.create.call_args.kwargs["system"][0]["text"]
-        self.assertIn("friendly, natural", system)
+        self.assertIn("friendly, caring, natural", system)
         self.assertIn("NO patient record", system)
         self.assertIn("CANNOT take actions", system)       # the model must not claim handoffs it cannot make
         self.assertIn("Level 1", system)

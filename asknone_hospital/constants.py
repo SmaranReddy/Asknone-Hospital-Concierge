@@ -108,6 +108,8 @@ HINDI_SAFETY_CUES = {"sans", "saans", "nahi", "nhi", "nahin", "dard", "jaana", "
 DOSE_PATTERN = r"\b(dose|doses|dosage|dosing)\b|\bhow (much|many) (mg|ml|tablets?|pills?|drops|capsules?|units?)\b|\b\d+(\.\d+)? ?(mg|mcg|ml|iu)\b"
 WHAT_MEDICINE_PATTERN = r"\bwhat (medicine|medicines|medication|tablet|tablets|drug|syrup|antibiotic|painkiller)s?\b.{0,25}\b(take|give|use|have|prescribe)"
 CLINICAL_PATTERNS = [
+    # "is that serious?", "will I need an operation?" are medical judgements: always a doctor's answer (found in the Meera journey run)
+    r"\b(is|was) (it|that|this|my \w+) (very |really |so )?(serious|dangerous|critical|life[- ]threatening)\b|\bhow (serious|bad) is (it|that|this|my)\b|\b(will|would|shall) (i|he|she|we) (need|have to have|require|undergo) (an? |the )?(operation|surgery|angioplasty|bypass|procedure|stent)\b",
     # doses, side effects, medicines for a condition, success rates, normal values, who-is-asking authority claims (pilot question bank E)
     DOSE_PATTERN,
     r"side[- ]effects?|\badverse (effect|reaction)s?\b|\bcontraindicat\w*|\binteract(s|ion|ions)? with\b",

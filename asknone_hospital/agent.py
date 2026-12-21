@@ -247,6 +247,7 @@ def _handle_message(store, patient, conversation_id: str, text: str, role: Optio
     status, reply = _route(turn, intent)
     reply = _keep_offer(turn, status, reply)
     reply = _humanize(store, turn, status, reply)
+    reply = _with_opener(store, turn, status, reply)
     # A medicine read-back makes no model call at all, not even fact extraction (the reply is the doctor's own text).
     _remember_from_message(store, patient, conversation_id, text, verified, now, use_llm=not urgent and status not in PRESCRIPTION_STATUSES)
 
@@ -308,9 +309,26 @@ def _humanize(store, turn, status, reply):
                              record=f"{p['name']} {p.get('family_contact') or ''} {' '.join(nlu.DEVANAGARI_NAMES.get(p['id'], ()))}", others=others)
     if new and status == "APPOINTMENT_OFFERED" and (REFUSES_BOOKING.search(new) or "book" not in new.lower()):
         new = None                       # an offer must keep its booking question and never claim booking is impossible
+    if new and status == "APPOINTMENT_OFFERED":
+        first = re.search(r"\b(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun) \d{1,2} \w{3}, \d{1,2}:\d\d [AP]M", reply.replace("**", ""))
+        if first and first.group(0) not in new.replace("**", ""):
+            new = None                   # "Shall I book it?" must name the slot that a "yes" will actually book (found in the Meera journey run)
     if new:
         store.audit(turn.patient["id"], turn.conv_id, None, "system", "reply.llm_rewrite", {"status": status})
     return (new or reply) + (("\n\n" + tail) if tail else "")
+
+
+# Escalations that open a request keep their commitments fixed; they only get a short human opening line (never clinical or safety replies).
+OPENER_STATUSES = {"DISTRESS_ESCALATION", "CLINICAL_ESCALATION", "COMPLAINT_ESCALATION", "INSURANCE_ESCALATION", "AFFORDABILITY_ESCALATION", "DISCHARGE_ESCALATION", "WAITING_ESCALATION",
+                   "REPORT_DELAY_ESCALATION", "FAMILY_UPDATE_ESCALATION", "GENERAL_ESCALATED", "SURGERY_SCHEDULE_ESCALATION",
+                   "DOCTOR_INFORMATION_ESCALATION", "DOCTOR_ESCALATION"}
+
+
+def _with_opener(store, turn, status, reply):
+    if status not in OPENER_STATUSES or not reply:
+        return reply
+    line = llm_writer.opener(turn.text, store.list_messages(turn.conv_id), turn.lang, reply)
+    return f"{line}\n\n{reply}" if line else reply
 
 
 def _state_fp(store, patient_id) -> str:
@@ -356,9 +374,14 @@ def _repeat_flow(turn, intent):
 # ======================================================================================= routing
 def _say_safety(lang, text, key, **kw):
     """A safety reply. Romanised Hindi that detect_language reads as English ("sans nahi aa rahi") gets Hindi first, then English."""
+    kind = nlu.urgent_kind(text) if key == "urgent" else "urgent"
+    if kind != "urgent":                                          # self-harm and overdose get their own warm wording
+        key = kind
+    def kw_for(l):
+        return {**kw, "alert": say(l, "safety_alert")} if kind != "urgent" else kw
     if lang == "English" and nlu.hindi_safety_cues(text):
-        return say("Hindi", key, **{**kw, "ack": ""}) + "\n\n" + say("English", key, **kw)
-    return say(lang, key, **kw)
+        return say("Hindi", key, **{**kw_for("Hindi"), "ack": ""}) + "\n\n" + say("English", key, **kw_for("English"))
+    return say(lang, key, **kw_for(lang))
 
 
 def _danger(turn: Turn, intent: str):

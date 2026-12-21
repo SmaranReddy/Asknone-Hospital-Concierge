@@ -78,7 +78,7 @@ class Followups(Base):
         _, client = self.run_turns(turns)
         sent = writer_calls(client)[-1].kwargs["messages"]
         self.assertEqual(len(sent), 2 * len(turns) - 1)                          # every earlier message, then the new one
-        self.assertEqual(sent[-2]["content"][0]["cache_control"], {"type": "ephemeral"})
+        self.assertEqual(sent[-2]["content"][0]["cache_control"], visitor.CACHE)
 
     def test_a_very_long_chat_is_trimmed_in_steps_so_the_cache_still_hits(self):
         chat = list(range(100))

@@ -231,3 +231,83 @@ class NoFabricatedApprovals(Base):
         self.assertIn("Synthetic demo update", r2["reply"])
         self.assertIn("approved by Dr. Demo", r2["reply"])
         self.assertTrue(r2["handoff_id"])        # the treating team is still asked to speak to the family
+
+
+class WarmSafetyReplies(Base):
+    """Self-harm and overdose get their own warm wording (not the chest-pain text); the instruction to get help now stays."""
+    def test_self_harm_gets_a_warm_reply_with_help_and_a_person(self):
+        for phrase in ("i want to kill my self", "thinking of sucide", "i feel like ending it all", "khudkushi karne ka man kar raha hai", "मैं मर जाना चाहता हूँ"):
+            with self.subTest(phrase=phrase):
+                r = self.talk(self.pid, phrase)[0]
+                self.assertEqual(r["status"], "URGENT_ESCALATION")
+                self.assertTrue(r["handoff_id"])
+                for needle in ("2999", "112", "14416"):
+                    self.assertIn(needle, r["reply"])
+                self.assertNotIn("may need urgent care", r["reply"])
+        en = self.talk(self.pid, "i want to kill my self")[0]["reply"]
+        for needle in ("sorry", "glad you told me", "alone", "alerted our team", "Are you safe right now?"):
+            self.assertIn(needle, en)
+
+    def test_overdose_is_told_to_act_now(self):
+        for phrase in ("i took 20 sleeping pills", "rat poison kha liya"):
+            with self.subTest(phrase=phrase):
+                r = self.talk(self.pid, phrase)[0]
+                self.assertEqual(r["status"], "URGENT_ESCALATION")
+                self.assertNotIn("may need urgent care", r["reply"])
+                self.assertIn("2999", r["reply"])
+                self.assertIn("don't wait", r["reply"].lower())
+
+    def test_physical_danger_keeps_the_original_urgent_reply(self):
+        r = self.talk(self.pid, "my father has chest pain")[0]
+        self.assertIn("may need urgent care", r["reply"])
+        self.assertNotIn("14416", r["reply"])
+
+    def test_visitor_chat_gets_warm_wording_without_a_false_alert_claim(self):
+        from asknone_hospital import visitor
+        out = visitor._answer("i want to kill my self")
+        self.assertTrue(out["emergency"])
+        self.assertIn("14416", out["reply"])
+        self.assertNotIn("alerted", out["reply"])
+
+
+class HumanOpener(Base):
+    """Escalation replies keep their fixed commitments but start with a varied, human line; safety replies never get one."""
+    def test_opener_rotates_and_never_repeats_an_earlier_opening(self):
+        from asknone_hospital import llm_writer
+        msgs, seen = [], []
+        for i in range(5):
+            line = llm_writer.opener("nobody called me back", msgs, "English")
+            self.assertNotIn(line, seen)
+            seen.append(line)
+            msgs.append({"sender": "assistant", "body": line + "\n\nA fixed body."})
+        self.assertIsNone(llm_writer.opener("x", [], "Hindi"))
+
+    def test_complaint_reply_gets_an_opener_and_keeps_its_commitment(self):
+        r = self.send("I made a complaint but nobody called back")
+        self.assertEqual(r["status"], "COMPLAINT_ESCALATION")
+        first, _, rest = r["reply"].partition("\n\n")
+        self.assertLess(len(first.split()), 12)
+        self.assertIn("complaint is logged", rest)
+
+    def test_safety_replies_get_no_opener(self):
+        self.assertTrue(self.send("my father has chest pain")["reply"].startswith("This may need urgent care"))
+        self.assertTrue(self.send("i want to kill my self")["reply"].startswith("I'm really sorry"))
+
+
+class MedicalJudgementsGoToADoctor(Base):
+    def test_is_that_serious_and_will_i_need_an_operation_are_clinical(self):
+        for q in ("The doctor says I might have a blocked artery. Is that serious? Will I need an operation?", "is that serious?", "will I need surgery"):
+            with self.subTest(q=q):
+                r = self.send(q)
+                self.assertEqual(r["status"], "CLINICAL_ESCALATION")
+                self.assertTrue(r["handoff_id"])
+
+
+class ExplicitComplaintsAreLogged(Base):
+    def test_not_acceptable_and_told_the_nurse_twice_open_a_complaint(self):
+        for q in ("Meera hasn't eaten properly and the room is very cold. I've told the nurse twice and nothing has changed. This is not acceptable.",
+                  "this is not acceptable"):
+            with self.subTest(q=q):
+                r = self.send(q)
+                self.assertEqual(r["status"], "COMPLAINT_ESCALATION")
+                self.assertTrue(r["handoff_id"])

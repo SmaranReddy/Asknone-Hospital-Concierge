@@ -18,7 +18,7 @@ from . import demo, nlu, tariff
 from . import hospital_config
 from . import llm_client, pilot_log
 from .memory import llm_enabled
-from .replies import EMERGENCY_EN, EMERGENCY_HI
+from .replies import EMERGENCY_EN, EMERGENCY_HI, say
 
 FACTS = [
     "This is a DEMO of a multi-super-specialty hospital with synthetic data. No real hospital systems are connected.",
@@ -100,11 +100,14 @@ def window(messages: list) -> list:
     return messages if over <= 0 else messages[-(-over // HISTORY_STEP) * HISTORY_STEP:]
 
 
+CACHE = {"type": "ephemeral", "ttl": "1h"}      # one hour, not five minutes: pilot traffic is sparse, so a 5-minute cache is mostly cold
+
+
 def cache_history(msgs: list) -> list:
     """Cache breakpoint on the last EARLIER message. The history only grows, so the next turn re-reads it at the cache price."""
     if len(msgs) >= 2:
         prev = msgs[-2]
-        msgs[-2] = {"role": prev["role"], "content": [{"type": "text", "text": prev["content"], "cache_control": {"type": "ephemeral"}}]}
+        msgs[-2] = {"role": prev["role"], "content": [{"type": "text", "text": prev["content"], "cache_control": CACHE}]}
     return msgs
 
 
@@ -155,7 +158,7 @@ def _ask_claude(text: str, history: List[dict]) -> str:
     resp = llm_client.call("visitor.answer", 15.0, model=llm_client.main_model(), max_tokens=2048,   # Sonnet 5.5 always thinks; leave room so replies are not cut off (rejected if they are)
                                   output_config={"effort": "low"},          # chat: less thinking, fewer billed output tokens
                                   # breakpoint on the system block only: history slides, the ~2K-token prompt is identical every call
-                                  system=[{"type": "text", "text": system_prompt(), "cache_control": {"type": "ephemeral"}}], messages=cache_history(msgs))
+                                  system=[{"type": "text", "text": system_prompt(), "cache_control": CACHE}], messages=cache_history(msgs))
     return "" if resp is None else llm_client.text_of(resp)
 
 
@@ -221,6 +224,11 @@ def _answer(text: str, history: List[dict] = ()) -> dict:
     t = nlu.normalize(text)
     if nlu.is_urgent_text(t) or nlu.is_deterioration_text(t):
         bilingual = _hindi(text) or nlu.hindi_safety_cues(text)
+        kind = nlu.urgent_kind(text)
+        if kind != "urgent":          # no handoff exists in the visitor chat, so the reply makes no "I've alerted our team" claim
+            hi, en = say("Hindi", kind, alert=""), say("English", kind, alert="")
+            reply = hi if _hindi(text) else hi + "\n\n" + en if bilingual else en
+            return {"reply": reply, "source": "emergency", "emergency": True}
         return {"reply": EMERGENCY_HI + "\n\n" + EMERGENCY_EN if bilingual else EMERGENCY_EN, "source": "emergency", "emergency": True}
     if nlu.has_strong_clinical_text(t) or nlu.is_consent_text(t) or nlu.is_treatment_decision_text(t):
         return {"reply": NO_ADVICE_HI if _hindi(text) else NO_ADVICE, "source": "rules", "emergency": False}

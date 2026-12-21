@@ -11,7 +11,7 @@ from typing import List, Optional
 
 from . import llm_client
 from .memory import llm_enabled
-from .visitor import _tidy, cache_history, new_clinical_labels, reply_is_safe, tone_prompt, window
+from .visitor import CACHE, _tidy, cache_history, new_clinical_labels, reply_is_safe, tone_prompt, window
 
 SCOPE = """## This chat
 You are writing the reply for a verified patient or family member. You are given the patient's latest message and a DRAFT that holds the
@@ -32,7 +32,65 @@ only facts and limits you may use. Rewrite it as a short, natural reply that ans
 - Never say that something is unavailable, not recorded, unknown or not visible to you unless the DRAFT says so. If they ask about
   something the DRAFT does not cover (for example a second question in the same message), do not answer that part either way: ask them
   to send it as a separate message, or to say "talk to a person".
+- Sound like a real, caring person, not a form. Pick up the person's mood from their words: if they are worried, tired, frustrated, relieved or
+  happy, say so in your own words in one short sentence ("That sounds really stressful.", "Glad that's sorted.") before the facts. Add no fact in doing so.
+- Never reuse the opening words or stock phrases of your earlier replies in this conversation. Say the same thing a different way each time, and
+  vary sentence shape and length. If you already said sorry, do not say it again; show care another way.
 - Reply in {lang}. Output only the reply text."""
+
+OPENER_SCOPE = """## Opening line
+Write ONE short, warm sentence (at most 18 words) that a caring front-desk person would say first, to acknowledge what this person just told you.
+- Reflect the feeling they actually showed, or the situation they are in (a big decision, a long wait, a worry), in your own words. Never guess a feeling they did not show, and never call a worry "frustrating". Do not give any fact, number, date, name, promise or next step. Do not say you did or will do anything.
+- Do not start with the same words as any of your earlier replies. Do not repeat a sentence you already used.
+- No exclamation marks, no emojis, no "I understand your frustration"-style filler. Plain, genuine, human.
+- Reply in {lang}. Output only the sentence."""
+
+# Escalation replies keep their fixed commitments word for word; they only get this one-line, model-written (or rotated) human opener on top.
+OPENER_FALLBACK = ("I'm sorry you're dealing with this.", "Thanks for telling me.", "I hear you.", "I'm glad you said something.",
+                   "Let's get this looked at.", "I'm here with you on this.")
+_PROMISE = re.compile(r"\b(alerted|arranged|booked|called|will call|ask(ed)?|passed|forwarded|promise|guarantee|approved|sorted)\b", re.I)
+
+
+def _first_words(s: str, n: int = 3) -> str:
+    return " ".join(re.findall(r"[\w']+", s.lower())[:n])
+
+
+def opener(text: str, messages: List[dict], lang: str, body: str = "") -> Optional[str]:
+    """One human opening sentence for an escalation reply (English only: Hindi wording is not yet reviewed). Never raises, never None
+    for English: if the model is off, capped or its line fails validation, a rotating fixed line is used so replies still vary."""
+    if lang != "English":
+        return None
+    earlier = [m["body"] for m in messages if m["sender"] == "assistant"]
+    used = {_first_words(b) for b in earlier}
+    thanks = re.compile(r"\b(sorry|thank)", re.I)
+    clash = bool(thanks.search(body[:90]))             # the fixed reply already apologises or thanks: the opener must not do it twice
+    line = None
+    if llm_enabled():
+        try:
+            hist = [{"role": "user" if m["sender"] == "patient" else "assistant", "content": m["body"]}
+                    for m in messages if m["sender"] in ("patient", "assistant")]
+            if hist and hist[-1]["role"] == "user":
+                hist.pop()
+            hist = window(hist)
+            while hist and hist[0]["role"] != "user":
+                hist.pop(0)
+            hist.append({"role": "user", "content": f"Patient's latest message:\n{text[:1000]}"})
+            resp = llm_client.call("llm_writer.opener", 10.0, model=llm_client.fast_model(), max_tokens=1024,      # thinking counts against max_tokens
+                                   
+                                   system=[{"type": "text", "text": tone_prompt() + "\n\n" + OPENER_SCOPE.format(lang=lang), "cache_control": CACHE}],
+                                   messages=cache_history(hist))
+            cand = _tidy(llm_client.text_of(resp), text) if resp is not None and resp.stop_reason == "end_turn" else ""
+            if (cand and len(cand.split()) <= 24 and not re.search(r"\d", cand) and not _PROMISE.search(cand) and "\n" not in cand.strip()
+                    and reply_is_safe(cand) and _first_words(cand) not in used and not new_clinical_labels(cand, "") and not (clash and thanks.search(cand))):
+                line = cand.strip()
+            else:
+                llm_client.note_rejected("llm_writer.opener", "failed validation")
+        except Exception:
+            line = None
+    if line is None:
+        pool = [o for o in OPENER_FALLBACK if _first_words(o) not in used and not (clash and thanks.search(o))] or [o for o in OPENER_FALLBACK if not (clash and thanks.search(o))]
+        line = pool[len(earlier) % len(pool)]
+    return line
 
 # Sonnet 5.5 always thinks (adaptive); thinking counts against max_tokens, and a cut-off reply is rejected, so leave room.
 MAX_TOKENS = 2048
@@ -111,7 +169,7 @@ def rewrite(draft: str, text: str, messages: List[dict], lang: str, after: str =
                      + (f"\n\nAFTER YOUR REPLY (sent separately, do not repeat):\n{after}" if after else "")})
         resp = llm_client.call(
             "llm_writer.rewrite", 15.0, model=llm_client.main_model(), max_tokens=MAX_TOKENS, output_config={"effort": "low"},
-            system=[{"type": "text", "text": tone_prompt() + "\n\n" + SCOPE.format(lang=lang), "cache_control": {"type": "ephemeral"}}],
+            system=[{"type": "text", "text": tone_prompt() + "\n\n" + SCOPE.format(lang=lang), "cache_control": CACHE}],
             messages=cache_history(hist))
         if resp is None or resp.stop_reason != "end_turn":
             return None

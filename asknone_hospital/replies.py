@@ -45,6 +45,17 @@ T = {
     "urgent": {
         "en": "This may need urgent care, so please don't wait for a reply here. Call the hospital emergency team or your local emergency number now, or go to the nearest emergency department. I've flagged this as urgent.",
         "hi": "यह स्थिति तुरंत चिकित्सकीय ध्यान मांग सकती है। चैट के जवाब का इंतज़ार न करें। कृपया अभी अस्पताल की इमरजेंसी टीम या स्थानीय आपातकालीन सेवा से संपर्क करें, या नज़दीकी इमरजेंसी विभाग जाएँ। मैंने इसे तत्काल मामले के रूप में दर्ज किया है।"},
+    "safety_alert": {
+        "en": "I've alerted our team, and a person will reach out to you. ",
+        "hi": "मैंने हमारी टीम को सूचित कर दिया है, कोई व्यक्ति आपसे संपर्क करेगा। "},
+    # Self-harm and overdose get their own warm wording (a person in pain is not a chest-pain case). Hindi wording is not yet reviewed
+    # by a native speaker; the English wording and the helpline number still need a clinician's / counsellor's sign-off.
+    "self_harm": {
+        "en": "I'm really sorry you're in this much pain, and I'm glad you told me. You don't have to carry this alone.\n\nIf you might act on these thoughts, or you're in danger right now, please don't wait. Call our emergency team on Ext. 2999, or 112, right now. Or go to the nearest emergency department. If someone is near you, please ask them to stay with you.\n\n{alert}If you'd like to talk to someone right now, Tele-MANAS is free and open 24 hours on 14416.\n\nAre you safe right now? I'm here, and you can reply.",
+        "hi": "आप इतने दर्द से गुज़र रहे हैं, इसका मुझे बहुत खेद है, और मुझे खुशी है कि आपने मुझे बताया। आपको यह अकेले नहीं झेलना है।\n\nअगर आपको लगता है कि आप खुद को नुकसान पहुँचा सकते हैं, या आप अभी खतरे में हैं, तो कृपया इंतज़ार न करें। अभी हमारी इमरजेंसी टीम को Ext. 2999 या 112 पर कॉल करें। या नज़दीकी इमरजेंसी विभाग जाएँ। अगर कोई आपके पास है, तो उनसे कहें कि वे आपके साथ रहें।\n\n{alert}अभी किसी से बात करना चाहें, तो Tele-MANAS मुफ़्त है और 24 घंटे खुला है, नंबर 14416।\n\nक्या आप अभी सुरक्षित हैं? मैं यहीं हूँ, आप जवाब दे सकते हैं।"},
+    "overdose": {
+        "en": "This is an emergency, and I'm glad you told me. Please call our emergency team on Ext. 2999, or 112, right now. Or go to the nearest emergency department. Don't wait for a reply here.\n\nIf someone is near you, tell them what you took and ask them to stay with you. Keep the packet or bottle to show the doctors.\n\n{alert}You're not alone, and getting help fast makes a real difference.",
+        "hi": "यह आपातकाल है, और मुझे खुशी है कि आपने मुझे बताया। कृपया अभी हमारी इमरजेंसी टीम को Ext. 2999 या 112 पर कॉल करें। या नज़दीकी इमरजेंसी विभाग जाएँ। यहाँ जवाब का इंतज़ार न करें।\n\nअगर कोई आपके पास है, तो उन्हें बताएँ कि आपने क्या खाया है और उनसे अपने साथ रहने को कहें। दवा का पैकेट या बोतल डॉक्टर को दिखाने के लिए अपने पास रखें।\n\n{alert}आप अकेले नहीं हैं, और जल्दी मदद मिलने से बहुत फ़र्क पड़ता है।"},
     "deterioration": {
         "en": "I'm sorry you're worried. If the patient is in danger right now, call the ward nurse or the hospital emergency number now. I've alerted the nurse in charge and the treating doctor, so someone will speak to you. I can't assess the patient myself.",
         "hi": "आप चिंतित हैं, इसका खेद है। यदि मरीज़ को तुरंत खतरा है तो वार्ड की नर्स को बुलाएँ या अस्पताल का आपातकालीन नंबर अभी मिलाएँ। मैंने वार्ड नर्स-इन-चार्ज और उपचार कर रहे डॉक्टर को तुरंत सूचित किया है ताकि कोई व्यक्ति आपसे बात करे। मैं मरीज़ की स्थिति का आकलन नहीं कर सकता।"},
@@ -312,7 +323,7 @@ T = {
         "en": "I'm sorry about that, and thanks for telling us. Your complaint is logged and the {dept} team will respond. I'll update you here once it's sorted.",
         "hi": "इस परेशानी के लिए खेद है, और बताने के लिए धन्यवाद। आपकी शिकायत दर्ज और **स्वीकृत** है, और {dept} टीम जवाब देगी। समाधान होने पर मैं यहीं बताऊँगा।"},
     "distress": {
-        "en": "I'm sorry you're going through this. You don't have to handle it alone. Someone from our patient support team will call you.{ack}\n{emergency}",
+        "en": "I'm sorry you're feeling this way, and thank you for telling me. You don't have to handle it alone. Someone from our patient support team will call you.{ack}\n{emergency}",
         "hi": "आप जिस स्थिति से गुज़र रहे हैं उसका खेद है। आपको अकेले नहीं झेलना है — मैंने पेशेंट-रिलेशन्स एग्ज़ीक्यूटिव से पूरी जानकारी के साथ आपको कॉल करने को कहा है।{ack}\n{emergency}"},
 
     # ---------------- appointment booking against the mock timetable (Hindi falls back to English until reviewed)

@@ -26,7 +26,7 @@ INTENT_PATTERNS = {
               r"\bcall me( back)?\b", r"किसी से बात", r"इंसान", r"आदमी से बात", r"किसी कर्मचारी", r"किसी व्यक्ति से", r"kisi se baat", r"insaan se"],
     "complaint": [r"\bwait(ed|ing)\b.{0,40}\b(no ?one|nobody)\b", r"\bnobody is\b", r"\b(did not|didn'?t|doesn'?t) listen\b", r"\bworst (service|experience|hospital|staff|treatment|care)\b", r"\blost\b.{0,30}\bnobody\b",
                   r"कॉल नहीं किया", r"बदतमीज", r"बदतमीज़", r"अनुभव.{0,15}(खराब|ख़राब)", r"कोई सुनने", r"callback nahi", r"bekaar service", r"koi jawab",
-                  r"\b(complaint|complain|unhappy|not resolved|nobody called|no one called|nobody responded|no one responded|never got a reply|rude|bad service|disappointed|unacceptable|terrible|negligen)\w*",
+                  r"\bnot acceptable\b|\b(told|asked|informed|called|reminded) (the |a )?(nurse|nurses|staff|doctor|them|ward)\b.{0,40}\b(twice|three times|several times|again and again|already)\b|\bnothing (has )?changed\b|\bno ?one (is )?listening\b", r"\b(complaint|complain|unhappy|not resolved|nobody called|no one called|nobody responded|no one responded|never got a reply|rude|bad service|disappointed|unacceptable|terrible|negligen)\w*",
                   r"शिकायत", r"किसी ने फोन नहीं किया", r"कोई जवाब नहीं", r"shikayat"],
     "distress": [r"\b(scared|frightened|terrified|panick\w*|anxious|distress\w*|overwhelmed|can't cope|cannot cope|helpless|crying|desperate)\b", r"घबरा", r"डर लग", r"परेशान", r"ghabra"],
     "checkin_report": [r"\b(feeling|feel|doing) (fine|better|good|okay|ok|well)\b", r"\b(i am|i'm|we are) (fine|okay|ok|better|well|good)\b", r"\b(took|taken|had) (all )?(my|his|her) (medicine|medicines|tablets)\b",
@@ -36,7 +36,7 @@ INTENT_PATTERNS = {
                         r"दवा (छूट|नहीं ली)", r"dawa nahi li"],
     "symptom_report": [r"\b(fever|temperature|vomit\w*|nausea|swelling|swollen|wound|stitch\w*|dizzy|dizziness|pain|bleeding|rash|infection|diarrh\w*|headache|cough|not feeling well|feeling unwell|unwell|pus|discharge from)\b",
                        r"बुखार", r"दर्द", r"उल्टी", r"सूजन", r"चक्कर", r"घाव", r"तबीयत (ठीक नहीं|खराब)", r"bukhar", r"\bdard\b", r"\bulti\b"],
-    "discharge_pharmacy": [r"\b(pharmacy|medicine (collection|delivery|pickup|counter)|transport|ambulance|cab|pick.?up|drop home|vehicle)\b", r"फार्मेसी", r"एम्बुलेंस", r"गाड़ी"],
+    "discharge_pharmacy": [r"\b(pharmacy|medicine (collection|delivery|pickup|counter)|transport|ambulance|cab|taxi|wheelchair|pick.?up|drop home|vehicle)\b", r"\b(medicines?|medications?|tablets?)\b.{0,30}\b(before|when) (we|i|she|he) (leave|go home|are leaving|get discharged)\b", r"\btake (her|him|me) home\b", r"फार्मेसी", r"एम्बुलेंस", r"गाड़ी"],
     "followup_sched": [r"\b(follow.?up|review|next|check.?up)\b.{0,15}\b(appointment|visit|consultation|slot|booking)\b", r"\b(book|schedule|arrange)\b.{0,15}\b(follow.?up|review visit)\b", r"फॉलो.?अप (अपॉइंटमेंट|विज़िट)"],
     "discharge": [r"\b(discharge|leaving hospital|go home|final bill|discharge summary|discharged)\b", r"डिस्चार्ज", r"घर (जा|ले)"],
     "report_status": [r"\b(where is|where are|status of|when (will|is|can))\b.{0,30}\b(report|reports|scan|mri|ct scan|x-?ray|blood test|test result|lab result)\b",
@@ -128,6 +128,29 @@ def is_urgent_text(t: str) -> bool:
     c = _canon_urgent(t)
     return (any(term in t for term in URGENT_TERMS) or any(re.search(p, t) for p in URGENT_PATTERNS)
             or any(p.search(c) for p in _URGENT_EXTRA))
+
+
+_OVERDOSE = [re.compile(unicodedata.normalize("NFC", x)) for x in (
+    r"\b(swallowed|swallow|overdosed|overdose)\b",
+    r"\b(took|taken|ate|drank|popped)\b.{0,25}\b(\d{2,}|whole bottle|entire bottle|a handful|too many|lots of|a lot of)\b.{0,25}\b(pills?|tablets?|capsules?|medicines?|sleeping|painkillers?|paracetamol|insulin)",
+    r"\b(pills?|tablets?|sleeping pills?|medicines?)\b.{0,20}\b(too many|whole bottle|all of them)\b",
+    r"\bpoison\b|\b(zeher|zehar)\b|ज़हर|जहर",
+    r"(zyada|jyada) (dawai|dawa|goli\w*).{0,15}(kha|le li)|(ज्यादा|ज़्यादा|बहुत सारी) (दवा|दवाई|गोलि).{0,15}(खा|ली)")]
+_SELF_HARM = [re.compile(unicodedata.normalize("NFC", x)) for x in (
+    r"\b(suicide|suicidal|suicid|sucide|suiside|suicde|sucidal|suecide|suicied|sucied|sucid)\b",
+    r"\bkill (me|my ?self)\b|\bkillmyself\b|\bend it all\b|\bending it all\b|\bend my life\b|\bbetter off dead\b|\bno reason to live\b|\bdont want to (live|be here|exist|wake up)\b|\bwant to (die|disappear)\b|\b(harm|hurt|cut|hang) my ?self\b|\bjump (off|from) (the )?(roof|bridge|building|terrace)|\btake my (own )?life\b",
+    r"\bmar (jaana|jana|jaun|jaunga|jaungi)\b|\bmarna chaht\w*|\bjeena nahi\b|\bjeene ki icha\b|\bkhudkushi\b|\bkhud ko (khatam|maar)|\bjaan (de|le)na chaht",
+    r"मर जाना|मर जाऊँ|मर जाऊं|मरना चाहत|जीना नहीं|जीने की इच्छा|जीने का मन नहीं|खुदकुशी|ख़ुदकुशी|आत्महत्या|खुद को (खत्म|मार)|ज़िंदगी खत्म|जिंदगी खत्म|जान (लेना|देना) चाहत")]
+
+
+def urgent_kind(text: str) -> str:
+    """Which warm safety reply an urgent message gets: "overdose" (acting now), "self_harm" (thoughts of it), else the general "urgent"."""
+    c = _canon_urgent((text or "").lower())
+    if any(p.search(c) for p in _OVERDOSE):
+        return "overdose"
+    if any(p.search(c) for p in _SELF_HARM):
+        return "self_harm"
+    return "urgent"
 
 
 def hindi_safety_cues(text: str) -> bool:
