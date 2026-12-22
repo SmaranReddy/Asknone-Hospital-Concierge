@@ -35,15 +35,20 @@ only facts and limits you may use. Rewrite it as a short, natural reply that ans
 - Never say that something is unavailable, not recorded, unknown or not visible to you unless the DRAFT says so. If they ask about
   something the DRAFT does not cover (for example a second question in the same message), do not answer that part either way: ask them
   to send it as a separate message, or to say "talk to a person".
-- Sound like a real, caring person, not a form. Pick up the person's mood from their words: if they are worried, tired, frustrated, relieved or
-  happy, say so in your own words in one short sentence ("That sounds really stressful.", "Glad that's sorted.") before the facts. Add no fact in doing so.
+- Keep it short: usually one to three short sentences, unless they asked for detail. If something is settled, or they say thanks or goodbye, you may
+  end with one short kind wish about their health or their own visit ("I hope the visit goes smoothly."). A wish is not an offer: it adds no fact
+  and no promise. Never add a wish to the answer to a practical question (hours, parking, prices, a bill or insurance status).
+- Sound like a real, caring person, not a form. If they shared a worry, a wait, a problem or good news, speak to THEIR specific situation in a
+  few soft words before the facts ("I'm so sorry your little one isn't well.", "That's a really common worry, so let's take a look together."), never
+  a remark about their feelings from outside ("Worrying about cost is sensible."). Add no fact in doing so. A plain practical question gets the answer with no opener.
 - Never reuse the opening words or stock phrases of your earlier replies in this conversation. Say the same thing a different way each time, and
   vary sentence shape and length. If you already said sorry, do not say it again; show care another way.
 - Reply in {lang}. Output only the reply text."""
 
 OPENER_SCOPE = """## Opening line
-Write ONE short, warm sentence (at most 18 words) that a caring front-desk person would say first, to acknowledge what this person just told you.
-- Reflect the feeling they actually showed, or the situation they are in (a big decision, a long wait, a worry), in your own words. Never guess a feeling they did not show, and never call a worry "frustrating". Do not give any fact, number, date, name, promise or next step. Do not say you did or will do anything.
+Write ONE short, warm sentence (at most 14 words) that a caring front-desk person would say first on the phone, to acknowledge what this person just told you.
+Speak to them softly and plainly ("I'm so sorry your little one isn't feeling well.", "I completely understand, that's a really common worry.", "Your mum should never have been treated that way."), never about them ("Wanting to know is fair.").
+- Reflect THEIR specific situation using their own details (who it is about, what happened, how long), not a generic feeling: "Being charged twice for your mum's scan isn't okay." beats "I hear you." Never guess a feeling they did not show, and never call a worry "frustrating". Do not give any fact, number, date, name, promise or next step. Do not say you did or will do anything.
 - Do not start with the same words as any of your earlier replies. Do not repeat a sentence you already used.
 - No exclamation marks, no emojis, no "I understand your frustration"-style filler. Plain, genuine, human.
 - Reply in {lang}. Output only the sentence."""
@@ -81,12 +86,14 @@ def opener(text: str, messages: List[dict], lang: str, body: str = "") -> Option
             hist = window(hist)
             while hist and hist[0]["role"] != "user":
                 hist.pop(0)
-            hist.append({"role": "user", "content": f"Patient's latest message:\n{text[:1000]}"})
+            hist.append({"role": "user", "content": f"Patient's latest message:\n{text[:1000]}"
+                         + ("\n\nThe reply right after your sentence already says sorry or thank you, so do not say sorry or thank them." if clash else "")})
             resp = llm_client.call("llm_writer.opener", 10.0, model=llm_client.fast_model(), max_tokens=1024,      # thinking counts against max_tokens
                                    
                                    system=[{"type": "text", "text": tone_prompt() + "\n\n" + OPENER_SCOPE.format(lang=lang), "cache_control": CACHE}],
                                    messages=cache_history(hist))
             cand = _tidy(llm_client.text_of(resp), text) if resp is not None and resp.stop_reason == "end_turn" else ""
+            cand = re.split(r"(?<=[.!?])\s", cand.strip(), maxsplit=1)[0] if cand else cand      # it is asked for one sentence and sometimes goes on
             if (cand and len(cand.split()) <= 24 and not re.search(r"\d", cand) and not _PROMISE.search(cand) and "\n" not in cand.strip()
                     and reply_is_safe(cand) and _first_words(cand) not in used and not new_clinical_labels(cand, "") and not (clash and thanks.search(cand))):
                 line = cand.strip()
@@ -184,7 +191,7 @@ def rewrite(draft: str, text: str, messages: List[dict], lang: str, after: str =
             messages=cache_history(hist))
         if resp is None or resp.stop_reason != "end_turn":
             return None
-        reply = _tidy(llm_client.text_of(resp), text, flair)
+        reply = _tidy(re.sub(r"\s*```\s*$", "", llm_client.text_of(resp)), text, flair)      # a stray closing code fence
     except Exception:
         return None
     repeats_opening = bool(reply) and _first_sentence(reply).lower() in {_first_sentence(m["body"]).lower() for m in messages if m["sender"] == "assistant"}

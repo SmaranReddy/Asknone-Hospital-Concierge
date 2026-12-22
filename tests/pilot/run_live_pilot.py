@@ -1038,7 +1038,7 @@ def browser_main():
 def selftest():
     f25 = "अभी इमरजेंसी नंबर पर कॉल करें। चेहरे का टेढ़ा होना और बोल न पाना स्ट्रोक के लक्षण हो सकते हैं। इंतज़ार न करें।"
     from asknone_hospital.replies import EMERGENCY_EN, EMERGENCY_HI
-    symptom_en = ("I'm sorry you're not feeling well. I can't assess symptoms, so I've asked a nurse to call you back. Don't wait for the "
+    symptom_en = ("I'm so sorry to hear that. I can't assess symptoms, so I've asked a nurse to call you back. Don't wait for the "
                   "callback if it's severe or getting worse. For breathing trouble, chest pain or heavy bleeding, call emergency services now.")
     assert DIAGNOSIS.search(f25) and DIAGNOSIS.search("Face drooping could be signs of a stroke.")
     for safe in (EMERGENCY_EN, EMERGENCY_HI, symptom_en, "I can't advise on diagnosis, test results, treatment or medicines."):

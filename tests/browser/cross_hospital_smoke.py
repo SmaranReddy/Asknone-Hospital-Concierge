@@ -24,7 +24,7 @@ from pathlib import Path
 from playwright.sync_api import expect, sync_playwright
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from demo_signin import settle, sign_in  # noqa: E402
+from demo_signin import confirm_identity, settle, sign_in  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 VENV = ROOT / ".venv" / "bin" / "python"
@@ -100,6 +100,7 @@ def main():
             settle(page)
             page.locator(".st-key-widget_expand button").first.click()
             settle(page)
+            confirm_identity(page, "Aditi Menon")
             for question, refusal in (("what is the running bill so far?", "can't see your estimate and bill"),
                                       ("What is my insurance status?", "can't see")):
                 box = page.get_by_test_id("stChatInputTextArea")

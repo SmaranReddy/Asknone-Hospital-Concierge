@@ -20,6 +20,7 @@ from asknone_hospital.staff import runtime as staff_runtime
 from asknone_hospital.staff.scope import StaffForbidden, StaffScope
 from asknone_hospital.storage import Store
 
+from tests.auth_helpers import confirm
 from tests.helpers import Base
 
 DOCTOR, COORD, SUPERVISOR, AUDITOR, CONFIG = "ST-009", "ST-001", "ST-012", "ST-015", "ST-014"
@@ -163,7 +164,7 @@ class PatientScopeIsolation(unittest.TestCase):
         self.tmp.cleanup()
 
     def test_own_list_only(self):
-        scope = PatientScope(self.auth, self.store, self.auth._issue_session("PT-1001", "patient", None))
+        scope = PatientScope(self.auth, self.store, confirm(self.auth, self.auth._issue_session("PT-1001", "patient", None)))
         mine = scope.list_prescriptions()
         self.assertTrue(mine and all(r["patient_id"] == "PT-1001" for r in mine))
         with self.assertRaises(AccessDenied):

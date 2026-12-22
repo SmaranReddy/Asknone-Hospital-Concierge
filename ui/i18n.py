@@ -119,6 +119,8 @@ S = {
     "ins_status": {"en": "Insurance status", "hi": "बीमा स्थिति"},
     "ins_missing": {"en": "Still needed by the insurance desk", "hi": "बीमा डेस्क को अभी चाहिए"},
     "family_contact": {"en": "Family contact on record", "hi": "रिकॉर्ड में परिवार संपर्क"},
+    "earlier_hidden": {"en": "Your earlier messages are kept safe. Share your member ID and date of birth here to see them.",
+                       "hi": "आपके पहले के संदेश सुरक्षित हैं। उन्हें देखने के लिए यहाँ अपनी मेंबर आईडी और जन्मतिथि बताएँ।"},
     "nothing_yet": {"en": "Nothing has been shared yet. Mention your insurance, travel plans or attendant and AskNone will remember it.",
                     "hi": "अभी कुछ साझा नहीं किया गया। अपना बीमा, यात्रा या साथ रहने वाले के बारे में बताइए, AskNone याद रखेगा।"},
     "day_n": {"en": "Day {d}", "hi": "दिन {d}"},

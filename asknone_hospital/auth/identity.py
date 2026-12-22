@@ -27,9 +27,14 @@ from .phone import InvalidPhone, normalise_phone
 SYNTHETIC_PATIENT_ID = re.compile(r"^PT-\d{4}$")       # the synthetic demo patients; MIMIC test cases (PT-ME…) cannot sign in
 # Preconfigured demo accounts. The numbers are in the North American range reserved for fiction (555-0100 … 555-0199), so they
 # cannot reach a real phone, and they map only to the synthetic demo patients. Never MIMIC IDs.
-DEMO_ACCOUNTS = tuple({"phone": f"+12025550{100 + n}", "patient_id": f"PT-{1000 + n}", "status": "active"} for n in range(1, 9))
+# member_id and birth_date are the details the chat asks for before it opens the record (ADR-018). SYNTHETIC values, held only here: never in
+# the patients table, get_patient(), a patient screen or a prompt.
+_DEMO_DETAILS = (("AN-4827-1936", "1980-03-14"), ("AN-7391-5082", "1968-07-02"), ("AN-2605-8417", "1991-05-19"), ("AN-9148-3670", "1997-09-08"),
+                 ("AN-6372-0459", "1974-02-27"), ("AN-1853-7294", "1965-06-12"), ("AN-5069-2781", "1972-10-05"), ("AN-8416-9325", "1959-04-23"))
+DEMO_ACCOUNTS = tuple({"phone": f"+12025550{100 + n}", "patient_id": f"PT-{1000 + n}", "status": "active", "member_id": m, "birth_date": b}
+                      for n, (m, b) in enumerate(_DEMO_DETAILS, 1))
 _REGISTRY_KEYS = {"version", "synthetic", "note", "patients"}
-_ENTRY_KEYS = {"phone", "patient_id", "status", "note"}
+_ENTRY_KEYS = {"phone", "patient_id", "status", "note", "member_id", "birth_date"}
 
 
 class IdentityConfigError(RuntimeError):
@@ -54,6 +59,10 @@ class PatientIdentityResolver(ABC):
     @abstractmethod
     def resolve(self, phone_e164: str, now=None) -> Resolution:
         """Map a normalised, verified number to exactly one account, or say why not. `now` is the caller's clock (delegation expiry)."""
+
+    def identifiers(self, patient_id: str) -> Optional[tuple]:
+        """(member ID, ISO date of birth) on record for the chat's identity check, or None: then nobody can pass it and staff verify instead."""
+        return None
 
     def is_known(self, phone_e164: str, now=None) -> bool:
         """True if the number is in the identity source at all (even if inactive or ambiguous). Decides whether a code is sent."""
@@ -100,8 +109,12 @@ class DemoRegistryResolver(PatientIdentityResolver):
             status = e.get("status", "active")
             if status not in ("active", "inactive"):
                 raise IdentityConfigError("registry entry status must be active or inactive")
-            entries.append({"phone": phone, "patient_id": pid, "status": status})
+            entries.append({"phone": phone, "patient_id": pid, "status": status, "member_id": e.get("member_id"), "birth_date": e.get("birth_date")})
         return entries
+
+    def identifiers(self, patient_id: str) -> Optional[tuple]:
+        e = next((e for e in self.entries if e["patient_id"] == patient_id), None)
+        return (str(e["member_id"]), str(e["birth_date"])) if e and e["member_id"] and e["birth_date"] else None
 
     def resolve(self, phone_e164: str, now=None) -> Resolution:
         own = [e for e in self.entries if e["phone"] == phone_e164]

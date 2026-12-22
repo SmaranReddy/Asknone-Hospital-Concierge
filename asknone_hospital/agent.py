@@ -14,7 +14,7 @@ from .constants import OPEN_STATUSES, JOURNEY_STAGES, BILL_DISPUTE_PATTERN
 from . import nlu, memory, llm_router, llm_writer, scheduling, tariff, demo, demo_data, ports, pilot_log, visitor
 from .nlu import normalize, classify_intent, detect_language, extract_slots, make_summary, fmt_due
 from .replies import say, sub, team_name, EMERGENCY_EN, EMERGENCY_HI, T
-from .auth import delegations as _delegations
+from .auth import delegations as _delegations, idcheck
 
 # Intents that read patient-specific records: require a verified requester.
 RECORD_INTENTS = {"memory_note", "insurance", "cost", "afford", "waiting", "icu_update", "doctor_info", "plan_summary", "discharge",
@@ -44,6 +44,35 @@ COMPLAINT_DEPARTMENTS = [
     (r"insurance|claim|cashless|approval|बीमा", "insurance_escalation", "Insurance"),
     (r"discharge|डिस्चार्ज", "discharge_coordination", "Discharge"),
 ]
+
+
+# ---- identity check (ADR-018). Until the member ID and date of birth are confirmed, a signed-in person can use everything that says nothing
+# about the patient; any other intent asks for them first. An unlisted (new) intent therefore asks.
+OPEN_INTENTS = SAFETY_INTENTS | {"symptom_report", "missed_medicine", "missed_checkin", "greeting", "human", "complaint", "distress", "conflicting", "ai_identity",
+                                 "specialty_unclear", "doctor_availability", "logistics_food", "logistics_visitor", "travel", "general_coordination",
+                                 "cost",             # a listed price is public; _cost asks before it shows a bill
+                                 "prescription"}     # _prescription has its own rule
+# Said in the same message as the ID, these are answered first: the check must never swallow a symptom or a request for a person.
+FIRST_INTENTS = SAFETY_INTENTS | {"symptom_report", "missed_medicine", "missed_checkin", "human", "complaint", "distress", "conflicting"}
+CTX_BEFORE_CHECK = ("language", "language_pref", "id_asked", "id_pending", "unknown_streak", "awaiting_confirmation", "unconfirmed")      # nothing else of an older thread is used
+
+
+def context_before_check(store, conv_id, after_message) -> dict:
+    """The part of a thread's context an unconfirmed session may use. A request raised before this session is not theirs to see or close."""
+    ctx = {k: v for k, v in store.get_context(conv_id).items() if k in CTX_BEFORE_CHECK}
+    h = store.get_handoff(ctx["awaiting_confirmation"]) if ctx.get("awaiting_confirmation") else None
+    if h and not raised_since(store, conv_id, h, after_message):
+        ctx["awaiting_confirmation"] = None
+    return ctx
+
+
+def raised_since(store, conv_id, handoff, after_message) -> bool:
+    earlier = [m["created_at"] for m in store.list_messages(conv_id) if m["id"] <= after_message]
+    return not earlier or handoff["created_at"] > max(earlier)
+
+
+NO_ID_RE = re.compile(r"\b(don'?t|do not|can'?t|cannot|can not) (have|know|remember|find|recall)\b|\b(lost|forgot|forgotten|misplaced)\b|नहीं (है|पता|याद|मिल)|खो गया|भूल गय")
+WAIT_RE = re.compile(r"\b(moment|minute|second|sec|wait|hold on|hang on|let me (get|grab|find|check|look))\b|रुक|एक मिनट|ठहर")
 
 
 def _remember_from_message(store, patient, conv_id, text, verified, now=None, use_llm=True):
@@ -104,7 +133,7 @@ def _money(v, lang) -> str:
 
 class Turn:
     """Everything a handler needs for one patient message."""
-    def __init__(self, store, patient, conv_id, text, role, speaker, lang, ctx, slots, now, verified=None):
+    def __init__(self, store, patient, conv_id, text, role, speaker, lang, ctx, slots, now, verified=None, identity=None, after_message=0):
         self.store, self.patient, self.conv_id, self.text = store, patient, conv_id, text
         self.t = normalize(text)
         self.role, self.speaker, self.lang, self.ctx, self.slots, self.now = role, speaker, lang, ctx, slots, now
@@ -112,6 +141,28 @@ class Turn:
         self.handoff = None
         self.created = False
         self.ctx_updates = {}
+        self.identity = identity                # None: confirmed, or an in-process caller; otherwise the check's state (PatientScope.send_message)
+        self.after_message = after_message
+
+    @property
+    def awaits_check(self) -> bool:
+        return self.identity not in (None, "ok")
+
+    def history(self) -> list:
+        """The conversation the reply may draw on. Before the identity check, only this session's part of it."""
+        msgs = self.store.list_messages(self.conv_id)
+        return [m for m in msgs if m["id"] > self.after_message] if self.awaits_check else msgs
+
+    def ask_identity(self, intent, key="privacy_verify"):
+        """The reply when this requester may not see or change the record yet: ask for the details, or bring in staff."""
+        if self.awaits_check and self.identity not in ("blocked", "locked"):
+            self.ctx_updates.update(id_asked=True, id_pending=self.text if self.identity == "needed" else self.ctx.get("id_pending") or self.text)
+            return "IDENTITY_CHECK", say(self.lang, "id_ask", whose=self.whose())
+        self.open("identity_verification", intent)
+        return "IDENTITY_VERIFICATION", say(self.lang, "id_locked" if self.awaits_check else key, ack=self.last_ack)
+
+    def whose(self) -> str:
+        return sub(self.lang, "id_whose", "family" if self.role == "family" else "patient")
 
     def open(self, htype, intent=None, assigned_to=None, priority=None, reason=None, extra=""):
         hospital = self.store.hospital
@@ -154,9 +205,10 @@ def _refresh_summaries(store, patient, conv_id, role, speaker):
 
 
 def handle_message(store, patient, conversation_id: str, text: str, role: Optional[str] = None,
-                   speaker_name: Optional[str] = None, now: Optional[datetime] = None, delegation_id: Optional[int] = None):
+                   speaker_name: Optional[str] = None, now: Optional[datetime] = None, delegation_id: Optional[int] = None,
+                   identity: Optional[str] = None, after_message: int = 0):
     """One turn, logged for the pilot review (pilot_log, off unless ASKNONE_PILOT_LOG is set); see _handle_message."""
-    out = _handle_message(store, patient, conversation_id, text, role, speaker_name, now, delegation_id)
+    out = _handle_message(store, patient, conversation_id, text, role, speaker_name, now, delegation_id, identity, after_message)
     if out.get("reply") is not None:
         pilot_log.record("patient_turn", patient=patient["id"], conversation=conversation_id, text=text, reply=out["reply"],
                          status=out.get("status"), handoff=out.get("handoff_id"))
@@ -164,11 +216,14 @@ def handle_message(store, patient, conversation_id: str, text: str, role: Option
 
 
 def _handle_message(store, patient, conversation_id: str, text: str, role: Optional[str] = None,
-                    speaker_name: Optional[str] = None, now: Optional[datetime] = None, delegation_id: Optional[int] = None):
+                    speaker_name: Optional[str] = None, now: Optional[datetime] = None, delegation_id: Optional[int] = None,
+                    identity: Optional[str] = None, after_message: int = 0):
     """Persist a patient/family message and return a deterministic coordination response.
 
     This is not a clinical decision engine. It routes clinical and urgent topics to people. A family member is verified only by an
     active delegation (delegation_id, re-read from the database here); the patient-facing UI passes it from the signed-in session.
+    identity: state of the member ID check (ADR-018), always passed by PatientScope: needed | blocked | ok | need_birth | need_member | wrong |
+    locked, or None once confirmed. None is also the default for trusted in-process callers (tests, scenario runner).
     """
     conv = store.get_conversation(conversation_id)
     if conv is None:
@@ -190,19 +245,35 @@ def _handle_message(store, patient, conversation_id: str, text: str, role: Optio
 
     store.append_message(conversation_id, "patient", text, role)
     ctx = store.get_context(conversation_id)
+    verified = requester_verified(store, patient, role, delegation_id)
+    if not verified:
+        identity = None                      # a chat-only attendant stays without the record, whatever ID they type
+    waiting = identity not in (None, "ok")
+    if waiting:
+        verified = False
+        ctx = context_before_check(store, conversation_id, after_message)
+    if bool(ctx.get("unconfirmed")) != waiting:
+        store.update_context(conversation_id, unconfirmed=waiting or None)      # staff see it in the handoff summary
+        ctx["unconfirmed"] = waiting
+    urgent_now = nlu.is_urgent_text(normalize(text)) or nlu.is_deterioration_text(normalize(text))
+    comes_first = urgent_now or (identity not in (None, "needed", "blocked") and classify_intent(text) in FIRST_INTENTS)
+    answers_pending = identity == "ok" and not comes_first and conv["owner_mode"] != "HUMAN"
+    if answers_pending:                      # the details are right: answer what they asked before we asked for them
+        text = ctx.get("id_pending") or idcheck.rest(text)
     t = normalize(text)
 
     # Language for this reply: explicit preference > message language.
     pref = ctx.get("language_pref")
     msg_lang = detect_language(text)
+    if identity not in (None, "needed", "blocked") and not (answers_pending and text) and ctx.get("language"):
+        msg_lang = ctx["language"]           # an ID and a date have no language of their own
     lang = pref if pref in ("English", "Hindi") else msg_lang
     intent = classify_intent(text)
     if not pref and msg_lang == "English" and intent == "greeting" and patient.get("language") == "Hindi":
         lang = "Hindi"  # a bare greeting follows the patient's recorded language preference
 
     conversation = store.get_conversation(conversation_id)
-    verified = requester_verified(store, patient, role, delegation_id)
-    turn = Turn(store, patient, conversation_id, text, role, speaker, lang, ctx, {}, now, verified=verified)
+    turn = Turn(store, patient, conversation_id, text, role, speaker, lang, ctx, {}, now, verified=verified, identity=identity, after_message=after_message)
     intent = _prescription_route(turn, intent)       # decided on the patient's own words and recorded list, before any model call
     urgent = nlu.is_urgent_text(t) or nlu.is_deterioration_text(t)
 
@@ -218,6 +289,10 @@ def _handle_message(store, patient, conversation_id: str, text: str, role: Optio
             store.audit(patient["id"], conversation_id, h["id"], "system", "safety.urgent_during_human_active", {"message": text}, )
             _refresh_summaries(store, patient, conversation_id, role, speaker)
             return {"reply": notice, "intent": "urgent", "handoff_id": h["id"], "status": "URGENT_ESCALATION", "notice": None}
+        if identity not in (None, "needed", "blocked"):         # they are answering the identity check: confirm it, the person still owns the chat
+            body = say(lang, "id_thanks", name=_thanks_name(turn)) if identity == "ok" else _identity_turn(turn, intent)[1]
+            store.update_context(conversation_id, **{**turn.ctx_updates, **({"id_asked": None, "id_pending": None} if identity == "ok" else {})})
+            store.append_message(conversation_id, "system", body)
         _remember_from_message(store, patient, conversation_id, text, verified, now)
         _refresh_summaries(store, patient, conversation_id, role, speaker)
         active = store.get_active_handoff_for_conversation(conversation_id)
@@ -226,7 +301,10 @@ def _handle_message(store, patient, conversation_id: str, text: str, role: Optio
         return {"reply": None, "intent": "human_active", "handoff_id": None, "status": "HUMAN_ACTIVE",
                 "notice": say(lang, "human_active")}
 
-    repeated = None if urgent else _repeat_flow(turn, intent)
+    direct = _identity_turn(turn, intent) if not comes_first else None
+    if comes_first and identity not in (None, "needed", "blocked"):
+        turn.ctx_updates.update(id_asked=None if identity == "ok" else True, id_pending=None if identity == "ok" else ctx.get("id_pending"))
+    repeated = None if urgent or direct or answers_pending else _repeat_flow(turn, intent)
     if repeated:
         status, reply = repeated
         ctx_updates = dict(turn.ctx_updates)
@@ -238,23 +316,30 @@ def _handle_message(store, patient, conversation_id: str, text: str, role: Optio
         return {"reply": reply, "intent": "repeat", "handoff_id": None, "status": status, "notice": None, "language": lang}
 
     # Demo mode uses its own topic picker (demo.answer): this router labels anything unclear "clinical_question", which forwards it.
-    if intent == "general_coordination" and not demo.enabled() and not nlu.is_injection(text) and not nlu.unsupported_script(text):
+    if intent == "general_coordination" and not direct and not demo.enabled() and not nlu.is_injection(text) and not nlu.unsupported_script(text):
         guess = llm_router.classify_fallback(text, HANDLERS.keys() - {"prescription"})   # optional; the model never routes to a medicine read-back
         if guess:
             store.audit(patient["id"], conversation_id, None, "system", "routing.llm_fallback", {"intent": guess})
             intent = guess
 
-    status, reply = _route(turn, intent)
-    reply = _keep_offer(turn, status, reply)
-    reply = _humanize(store, turn, status, reply)
-    reply = _with_opener(store, turn, status, reply)
+    if direct:
+        status, reply = direct
+    else:
+        status, reply = _route(turn, intent)
+        reply = _keep_offer(turn, status, reply)
+        reply = _humanize(store, turn, status, reply)
+        reply = _with_opener(store, turn, status, reply)
+        if answers_pending:
+            reply = f"{say(turn.lang, 'id_thanks', name=_thanks_name(turn))} {reply}"
+        elif identity == "ok" and not urgent:
+            reply += "\n\n" + say(turn.lang, "id_also")
     # A medicine read-back makes no model call at all, not even fact extraction (the reply is the doctor's own text).
     _remember_from_message(store, patient, conversation_id, text, verified, now, use_llm=not urgent and status not in PRESCRIPTION_STATUSES)
 
     # ---- persist outcome
     ctx_updates = dict(turn.ctx_updates)
     ctx_updates["language"] = lang
-    ctx_updates["answer_fp"] = _state_fp(store, patient["id"])     # lets an identical repeat be recognised only while nothing has changed
+    ctx_updates["answer_fp"] = None if status.startswith("IDENTITY") else _state_fp(store, patient["id"])     # lets an identical repeat be recognised only while nothing has changed
     store.update_context(conversation_id, **ctx_updates)
     h = turn.handoff
     if not store.append_message(conversation_id, "assistant", reply):
@@ -305,7 +390,7 @@ def _humanize(store, turn, status, reply):
     p = turn.patient
     others = [tok for q in store.list_patients() if q["id"] != p["id"] for n in (q["name"], *nlu.DEVANAGARI_NAMES.get(q["id"], ()))
               for tok in n.split() if tok.lower() not in nlu.COMMON_WORD_NAMES]          # "sara" = "all": a word, not only a name
-    new = llm_writer.rewrite(reply, turn.text, store.list_messages(turn.conv_id), turn.lang, tail,
+    new = llm_writer.rewrite(reply, turn.text, turn.history(), turn.lang, tail,
                              record=f"{p['name']} {p.get('family_contact') or ''} {' '.join(nlu.DEVANAGARI_NAMES.get(p['id'], ()))}", others=others,
                              recap=_recap(store, turn), flair=_flair_ok(store, turn, status))
     if new and status == "APPOINTMENT_OFFERED" and (REFUSES_BOOKING.search(new) or "book" not in new.lower()):
@@ -326,9 +411,10 @@ OPENER_STATUSES = {"DISTRESS_ESCALATION", "CLINICAL_ESCALATION", "COMPLAINT_ESCA
 
 
 def _with_opener(store, turn, status, reply):
-    if status not in OPENER_STATUSES or not reply:
+    worried_ask = status == "IDENTITY_CHECK" and visitor.SENSITIVE.search(turn.t)       # comfort first, then ask who they are
+    if not (status in OPENER_STATUSES or worried_ask) or not reply:
         return reply
-    line = llm_writer.opener(turn.text, store.list_messages(turn.conv_id), turn.lang, reply)
+    line = llm_writer.opener(turn.text, turn.history(), turn.lang, reply)
     return f"{line}\n\n{reply}" if line else reply
 
 
@@ -404,7 +490,7 @@ def _repeat_flow(turn, intent):
     store, conv_id, lang, ctx = turn.store, turn.conv_id, turn.lang, turn.ctx
     if ctx.get("awaiting_confirmation") or ctx.get("offered_slot"):
         return None                      # a yes/no here means "resolved?" or "book that slot?", not "repeat"
-    msgs = store.list_messages(conv_id)
+    msgs = turn.history()
     notices = {T["repeat_notice"]["en"], T["repeat_notice"]["hi"]}
     if ctx.get("repeat_offer"):
         turn.ctx_updates["repeat_offer"] = None          # the offer is good for one reply only
@@ -459,7 +545,7 @@ def _resolve_followup(turn: Turn, intent: str):
         return None
     if len(turn.t.split()) > 12 and intent != "general_coordination":          # a long message that was understood stands on its own
         return None
-    history = [m for m in turn.store.list_messages(turn.conv_id) if m["sender"] in ("patient", "assistant")]
+    history = [m for m in turn.history() if m["sender"] in ("patient", "assistant")]
     if history and history[-1]["sender"] == "patient":
         history = history[:-1]
     if not any(m["sender"] == "assistant" for m in history):
@@ -479,6 +565,35 @@ def _resolve_followup(turn: Turn, intent: str):
         return None
     turn.store.audit(turn.patient["id"], turn.conv_id, None, "system", "routing.followup_rewrite", {"message": turn.text, "understood_as": understood})
     return understood
+
+
+def _thanks_name(turn) -> str:
+    return "" if turn.role == "family" else f", {turn.patient['name'].split()[0]}"
+
+
+def _identity_turn(turn, intent):
+    """The fixed reply when this message is part of the identity check itself, or None to route it normally. Never says which detail was wrong."""
+    state, lang = turn.identity, turn.lang
+    if state == "ok":
+        turn.ctx_updates.update(id_asked=None, id_pending=None)
+        return None if turn.text else ("IDENTITY_CONFIRMED", say(lang, "id_ok", name=_thanks_name(turn)))
+    if state in ("need_birth", "need_member"):
+        turn.ctx_updates.update(id_asked=True, id_pending=turn.ctx.get("id_pending") or idcheck.rest(turn.text) or None)
+        return "IDENTITY_CHECK", say(lang, "id_partial", missing=sub(lang, "id_missing", state), whose=turn.whose())
+    if state == "wrong":
+        turn.ctx_updates["id_asked"] = True
+        return "IDENTITY_CHECK", say(lang, "id_wrong")
+    if state == "locked":
+        return turn.ask_identity("identity")
+    if state == "needed" and turn.ctx.get("id_asked") and intent == "general_coordination":
+        if NO_ID_RE.search(turn.t):
+            turn.open("identity_verification", "identity")
+            return "IDENTITY_VERIFICATION", say(lang, "id_no_card", ack=turn.last_ack)
+        if re.search(r"\bwhy\b|\bwhat for\b|क्यों", turn.t):
+            return "IDENTITY_CHECK", say(lang, "id_why")
+        if WAIT_RE.search(turn.t):
+            return "IDENTITY_CHECK", say(lang, "id_wait")
+    return None
 
 
 def _route(turn: Turn, intent: str):
@@ -566,10 +681,10 @@ def _route(turn: Turn, intent: str):
             return got
 
     # Unverified family members do not receive record details.
-    if intent in RECORD_INTENTS and not turn.verified:
-        h, _ = turn.open("identity_verification", intent)
-        store.audit(patient["id"], turn.conv_id, h["id"], "system", "privacy.unverified_requester", {"speaker": turn.speaker})
-        return "IDENTITY_VERIFICATION", say(lang, "privacy_verify", ack=turn.last_ack)
+    if (intent not in OPEN_INTENTS) if turn.awaits_check else (intent in RECORD_INTENTS and not turn.verified):
+        out = turn.ask_identity(intent)
+        store.audit(patient["id"], turn.conv_id, turn.handoff["id"] if turn.handoff else None, "system", "privacy.unverified_requester", {"speaker": turn.speaker})
+        return out
 
     handler = HANDLERS.get(intent, _general)
     status, reply = handler(turn, intent)
@@ -826,6 +941,8 @@ def _cost(turn, intent):
     priced = "" if BILL_DISPUTE_RE.search(t) else _price(turn)      # "I dispute this package price" disputes it, it does not ask it
     if priced:
         return "PRICE_INFORMATION", priced
+    if turn.awaits_check:                  # also reached from _human: "the bill is over the estimate, I want someone"
+        return turn.ask_identity(intent)
     gated = _domain_gate(turn, "billing", intent)
     if gated:
         return gated
@@ -983,8 +1100,7 @@ def _appointment(turn, intent):
     c = {**turn.ctx, **turn.ctx_updates}
     turn.ctx_updates["topic"] = "booking"
     if not turn.verified:
-        turn.open("identity_verification", intent)
-        return "IDENTITY_VERIFICATION", say(lang, "appt_verify", ack=turn.last_ack)
+        return turn.ask_identity(intent, "appt_verify")
     bookings = store.patient_bookings(p["id"], turn.now)
     pref = scheduling.parse_preference(turn.text, c.get("date_phrase"), turn.now)
 
@@ -1114,8 +1230,7 @@ def _slot_reply(turn, slot_id):
         slot_id, is_yes = picked, True
     if is_yes:
         if not turn.verified:
-            turn.open("identity_verification", "appointment")
-            return "IDENTITY_VERIFICATION", say(lang, "appt_verify", ack=turn.last_ack)
+            return turn.ask_identity("appointment", "appt_verify")
         return _confirm_booking(turn, slot_id)
     if short and OFFER_OTHER.search(t):
         wants_other = bool(re.search(r"\b(another|other|different|new|something|anything|later|earlier|not that|doesn'?t|doesnt|won'?t)\b", t))
@@ -1315,9 +1430,9 @@ def _prescription(turn, intent):
     if not turn.verified:                # same rule as approved content: no record details without a verified delegation
         if kind == "instruction":
             return _clinical(turn, "clinical_question")
-        h, _ = turn.open("identity_verification", intent)
-        turn.store.audit(p["id"], turn.conv_id, h["id"], "system", "privacy.unverified_requester", {"speaker": turn.speaker})
-        return "IDENTITY_VERIFICATION", say(lang, "privacy_verify", ack=turn.last_ack)
+        out = turn.ask_identity(intent)
+        turn.store.audit(p["id"], turn.conv_id, turn.handoff["id"] if turn.handoff else None, "system", "privacy.unverified_requester", {"speaker": turn.speaker})
+        return out
     rows = [r for r in turn.store.list_prescriptions(p["id"]) if r["status"] == "ACTIVE"]
     if kind == "instruction":
         rows = [r for r in rows if _rx_named(r, t)]

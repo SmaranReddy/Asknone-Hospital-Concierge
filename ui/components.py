@@ -104,7 +104,7 @@ def handoff_card(h: dict, lang: str, awaiting: bool = False) -> str:
         kind, title, body = "", t("h_resolved_t", lang), t("h_resolved_b", lang, who=h.get("resolved_by") or t("staff", lang), ref=h["id"])
     urgent = h.get("priority") == "URGENT"
     tag = f" <span class='an-tag urgent'>{esc(t('urgent', lang))}</span>" if urgent else ""
-    who = [f"<span>{esc(t('h_team', lang))}: <b>{esc(h.get('assigned_to'))}</b></span>"]
+    who = [f"<span>{esc(t('h_team', lang))}: <b>{esc(h.get('assigned_to'))}</b></span>"] if h.get("assigned_to") else []      # hidden until the identity check
     if status == "HUMAN_ACTIVE" and staff:
         who.append(f"<span>{esc(t('h_with', lang))}: <b>{esc(staff)}</b></span>")
     elif h.get("assigned_person"):

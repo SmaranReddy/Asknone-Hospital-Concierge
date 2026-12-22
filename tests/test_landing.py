@@ -127,11 +127,13 @@ class LandingPage(unittest.TestCase):
         at.chat_input[0].set_value("What is my insurance status?").run()
         self.assertFalse(at.exception)
         conv = at.session_state["conversation_id"]
+        self.assertTrue(any("member ID" in m.value for m in at.markdown))          # the ID check comes first (ADR-018)
+        at.chat_input[0].set_value("AN-1853-7294, 12 June 1965").run()
         at.button(key="widget_expand").click().run()
         self.assertFalse(at.exception)
         self.assertEqual(at.session_state["view"], "app")
         self.assertEqual(at.session_state["conversation_id"], conv)
-        self.assertTrue(any("nsurance" in m.value for m in at.chat_message[1].markdown))
+        self.assertTrue(any("nsurance" in m.value for m in at.chat_message[3].markdown))
 
 
     def embed(self, **params):

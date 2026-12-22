@@ -12,7 +12,7 @@ RECORD = (SYSTEM, "Patient Record Lookup")
 # (status prefixes/names, journey title, steps). First match wins.
 RULES = [
     (("GREETING", "LANGUAGE_SET", "UNSUPPORTED_LANGUAGE"), "Welcome", []),
-    (("PRIVACY_BLOCKED", "PROMPT_INJECTION_BLOCKED", "IDENTITY_VERIFICATION"), "Privacy Check", [(SYSTEM, "Verify Requester")]),
+    (("PRIVACY_BLOCKED", "PROMPT_INJECTION_BLOCKED", "IDENTITY_VERIFICATION", "IDENTITY_CHECK", "IDENTITY_CONFIRMED"), "Privacy Check", [(SYSTEM, "Verify Requester")]),
     (("URGENT", "DETERIORATION", "SYMPTOM", "DISTRESS", "MISSED_MEDICINE"), "Safety Escalation", [(SYSTEM, "Raise Urgent Handoff")]),
     (("APPOINTMENT_BOOKED",), "Book Appointment", [RECORD, (SYSTEM, "Doctor Schedule Lookup"), (SYSTEM, "Book Slot")]),
     (("APPOINTMENT_CANCEL",), "Book Appointment", [RECORD, (SYSTEM, "Cancel Slot")]),

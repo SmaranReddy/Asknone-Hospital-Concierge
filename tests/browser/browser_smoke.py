@@ -13,7 +13,7 @@ from pathlib import Path
 
 from playwright.sync_api import sync_playwright, expect
 
-from demo_signin import oidc_sign_in, sign_in
+from demo_signin import confirm_identity, oidc_sign_in, sign_in
 
 URL = sys.argv[1] if len(sys.argv) > 1 else "http://localhost:8765"
 OUT = Path(sys.argv[2] if len(sys.argv) > 2 else "browser_shots")
@@ -64,6 +64,7 @@ def main():
         expect(page.get_by_text("Hey! Aditi").first).to_be_visible()              # simple view is the default
         shot(page, "01b_app")
 
+        confirm_identity(page, "Aditi Menon")
         chat(page, "What is my insurance status?")
         expect(page.get_by_text("can't confirm coverage").first).to_be_visible()
         chat(page, "मेरा बीमा स्टेटस क्या है")

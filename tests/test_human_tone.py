@@ -115,6 +115,14 @@ class Writer(Base):
         out, _ = self.run_rewrite("Happy to help. The bill so far is ₹258,000.", msgs)
         self.assertIsNone(out)
 
+    def test_opener_is_told_when_the_fixed_reply_already_says_sorry(self):
+        for body, told in (("I'm sorry about that. Your complaint is logged.", True), ("Your complaint is logged.", False)):
+            mod, client = fake("Your mum should never have been treated that way.")
+            with mock.patch.dict(os.environ, ON), mock.patch.dict("sys.modules", {"anthropic": mod}):
+                line = llm_writer.opener("the nurse was rude to my mum", [], "English", body)
+            self.assertEqual(line, "Your mum should never have been treated that way.")
+            self.assertEqual("do not say sorry" in str(client.messages.create.call_args.kwargs["messages"][-1]), told)
+
     def test_exclamation_and_emoji_follow_the_flair_flag(self):
         msgs = [{"sender": "patient", "body": "what is my bill"}]
         on, _ = self.run_rewrite("Sure thing! The bill so far is ₹258,000 😊🎉", msgs, flair=True)
@@ -143,3 +151,20 @@ class AiDisclosure(Base):
         for q in ("I want to talk to a real person", "I'd like to talk to a human"):
             with self.subTest(q=q):
                 self.assertTrue(self.send(q)["handoff_id"])
+
+
+class ModelSlips(Base):
+    pid = "PT-1005"
+
+    def ask(self, raw, call):
+        from asknone_hospital import llm_client, llm_writer
+        module, _ = fake(raw)
+        with mock.patch.dict("os.environ", {"ASKNONE_USE_LLM": "1"}), mock.patch.object(llm_client, "make_client", lambda *a, **k: module.Anthropic()):
+            return call(llm_writer)
+
+    def test_an_opener_that_goes_on_keeps_only_its_first_sentence(self):
+        raw = "I'm sorry your bill has gone up. I can't see it from here, so ask the desk."
+        self.assertEqual(self.ask(raw, lambda w: w.opener("my bill went up, I'm worried", [], "English", "Let's look.")), "I'm sorry your bill has gone up.")
+
+    def test_a_stray_closing_code_fence_is_removed(self):
+        self.assertEqual(self.ask("Your bill so far is ₹1,200.\n```", lambda w: w.rewrite("The recorded bill is ₹1,200.", "bill?", [], "English")), "Your bill so far is ₹1,200.")

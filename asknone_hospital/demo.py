@@ -103,8 +103,8 @@ SMALLTALK_TEXT = {
     "can": ("I can book appointments, share prices and your bill, check insurance and reports, and answer questions about doctors, visiting hours, parking, food and directions.", "मैं अपॉइंटमेंट बुक कर सकता हूँ, शुल्क और आपका बिल बता सकता हूँ, बीमा और रिपोर्ट देख सकता हूँ, और डॉक्टर, मिलने के समय, पार्किंग, खाने और रास्ते के बारे में बता सकता हूँ।"),
     "how": ("I'm doing well, thank you. How can I help you today?", "मैं ठीक हूँ, धन्यवाद। आज मैं कैसे मदद करूँ?"),
     "bye": ("Take care. I'm here whenever you need me.", "ध्यान रखिए। जब ज़रूरत हो, मैं यहीं हूँ।"),
-    "thanks": ("You're welcome. Is there anything else I can help with?", "आपका स्वागत है। और कुछ मदद चाहिए?"),
-    "ok": ("Glad to help. Is there anything else you need?", "ठीक है। और कुछ चाहिए?"),
+    "thanks": ("You're welcome. I'm here if anything else comes up.", "आपका स्वागत है। और कुछ मदद चाहिए?"),
+    "ok": ("I'm glad I could help. Is there anything else you need?", "ठीक है। और कुछ चाहिए?"),
 }
 DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 DOCTOR_WORDS = {  # words patients use that nlu's department patterns do not cover
@@ -254,8 +254,7 @@ def _topic(turn, topic: str, verified: bool, intent: str):
         return "DOCTOR_SCHEDULE", "If you're not sure which doctor you need, start with General Medicine and they'll refer you. Say \"book General Medicine\" and I'll find a time."
     if topic in RECORD_TOPICS:
         if not verified:
-            turn.open("identity_verification", intent)
-            return "IDENTITY_VERIFICATION", say(turn.lang, "privacy_verify", ack=turn.last_ack)
+            return turn.ask_identity(intent)
         if topic == "bill":
             return _bill(turn)
         if topic == "plan":

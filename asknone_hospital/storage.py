@@ -223,6 +223,9 @@ class Store:
             # Migrations for databases created by earlier versions of the prototype.
             self._ensure_columns(con, "conversations", {"context_json": "TEXT", "role": "TEXT", "speaker_name": "TEXT"})
             self._ensure_columns(con, "messages", {"sender_role": "TEXT"})
+            # Identity check in the chat (ADR-018), kept per SESSION: a reopened conversation must never carry it to the next person.
+            self._ensure_columns(con, "auth_sessions", {"identity_confirmed_at": "TEXT", "identity_failures": "INTEGER NOT NULL DEFAULT 0",
+                                                        "identity_failed_at": "TEXT", "identity_part": "TEXT", "after_message": "INTEGER NOT NULL DEFAULT 0"})
             # OIDC sessions (ADR-009): which provider login created the session (one session per login), and an opaque identity ref.
             self._ensure_columns(con, "staff_sessions", {"login_key": "TEXT", "idp_ref": "TEXT"})
             con.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_staff_sessions_login ON staff_sessions(login_key) WHERE login_key IS NOT NULL")

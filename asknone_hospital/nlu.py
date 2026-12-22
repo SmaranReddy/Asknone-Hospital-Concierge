@@ -510,6 +510,7 @@ def make_summary(patient: dict, ctx: dict, handoff_type: str, intent: str, lates
         f"Writing: {'family member / attendant' if role == 'family' else 'patient'}"
         + (f" — name given: {speaker}" if speaker else "") + (" (self-described as family; not verified)" if ctx.get("role_hint") == "family" and role != "family" else "")
         + f" | Family contact on record: {patient.get('family_contact') or 'not recorded'}",
+        *(["IDENTITY NOT CONFIRMED in this chat (member ID and date of birth): check who this is before sharing any details."] if ctx.get("unconfirmed") else []),
         f"Journey stage: {patient['stage']}/8 · {patient['stage_name']} | Specialty: {patient.get('specialty') or 'not recorded'}",
         f"Reason for escalation: {reason or intent.replace('_', ' ')}",
         f"Issue (latest message, verbatim): {latest_message.strip()}",

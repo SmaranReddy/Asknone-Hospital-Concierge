@@ -486,3 +486,21 @@ Record every significant technical decision here: what was decided, why, and wha
   - Aggregation is O(requests) in Python per filter change (0.53 s for 6,000 requests), cached per data version. At hospital scale the production backend needs SQL aggregation or summary tables (ADR-014); the definitions carry over.
   - Port read health on the page is process-local (`ports.HEALTH`); the persisted availability signal is the information-request count. Persisting read outcomes is planned.
   - Fixed along the way: `handoff.duplicate_suppressed` was stamped with `store.now()` instead of the caller's `now`, so on a replayed or simulated timeline it landed at the wrong time.
+
+## ADR-018: Member ID and date of birth check inside the patient chat
+
+- **Status:** Accepted (2026-12-22), demo mode. The founder asked for it: the assistant must ask for a member ID, so that someone pretending to be the patient cannot pull out their information.
+- **Problem:** After sign-in nothing checked who was typing. A phone left unlocked, or the demo picker (which skips the code), opened the whole record.
+- **Options considered:** (a) let the front-door chat find a patient by a typed ID: rejected, identity would then come from typed text (CLAUDE.md §4.6); (b) ask on the sign-in screen: less natural, and general questions would need an ID too; (c) **a second check inside the signed-in chat, only when the record is needed. Chosen.**
+- **Decision:**
+  - The session still decides which patient this is. The typed details are only compared with that patient's own, in code and in constant time. The model never asks for, sees or judges them.
+  - Everything that says nothing about the patient stays open: emergencies, symptoms, complaints, a person, hospital information, listed prices. Any other intent, including a new one, asks first (`agent.OPEN_INTENTS`). The original question is answered straight after the check.
+  - The result is stored on `auth_sessions`, never on the conversation, because conversations are reopened by later sessions. Until it passes, `PatientScope` hides the record, memory, bookings, requests and earlier messages.
+  - 3 wrong answers per session and 6 per patient per hour, then staff verify (`identity_verification`). The reply never says which detail was wrong.
+  - `auth/idcheck.py` masks both details before the message is stored, logged or sent to a model.
+  - An attendant is asked for the patient's details and still needs `view_record`.
+- **Consequences:**
+  - A member ID and a date of birth can be known by family or by anyone holding the card. The one-time code is the stronger proof; this check adds to it and does not replace it.
+  - Someone with a signed-in session can use up the hourly attempts and send the real patient to staff for up to an hour.
+  - The details are synthetic (`identity.DEMO_ACCOUNTS`). Which details to use, where they come from and the limits are hospital decisions. Without a source the check fails closed.
+  - The Hindi wording has not been reviewed by a native speaker.

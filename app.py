@@ -354,10 +354,11 @@ with st.sidebar:
                if principal.kind == "attendant" else "Signed in")
         st.markdown(f"<div class='an-side-card'><div class='n'>{html.escape(patient['name'])}</div>"
                     f"<div class='s'>{html.escape(who)}</div>"
-                    + (f"<div class='s'><b>{html.escape(auth_settings.DEMO_NOTICE)}</b></div>" if auth_settings.is_demo() else "") +
-                    f"<div class='s'>{html.escape(patient['specialty'])}</div>"
-                    f"<div class='s'>Stage {patient['stage']} of 8 · {html.escape(patient['stage_name'])}</div>"
-                    f"<div class='s'>Accountable: {html.escape(patient['stage_owner'])}</div></div>", unsafe_allow_html=True)
+                    + (f"<div class='s'><b>{html.escape(auth_settings.DEMO_NOTICE)}</b></div>" if auth_settings.is_demo() else "")
+                    + (f"<div class='s'>{html.escape(patient['specialty'])}</div>"
+                     f"<div class='s'>Stage {patient['stage']} of 8 · {html.escape(patient['stage_name'])}</div>"
+                     f"<div class='s'>Accountable: {html.escape(patient['stage_owner'])}</div>" if patient["stage"] else "")       # blank until the identity check
+                    + "</div>", unsafe_allow_html=True)
         st.toggle("Detailed view (journey, memory, requests)", key="detailed_view")
         st.markdown("---")
         if st.button("＋ New conversation", width="stretch"):

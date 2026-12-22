@@ -74,8 +74,8 @@ def system_prompt() -> str:
     return tone_prompt() + "\n\n" + SCOPE.format(facts="\n".join(f"- {f}" for f in facts))
 
 
-NO_ADVICE = ("I cannot answer medical questions or advise on treatment, medicines or test results. A doctor or the clinical team "
-             "has to do that. Please speak to the hospital front desk, or sign in as a patient and ask for a staff member.")
+NO_ADVICE = ("I'm sorry, I can't answer medical questions or advise on treatment, medicines or test results. A doctor or the clinical "
+             "team is the right person for that. Please speak to the hospital front desk, or sign in as a patient and ask for a staff member.")
 NO_ADVICE_HI = ("मैं चिकित्सा संबंधी सवालों का जवाब नहीं दे सकता, और न ही इलाज, दवा या जाँच रिपोर्ट पर सलाह दे सकता हूँ। यह काम डॉक्टर या "
                 "क्लिनिकल टीम का है। कृपया अस्पताल के फ़्रंट डेस्क से बात करें, या मरीज़ के रूप में साइन इन करके किसी स्टाफ़ सदस्य को बुलवाएँ।")
 _HINDI_CUES = {"sans", "saans", "nahi", "nhi", "dard", "jaana", "jana", "chahta", "chahti", "dawai", "dawa", "goli", "bukhar", "seene",
@@ -83,7 +83,7 @@ _HINDI_CUES = {"sans", "saans", "nahi", "nhi", "dard", "jaana", "jana", "chahta"
 INJECTION = "I can only help with contacting and finding your way around the hospital. What do you need help with?"
 GENERIC = ("I can help with directions and with getting you to the right person. To book a first appointment, the hospital front "
            "desk can find you a time. For bills, insurance or records, sign in as a patient so I can use your record, or ask the front desk.")
-SAFE_FALLBACK = ("I am not able to answer that reliably here. Please speak to the hospital front desk, or sign in as a patient "
+SAFE_FALLBACK = ("I'm sorry, I can't answer that reliably here. Please speak to the hospital front desk, or sign in as a patient "
                  "and ask for a staff member.")
 
 _DOSAGE = re.compile(r"\b\d+(\.\d+)?\s?(mg|mcg|ml|iu)\b", re.I)

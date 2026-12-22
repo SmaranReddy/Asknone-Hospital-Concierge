@@ -56,8 +56,10 @@ fabricated numbers only:
 
 ```json
 {"version": 1, "synthetic": true,
- "patients": [{"phone": "+12025550101", "patient_id": "PT-1001", "status": "active"}]}
+ "patients": [{"phone": "+12025550101", "patient_id": "PT-1001", "status": "active", "member_id": "AN-0000-0001", "birth_date": "1980-03-14"}]}
 ```
+
+`member_id` and `birth_date` are optional, but without them that account can never pass the check in the chat (ADR-018).
 
 The file is validated strictly. Unknown keys, real-looking numbers, IDs that are not `PT-####`, and patients that do not exist
 all stop the app from starting sign-in.
@@ -79,6 +81,28 @@ all stop the app from starting sign-in.
 | Audit | `auth.otp_requested`, `auth.otp_failed`, `auth.otp_rate_limited`, `auth.otp_delivery_failed`, `auth.no_account`, `auth.signed_in`, `auth.signed_out`, `auth.session_ended`, `delegation.created`, `delegation.revoked`, `privacy.patient_scope_denied`, `auth.demo_panel_denied`. Records never contain a code, a full phone number or a token |
 | Logs and errors | No code in an application log, an error message or a page. The single exception is the demo-mode console line, for the local operator, which only exists for fictional numbers |
 | Claude | Never receives phone numbers, codes or tokens (`test_no_phone_code_or_token_reaches_the_model` checks the real request bodies over a mock transport). The auth package never imports MIMIC |
+
+### Member ID and date of birth in the chat (ADR-018, `tests/test_identity_check.py`)
+
+After sign-in, the assistant asks for the member ID and date of birth the first time a question needs the record. Until both match:
+
+- `PatientScope` returns no record fields, memory, bookings, prescriptions, requests or earlier messages, and `requester_verified()` is false;
+- emergencies, symptoms, complaints, a person, hospital information and listed prices still work;
+- 3 wrong answers in a session, or 6 for one patient in an hour, hand the check to staff. The right details then no longer work: the session lock lasts until a new sign-in, the per-patient limit about an hour. Staff cannot unlock the chat from the console yet;
+- the typed details are masked before anything is stored, logged or sent to Claude. Audit: `auth.identity_confirmed`, `auth.identity_failed` (no values).
+
+Synthetic details for testers. Never show them on a patient screen:
+
+| Patient | Name (synthetic) | Member ID | Date of birth |
+|---|---|---|---|
+| PT-1001 | Aditi Menon | `AN-4827-1936` | 1980-03-14 |
+| PT-1002 | Kabir Sethi | `AN-7391-5082` | 1968-07-02 |
+| PT-1003 | Sara Iyer | `AN-2605-8417` | 1991-05-19 |
+| PT-1004 | Dev Malhotra | `AN-9148-3670` | 1997-09-08 |
+| PT-1005 | Meera Kulkarni | `AN-6372-0459` | 1974-02-27 |
+| PT-1006 | Arjun Rao | `AN-1853-7294` | 1965-06-12 |
+| PT-1007 | Farida Khan | `AN-5069-2781` | 1972-10-05 |
+| PT-1008 | Rahul Verma | `AN-8416-9325` | 1959-04-23 |
 
 ## 4. Service-layer enforcement
 

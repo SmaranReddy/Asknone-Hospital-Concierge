@@ -13,6 +13,7 @@ Rules (PATIENT_AUTHENTICATION.md):
 """
 import hashlib
 import hmac
+import json
 import os
 import secrets
 from dataclasses import dataclass, field
@@ -28,6 +29,8 @@ MAX_ATTEMPTS = 5
 RESEND_COOLDOWN = timedelta(seconds=60)
 MAX_PER_HOUR = 5
 MAX_PER_DAY = 10
+ID_ATTEMPTS = 3                     # wrong member ID / date of birth answers per session
+ID_ATTEMPTS_PER_HOUR = 6            # ... and per patient across sessions, so signing in again does not buy unlimited guesses
 PATIENT_PERMISSIONS = frozenset({"chat", "view_record"})
 
 
@@ -61,6 +64,8 @@ class Principal:
     permissions: frozenset = field(default_factory=frozenset)
     delegation_id: Optional[int] = None
     display_name: Optional[str] = None
+    confirmed: bool = False          # member ID and date of birth confirmed in THIS session (ADR-018)
+    after_message: int = 0           # messages up to this id were written before this session began
 
     @property
     def role(self) -> str:           # the conversation role the agent understands
@@ -222,7 +227,7 @@ class PatientAuth:
         now = self.now()
         with self.store.connect() as con:
             con.execute("INSERT INTO auth_sessions(token_hash,session_ref,kind,patient_id,delegation_id,created_at,last_seen_at,"
-                        "idle_expires_at,absolute_expires_at) VALUES(?,?,?,?,?,?,?,?,?)",
+                        "idle_expires_at,absolute_expires_at,after_message) VALUES(?,?,?,?,?,?,?,?,?,(SELECT COALESCE(MAX(id),0) FROM messages))",
                         (self._token_hash(token), ref, kind, patient_id, delegation_id, _iso(now), _iso(now), _iso(now + self.idle),
                          _iso(now + self.absolute)))
             self.store._audit(con, patient_id, None, None, f"{kind} session {ref}", "auth.signed_in",
@@ -272,8 +277,53 @@ class PatientAuth:
                             (_iso(now), _iso(min(now + self.idle, _dt(s["absolute_expires_at"]))), th))
         if s["kind"] == "attendant":
             return Principal("attendant", s["patient_id"], s["session_ref"], frozenset(deleg["permissions"]), deleg["id"],
-                             deleg["attendant_name"])
-        return Principal("patient", s["patient_id"], s["session_ref"], PATIENT_PERMISSIONS)
+                             deleg["attendant_name"], bool(s["identity_confirmed_at"]), s["after_message"])
+        return Principal("patient", s["patient_id"], s["session_ref"], PATIENT_PERMISSIONS, confirmed=bool(s["identity_confirmed_at"]),
+                         after_message=s["after_message"])
+
+    # ------------------------------------------------------------------ identity check in the chat (ADR-018)
+    def confirm_identity(self, token, member_digits: Optional[str], birth: Optional[str]) -> str:
+        """Compare what the person typed with the details on record for THIS session's patient (never a lookup by typed ID).
+        Returns ok | need_birth | need_member | wrong | locked. The caller is never told which detail was wrong; the first half of a
+        two-message answer is kept only as "right" or "wrong", never as the value."""
+        th, now = self._token_hash(token), self.now()
+        with self.store.connect() as con:
+            s = con.execute("SELECT * FROM auth_sessions WHERE token_hash=? AND ended_at IS NULL", (th,)).fetchone()
+            if s is None:
+                return "locked"
+            known = self.resolver.identifiers(s["patient_id"])
+            if known is None or self._identity_locked(con, s, now):
+                return "locked"
+            half = json.loads(s["identity_part"] or "{}")
+            if member_digits:
+                half["member"] = hmac.compare_digest(member_digits, "".join(c for c in known[0] if c.isdigit()))
+            if birth:
+                half["birth"] = hmac.compare_digest(birth, known[1])
+            if len(half) < 2:
+                con.execute("UPDATE auth_sessions SET identity_part=? WHERE token_hash=?", (json.dumps(half), th))
+                return "need_birth" if "member" in half else "need_member"
+            actor = f"{s['kind']} session {s['session_ref']}"
+            if half["member"] and half["birth"]:
+                con.execute("UPDATE auth_sessions SET identity_confirmed_at=?, identity_part=NULL WHERE token_hash=?", (_iso(now), th))
+                self.store._audit(con, s["patient_id"], None, None, actor, "auth.identity_confirmed", {"session": s["session_ref"]})
+                return "ok"
+            con.execute("UPDATE auth_sessions SET identity_failures=identity_failures+1, identity_failed_at=?, identity_part=NULL WHERE token_hash=?",
+                        (_iso(now), th))
+            self.store._audit(con, s["patient_id"], None, None, actor, "auth.identity_failed", {"session": s["session_ref"], "attempt": s["identity_failures"] + 1})
+            s = con.execute("SELECT * FROM auth_sessions WHERE token_hash=?", (th,)).fetchone()
+            return "locked" if self._identity_locked(con, s, now) else "wrong"
+
+    @staticmethod
+    def _identity_locked(con, s, now) -> bool:
+        recent = con.execute("SELECT COALESCE(SUM(identity_failures),0) AS n FROM auth_sessions WHERE patient_id=? AND identity_failed_at>=?",
+                             (s["patient_id"], _iso(now - timedelta(hours=1)))).fetchone()["n"]
+        return s["identity_failures"] >= ID_ATTEMPTS or recent >= ID_ATTEMPTS_PER_HOUR
+
+    def identity_blocked(self, token) -> bool:
+        """True when this session can no longer (or never could) pass the check: the chat then brings in staff instead of asking."""
+        with self.store.connect(False) as con:
+            s = con.execute("SELECT * FROM auth_sessions WHERE token_hash=?", (self._token_hash(token),)).fetchone()
+            return s is None or self.resolver.identifiers(s["patient_id"]) is None or self._identity_locked(con, s, self.now())
 
     def logout(self, token) -> bool:
         if not token or not isinstance(token, str):

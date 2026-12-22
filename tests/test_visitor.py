@@ -40,7 +40,7 @@ class Visitor(unittest.TestCase):
         mod, client = fake("hello")
         r = run("is my MRI report serious or normal", mod)
         self.assertEqual(r["source"], "rules")
-        self.assertIn("cannot answer medical", r["reply"])
+        self.assertIn("can't answer medical", r["reply"])
         client.messages.create.assert_not_called()
 
     def test_injection_never_reaches_model(self):

@@ -15,6 +15,7 @@ from playwright.sync_api import expect
 DEMO_PHONES = {"Aditi Menon": "+12025550101", "Kabir Sethi": "+12025550102", "Sara Iyer": "+12025550103",
                "Dev Malhotra": "+12025550104", "Meera Kulkarni": "+12025550105", "Arjun Rao": "+12025550106",
                "Farida Khan": "+12025550107", "Rahul Verma": "+12025550108"}
+ID_ANSWERS = {"Aditi Menon": "AN-4827-1936, 14/03/1980", "Kabir Sethi": "AN-7391-5082, 02/07/1968"}      # synthetic, for the chat's identity check (ADR-018)
 _LAST_REQUEST = {}
 
 
@@ -55,6 +56,15 @@ def sign_in(page, url, outbox, name):
     page.get_by_role("button", name="Verify and sign in").click()
     settle(page)
     expect(page.get_by_text("signed in as").first).to_be_visible(timeout=60000)
+
+
+def confirm_identity(page, name):
+    """Answer the chat's identity check before asking anything about the record."""
+    box = page.get_by_test_id("stChatInputTextArea")
+    box.fill(ID_ANSWERS[name])
+    box.press("Enter")
+    expect(page.get_by_text("all confirmed").first).to_be_visible(timeout=60000)
+    settle(page)
 
 
 def open_staff(page, url):

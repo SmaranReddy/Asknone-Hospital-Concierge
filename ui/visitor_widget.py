@@ -9,8 +9,8 @@ from . import components as c, feedback
 KEY = "visitor_chat"
 QUICK = [("Directions", "How do I get to the hospital?"), ("Book an appointment", "I want to book an appointment"),
          ("Billing question", "I have a question about my bill"), ("Talk to someone", "I want to talk to a person")]
-OPENING = ("Hello, I am the hospital's AI assistant. I can help with directions and with reaching the right person. "
-           "Please do not share personal or medical details here.")
+OPENING = ("Hello, I'm the hospital's AI assistant. How can I help you today? I can help with directions and with reaching the right person. "
+           "Please don't share personal or medical details here.")
 
 
 def render(compact: bool = False, split: bool = False) -> None:
