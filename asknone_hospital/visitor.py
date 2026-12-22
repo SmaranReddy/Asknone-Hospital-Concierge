@@ -74,8 +74,7 @@ def system_prompt() -> str:
     return tone_prompt() + "\n\n" + SCOPE.format(facts="\n".join(f"- {f}" for f in facts))
 
 
-NO_ADVICE = ("I can't advise on medicines, treatment or test results, so a doctor is the right person. Please ask the front desk, "
-             "or sign in and ask for a staff member.")
+NO_ADVICE = "I can't advise on medicines, treatment or test results. A doctor is the right person, so please ask the front desk."
 NO_ADVICE_HI = ("मैं चिकित्सा संबंधी सवालों का जवाब नहीं दे सकता, और न ही इलाज, दवा या जाँच रिपोर्ट पर सलाह दे सकता हूँ। यह काम डॉक्टर या "
                 "क्लिनिकल टीम का है। कृपया अस्पताल के फ़्रंट डेस्क से बात करें, या मरीज़ के रूप में साइन इन करके किसी स्टाफ़ सदस्य को बुलवाएँ।")
 _HINDI_CUES = {"sans", "saans", "nahi", "nhi", "dard", "jaana", "jana", "chahta", "chahti", "dawai", "dawa", "goli", "bukhar", "seene",
