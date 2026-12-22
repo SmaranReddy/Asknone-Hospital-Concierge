@@ -797,7 +797,7 @@ def _treatment_decision(turn, intent):
 
 def _clinical(turn, intent):
     turn.open("clinical_question", intent)
-    return "CLINICAL_ESCALATION", _say_safety(turn.lang, turn.text, "clinical", ack=turn.last_ack)
+    return "CLINICAL_ESCALATION", _say_safety(turn.lang, turn.text, "clinical" if nlu.asks_advice(turn.text) else "clinical_note", ack=turn.last_ack)
 
 
 def _symptom(turn, intent):

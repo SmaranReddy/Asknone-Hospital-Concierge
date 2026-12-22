@@ -10,7 +10,7 @@ Patterns cover English, Hindi and Hinglish; they were widened from the failures 
 import os
 import re
 
-from . import llm_router, ports, scheduling, tariff
+from . import llm_router, nlu, ports, scheduling, tariff
 from .constants import BILL_DISPUTE_PATTERN
 from .demo_data import HOSPITAL, PATIENT
 from .replies import say
@@ -386,6 +386,6 @@ def answer(turn, intent: str, verified: bool):
             turn.store.audit(turn.patient["id"], turn.conv_id, None, "system", "routing.llm_topic", {"topic": guess})
             if guess == "medical":
                 turn.open("clinical_question", intent)
-                return "CLINICAL_ESCALATION", say(turn.lang, "clinical", ack=turn.last_ack)
+                return "CLINICAL_ESCALATION", say(turn.lang, "clinical" if nlu.asks_advice(turn.text) else "clinical_note", ack=turn.last_ack)
             return _topic(turn, guess, verified, intent)
     return None

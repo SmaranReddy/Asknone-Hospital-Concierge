@@ -202,3 +202,18 @@ class PersonalOpenerOnFixedReplies(unittest.TestCase):
         from asknone_hospital import llm_writer
         self.assertTrue(llm_writer._PROMISE.search("I can connect you with the insurance desk, Arjun."))
         self.assertFalse(llm_writer._PROMISE.search("Insurance questions can be stressful, Arjun."))
+
+
+class ClinicalReplyIsShortForAStatement(unittest.TestCase):
+    def test_only_a_question_gets_the_cant_advise_clause(self):
+        from asknone_hospital import nlu
+        for q in ("Should I stop my medicine?", "is my MRI serious", "what should she take", "can I eat before the scan"):
+            self.assertTrue(nlu.asks_advice(q), q)
+        for s in ("my daughter is sick", "my daughter is having a cold", "I have a headache"):
+            self.assertFalse(nlu.asks_advice(s), s)
+
+    def test_requests_about_medicines_or_results_still_get_the_clause(self):
+        from asknone_hospital import nlu
+        for q in ("stop taking the tablets from tomorrow", "increase the dose of my insulin", "prescribe something for my cough",
+                  "kya mai dolo le sakta hu", "so you can tell me my potassium result"):
+            self.assertTrue(nlu.asks_advice(q), q)

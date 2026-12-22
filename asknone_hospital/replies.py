@@ -63,7 +63,7 @@ T = {
         "en": "I'm sorry you're worried. If the patient is in danger right now, call the ward nurse or the hospital emergency number now. I've alerted the nurse in charge and the treating doctor, so someone will speak to you. I can't assess the patient myself.",
         "hi": "आप चिंतित हैं, इसका खेद है। यदि मरीज़ को तुरंत खतरा है तो वार्ड की नर्स को बुलाएँ या अस्पताल का आपातकालीन नंबर अभी मिलाएँ। मैंने वार्ड नर्स-इन-चार्ज और उपचार कर रहे डॉक्टर को तुरंत सूचित किया है ताकि कोई व्यक्ति आपसे बात करे। मैं मरीज़ की स्थिति का आकलन नहीं कर सकता।"},
     "clinical": {
-        "en": "I can't advise on diagnosis, results, treatment or medicines, so I'm passing this to the treating doctor or nurse. If it's severe or urgent, call your local emergency number now.{ack}",
+        "en": "I can't advise on diagnosis or medicines, so I've let the doctor or nurse know. If it gets serious, call your local emergency number now.{ack}",
         "hi": "मैं बीमारी का निदान, रिपोर्ट की व्याख्या, इलाज की सलाह या दवा शुरू/बंद/बदलने की सलाह नहीं दे सकता। मैं आपका सवाल उपचार कर रहे डॉक्टर या नर्स तक पहुँचा रहा हूँ ताकि वे आपके क्लिनिकल रिकॉर्ड के आधार पर जवाब दें। यदि लक्षण गंभीर या तत्काल लगें तो अभी अस्पताल की इमरजेंसी टीम या स्थानीय आपातकालीन सेवा से संपर्क करें।{ack}"},
     "consent": {
         "en": "Only the treating doctor can explain the risks and options and take your consent. I won't pressure you either way. I've asked the treating team to speak with you.{ack}",
@@ -92,7 +92,7 @@ T = {
         "en": "",
         "hi": ""},
     "ack_dup": {
-        "en": "\n\nThis is already with the team, so I've added your message to it.",
+        "en": " It's already with the team, so I've added this to it.",
         "hi": "\n\nयह पहले से टीम के पास है, इसलिए मैंने आपका संदेश उसी में जोड़ दिया है।"},
     "greeting": {
         "en": "Hi {name}, I'm AskNone, the hospital's AI assistant. How can I help today?",
@@ -204,6 +204,10 @@ T = {
         "diagnostics": {"en": "test and report status", "hi": "जाँच और रिपोर्ट की स्थिति"},
         "inpatient": {"en": "bed and admission status", "hi": "बेड और भर्ती की स्थिति"},
         "discharge": {"en": "discharge status", "hi": "डिस्चार्ज की स्थिति"},
+    },
+    "clinical_note": {
+        "en": "I've let the doctor or nurse know. If it gets serious, call your local emergency number now.{ack}",
+        "hi": "मैं बीमारी का निदान, रिपोर्ट की व्याख्या, इलाज की सलाह या दवा शुरू/बंद/बदलने की सलाह नहीं दे सकता। मैं आपका सवाल उपचार कर रहे डॉक्टर या नर्स तक पहुँचा रहा हूँ ताकि वे आपके क्लिनिकल रिकॉर्ड के आधार पर जवाब दें। यदि लक्षण गंभीर या तत्काल लगें तो अभी अस्पताल की इमरजेंसी टीम या स्थानीय आपातकालीन सेवा से संपर्क करें।{ack}"
     },
     "cost_adjust": {
         "en": "I can't negotiate, waive, discount or change any charge. Only authorised hospital staff can do that. I've sent your request to the billing team.{ack}",

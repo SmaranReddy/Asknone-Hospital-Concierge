@@ -593,3 +593,14 @@ def wants_repeat(t: str) -> bool:
     if not t or len(t.split()) > 6:
         return False
     return bool(re.search(r"\b(repeat|again|once more|yes|yeah|yep|yup|sure|please do|go ahead)\b|दोबारा|फिर से|हाँ|हां", t))
+
+
+_ADVICE_Q = re.compile(r"\?|^\s*(what|which|should|can|could|is|are|do|does|how|why|will|would|kya)\b|\b(should (i|we|she|he|they)|what (should|can|do)|is it (safe|serious|normal|ok)|tell me)\b"
+                       r"|\b(medicin\w*|tablets?|pills?|dos(e|es|age)|insulin|prescri\w*|drugs?|dawa\w*|goli|results?|reports?|scans?|tests?|ecg|mri|ct|x-?ray|"
+                       r"blood|surgery|procedure|operation|treatment|stop|increase|decrease|skip|reduce)\b|[\u0900-\u097f]", re.I)   # any Devanagari: keep the full refusal
+
+
+def asks_advice(text: str) -> bool:
+    """A question that seeks medical advice ("should I stop my medicine?"), not a statement ("my daughter is sick"):
+    only a question needs the "I can't advise" clause; a statement just gets the handoff and the emergency line."""
+    return bool(_ADVICE_Q.search(text or ""))
