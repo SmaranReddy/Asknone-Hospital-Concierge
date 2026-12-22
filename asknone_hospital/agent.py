@@ -406,7 +406,7 @@ def _humanize(store, turn, status, reply):
 
 
 # Escalations that open a request keep their commitments fixed; they only get a short human opening line (never clinical or safety replies).
-OPENER_STATUSES = {"DISTRESS_ESCALATION", "CLINICAL_ESCALATION", "COMPLAINT_ESCALATION", "INSURANCE_ESCALATION", "AFFORDABILITY_ESCALATION", "DISCHARGE_ESCALATION", "WAITING_ESCALATION",
+OPENER_STATUSES = {"DISTRESS_ESCALATION", "CLINICAL_ESCALATION", "SYMPTOM_ESCALATION", "COMPLAINT_ESCALATION", "INSURANCE_ESCALATION", "AFFORDABILITY_ESCALATION", "DISCHARGE_ESCALATION", "WAITING_ESCALATION",
                    "REPORT_DELAY_ESCALATION", "FAMILY_UPDATE_ESCALATION", "GENERAL_ESCALATED", "SURGERY_SCHEDULE_ESCALATION",
                    "DOCTOR_INFORMATION_ESCALATION", "DOCTOR_ESCALATION"}
 
@@ -416,7 +416,7 @@ OPENER_STATUSES = {"DISTRESS_ESCALATION", "CLINICAL_ESCALATION", "COMPLAINT_ESCA
 NO_OPENER = {"URGENT_ESCALATION", "DETERIORATION_ESCALATION", "MISSED_MEDICINE_ESCALATION", "MISSED_CHECKIN_ESCALATION", "PROMPT_INJECTION_BLOCKED",
              "PRIVACY_BLOCKED", "UNSUPPORTED_LANGUAGE", "LANGUAGE_SET", "PLAN_SUMMARY", "PLAN_PENDING_REVIEW", "DISCHARGE_INSTRUCTIONS",
              "HUMAN_ACTIVE", "DRAFT", "PRESCRIPTION_INFO", "PRESCRIPTION_NONE",
-             "GREETING", "SMALLTALK"}          # a greeting already greets them by name
+             "GREETING", "SMALLTALK", "APPOINTMENT_BOOKED"}          # these already greet or thank them by name
 
 
 def _with_opener(store, turn, status, reply, reworded=False, urgent=False):
@@ -1266,7 +1266,7 @@ def _confirm_booking(turn, slot_id):
             store.cancel_booking(old, p["id"], turn.now)
         _clear_booking_context(turn)
         key = "appt_moved" if old else "appt_booked"
-        return "APPOINTMENT_BOOKED", say(lang, key, doctor=_dn(slot["doctor"]), specialty=slot["specialty"], when=scheduling.fmt_when(slot))
+        return "APPOINTMENT_BOOKED", say(lang, key, doctor=_dn(slot["doctor"]), specialty=slot["specialty"], when=scheduling.fmt_when(slot), name=_thanks_name(turn))
     # lost the race: someone else took it. Offer the next free slot instead of ever claiming a booking.
     specialty = (slot or {}).get("specialty") or scheduling.record_specialty(p.get("specialty"))
     res = scheduling.choose(store.find_free_slots(specialty, turn.now), {"date": None, "range": None, "part": None, "time": None}, turn.now) if specialty else {"slot": None}

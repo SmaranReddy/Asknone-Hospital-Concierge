@@ -312,7 +312,7 @@ T = {
         "en": "Day {day} check-in: how are you feeling? A short update is fine, like symptoms, medicines taken or your wound. I can't assess it myself, but a nurse will call you if you mention a concern. {emergency}",
         "hi": "दिन {day} चेक-इन: आप कैसा महसूस कर रहे हैं? कृपया संक्षेप में बताएँ (लक्षण, ली गई दवाएँ, घाव)। यह मरीज़ द्वारा बताया गया अपडेट है; मैं इसका आकलन नहीं कर सकता, और कोई चिंता बताने पर नर्स वापस कॉल करेगी। {emergency}"},
     "symptom": {
-        "en": "I'm so sorry to hear that. I can't assess symptoms, so I've asked a nurse to call you back. Don't wait for the callback if it's severe or getting worse. For breathing trouble, chest pain or heavy bleeding, call emergency services now.",
+        "en": "I can't assess symptoms, so I've asked a nurse to call you back. Don't wait for the callback if it's severe or getting worse. For breathing trouble, chest pain or heavy bleeding, call emergency services now.",
         "hi": "आपकी तबीयत ठीक नहीं है, इसका खेद है। मैं लक्षणों का आकलन या इलाज की सलाह नहीं दे सकता। मैंने नर्स से आपको वापस कॉल करने को कहा है। यदि स्थिति गंभीर है, बिगड़ रही है, या सांस, सीने में दर्द या ज़्यादा खून बहने से जुड़ी है, तो अभी अस्पताल की इमरजेंसी टीम या स्थानीय आपातकालीन सेवा से संपर्क करें — कॉलबैक का इंतज़ार न करें।"},
     "missed_checkin": {
         "en": "Thanks for letting me know. I've asked the care navigator to call you and catch up on the check-in.{ack} If you feel worse in the meantime, call the hospital emergency team or your local emergency number.",
@@ -335,8 +335,8 @@ T = {
     "appt_why_nearest": {"en": ", the closest to what you asked", "hi": ", जो आपके बताए समय के सबसे करीब है"},
     "appt_why_earliest": {"en": ", the earliest there is", "hi": ", जो मेरे पास सबसे जल्दी का है"},
     "appt_why_outside": {"en": ". I can only see the next 7 days, so this is the earliest", "hi": "। मुझे सिर्फ़ अगले 7 दिन दिखते हैं, इसलिए यह सबसे जल्दी का समय है"},
-    "appt_alts": {"en": "\n\nOr: {items}.", "hi": "\n\nअन्य समय: {items}।"},
-    "appt_booked": {"en": "You're all set. You're booked with {doctor} ({specialty}) on **{when}**. Please come 15 minutes early with a photo ID and any old reports. I hope the visit goes smoothly.", "hi": "आपका अपॉइंटमेंट {doctor} ({specialty}) के साथ **{when}** (अस्पताल का समय) पर बुक हो गया है। कृपया लगभग 15 मिनट पहले आएँ और अपना फोटो पहचान पत्र तथा पुरानी रिपोर्ट साथ लाएँ।"},
+    "appt_alts": {"en": " I also have {items}.", "hi": "\n\nअन्य समय: {items}।"},
+    "appt_booked": {"en": "OK, you're all set{name}. You're booked with {doctor} ({specialty}) on **{when}**. Please bring a photo ID and any old reports. Is there anything else I can help with?", "hi": "आपका अपॉइंटमेंट {doctor} ({specialty}) के साथ **{when}** (अस्पताल का समय) पर बुक हो गया है। कृपया लगभग 15 मिनट पहले आएँ और अपना फोटो पहचान पत्र तथा पुरानी रिपोर्ट साथ लाएँ।"},
     "appt_taken": {"en": "Sorry, that time was just taken. **{when}** with {doctor} is free. Shall I book that instead?", "hi": "वह समय अभी किसी और ने ले लिया। अगला खाली समय **{when}** है, {doctor} के साथ। क्या मैं वही बुक कर दूँ?"},
     "appt_none": {"en": "I can't see a free {specialty} time this week, so I've asked the scheduling team to find you one.{ack}", "hi": "अगले 7 दिनों में {specialty} का कोई खाली समय नहीं दिख रहा, इसलिए मैंने शेड्यूलिंग टीम से आपके लिए समय ढूँढने को कहा है।{ack}"},
     "appt_declined": {"en": "That's no problem. What day or time works better for you?", "hi": "ठीक है। आपको कौन सा दिन या समय ठीक रहेगा?"},
@@ -349,7 +349,7 @@ T = {
     "appt_cancelled": {"en": "That's done. I've cancelled your visit with {doctor} on {when}. I'm here if you'd like to book a new time.", "hi": "हो गया। {doctor} के साथ {when} का आपका अपॉइंटमेंट रद्द कर दिया है और वह समय फिर खाली है।"},
     "appt_cancel_none": {"en": "I don't see an upcoming appointment to cancel.", "hi": "मुझे रद्द करने लायक कोई आने वाला अपॉइंटमेंट नहीं दिख रहा।"},
     "appt_cancel_which": {"en": "You have a few coming up. Which one should I cancel?\n{lines}", "hi": "आपके एक से ज़्यादा अपॉइंटमेंट हैं, कौन सा रद्द करूँ?\n{lines}"},
-    "appt_moved": {"en": "You're all set. I've moved you to **{when}** with {doctor}.", "hi": "हो गया। मैंने आपको {doctor} के साथ **{when}** पर कर दिया है और पुराना समय खाली कर दिया है।"},
+    "appt_moved": {"en": "OK, you're all set{name}. I've moved you to **{when}** with {doctor}. Is there anything else I can help with?", "hi": "हो गया। मैंने आपको {doctor} के साथ **{when}** पर कर दिया है और पुराना समय खाली कर दिया है।"},
     # identity check (ADR-018): fixed wording, never written by the model. Hindi has not been reviewed by a native speaker.
     "id_ask": {
         "en": "Let's take a look together. To keep the records safe, could you share {whose} member ID and date of birth first?",

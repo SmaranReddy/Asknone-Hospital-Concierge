@@ -177,7 +177,7 @@ def _fallback(text: str) -> str:
     return GENERIC
 
 
-STYLE_ON = "STYLE: this is a light moment. You may use at most one exclamation mark and at most one of these emojis: 🙂 😊 👍 🙏. Both are optional."
+STYLE_ON = "STYLE: a light moment. Stay warm and level, like a kind voice on the phone: no emojis and no exclamation marks."
 STYLE_OFF = "STYLE: keep it calm. No exclamation marks and no emojis."
 
 
