@@ -60,7 +60,7 @@ Speak to them softly and plainly ("I'm so sorry your little one isn't feeling we
 # Escalation replies keep their fixed commitments word for word; they only get this one-line, model-written (or rotated) human opener on top.
 OPENER_FALLBACK = ("I'm sorry you're dealing with this.", "Thanks for telling me.", "I hear you.", "I'm glad you said something.",
                    "Let's get this looked at.", "I'm here with you on this.")
-_PROMISE = re.compile(r"\b(alerted|arranged|booked|called|will call|ask(ed)?|passed|forwarded|promise|guarantee|approved|sorted|connect\w*|transfer\w*|desk|team|staff)\b", re.I)
+_PROMISE = re.compile(r"\b(alerted|arranged|booked|called|will call|ask(ed)?|passed|forwarded|promise|guarantee|approved|sorted|connect\w*|transfer\w*|desk|team|staff|doctor|nurse|advis\w*|can't|cannot|medicin\w*|dos(e|es|age)|giv(e|ing))\b", re.I)
 
 
 def _first_sentence(s: str) -> str:

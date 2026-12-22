@@ -217,3 +217,8 @@ class ClinicalReplyIsShortForAStatement(unittest.TestCase):
         for q in ("stop taking the tablets from tomorrow", "increase the dose of my insulin", "prescribe something for my cough",
                   "kya mai dolo le sakta hu", "so you can tell me my potassium result"):
             self.assertTrue(nlu.asks_advice(q), q)
+
+    def test_an_opener_that_gives_advice_or_repeats_the_refusal_is_rejected(self):
+        from asknone_hospital import llm_writer
+        self.assertTrue(llm_writer._PROMISE.search("I can't advise on medicines, so please check with her doctor before giving anything."))
+        self.assertFalse(llm_writer._PROMISE.search("I'm so sorry your daughter isn't well."))
