@@ -133,3 +133,36 @@ class Runner(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class DemoCostHelpAndPlan(DemoOn):
+    pid = "PT-1007"
+
+    def test_paying_in_parts_gets_the_cost_help_facts_without_a_handoff(self):
+        for q in ("Can I pay by EMI?", "Is there any way to pay in parts?", "can we pay in instalments"):
+            with self.subTest(q=q):
+                r = self.ask(q, "PT-1007")
+                self.assertEqual(r["status"], "HOSPITAL_INFO", q)
+                self.assertIn("EMI", r["reply"])
+
+    def test_hardship_wording_opens_a_handoff_and_carries_the_cost_help_facts(self):
+        r = self.ask("That's a lot for us. Is there any way to pay in parts or get some help with the cost?", "PT-1007")
+        self.assertEqual(r["status"], "AFFORDABILITY_ESCALATION")
+        self.assertTrue(r["handoff_id"])
+        self.assertIn("Ext. 2104", r["reply"])
+        self.assertIn("EMI", r["reply"])
+
+    def test_what_is_the_plan_reads_the_approved_plan_summary_word_for_word(self):
+        approved = self.store.get_approved_content("PT-1007", "plan_summary")
+        self.assertTrue(approved)
+        r = self.ask("Can you tell me what the plan is?", "PT-1007")
+        self.assertEqual(r["status"], "PLAN_SUMMARY")
+        self.assertEqual(r["reply"], approved["body"])
+
+    def test_what_is_the_plan_for_payment_is_not_the_clinical_plan(self):
+        self.assertNotEqual(self.ask("what's the plan for payment?", "PT-1007")["status"], "PLAN_SUMMARY")
+
+    def test_what_is_the_plan_without_an_approved_summary_is_still_a_sensible_answer(self):
+        r = self.ask("what is the plan?", "PT-1005")
+        self.assertEqual(r["status"], "PLAN_SUMMARY")
+        self.assertIn("treating doctor", r["reply"])

@@ -9,8 +9,8 @@ from contextlib import nullcontext
 
 import streamlit as st
 
-from asknone_hospital.agent import _is_verified
-from asknone_hospital.constants import DEMO_STAFF, JOURNEY_STAGES, OPEN_STATUSES
+from asknone_hospital import hospital_config
+from asknone_hospital.constants import JOURNEY_STAGES, OPEN_STATUSES
 from asknone_hospital.memory import LABELS as MEM_LABELS
 from asknone_hospital.seed import STAGE_TASKS
 
@@ -125,7 +125,7 @@ def render(store, patient, conv_id, role, speaker, send, simple=False, plain=Fal
     # ---- header: eyebrow + language switch, greeting, identity strip
     head_l, head_r = st.columns([3, 1.1], vertical_alignment="bottom")
     with head_l:
-        st.markdown(f"<div class='an-eyebrow'>AskNone concierge · {c.esc(patient['specialty'])}</div>", unsafe_allow_html=True)
+        st.markdown(f"<div class='an-eyebrow'>AskNone concierge{' · ' + c.esc(patient['specialty']) if patient['specialty'] else ''}</div>", unsafe_allow_html=True)
     with head_r:
         st.segmented_control("Interface language", list(UI_LANGS.keys()), default="English", key="ui_lang",
                              label_visibility="collapsed", width="content")
@@ -136,18 +136,15 @@ def render(store, patient, conv_id, role, speaker, send, simple=False, plain=Fal
                 + "</div>", unsafe_allow_html=True)
     st.markdown(f"<p class='an-greet-sub'>{c.esc(t('greeting_sub', lang))}</p>", unsafe_allow_html=True)
 
-    verified = _is_verified(patient, role, speaker)
+    verified = store.requester_verified()      # from the signed-in session (PatientScope), never from a typed name
     pref = memory.get("preferred_language") if verified else None
     lang_val = (f"{c.esc(pref['value'])} <small>· {c.esc(t('you_told_us', lang))}</small>" if pref
                 else f"{c.esc(patient['language'])} <small>· {c.esc(t('on_record', lang))}</small>")
-    stage_name = _stage_names(lang)[patient["stage"] - 1]
-    st.markdown(c.identity_strip([
-        (t("k_patient", lang), c.esc(patient["name"])),
-        (t("k_id", lang), c.esc(pid)),
+    stage_name = _stage_names(lang)[patient["stage"] - 1] if patient["stage"] else ""
+    st.markdown(c.identity_strip([(t("k_patient", lang), c.esc(patient["name"])), (t("k_id", lang), c.esc(pid))] + ([
         (t("k_dept", lang), c.esc(patient["specialty"])),
         (t("k_stage", lang), f"{c.esc(t('stage_of', lang, n=patient['stage']))} <small>· {c.esc(stage_name)}</small>"),
-        (t("k_lang", lang), lang_val),
-    ]), unsafe_allow_html=True)
+    ] if verified else []) + [(t("k_lang", lang), lang_val)]), unsafe_allow_html=True)
 
     chat_col, rail_col = st.columns([1.75, 1], gap="large")
     with chat_col:
@@ -189,6 +186,8 @@ def _conversation(store, patient, conv_id, conv, role, speaker, send, lang, owne
 
         # transcript
         messages = store.list_messages(conv_id)
+        if store.earlier_hidden(conv_id):
+            st.caption(t("earlier_hidden", lang))
         if not messages and not simple:
             st.markdown(c.empty_state(lang), unsafe_allow_html=True)
         authors = _human_authors(store, pid, conv_id)
@@ -197,7 +196,7 @@ def _conversation(store, patient, conv_id, conv, role, speaker, send, lang, owne
         family_label = conv.get("speaker_name") or t("family", lang)
         last_day = None
         for msg in messages:
-            day = (msg["created_at"] or "")[:10]
+            day = c.local_day(msg["created_at"])           # the hospital-local day (19:00 UTC is already the next day in IST)
             if day != last_day and not simple:
                 st.markdown(c.day_separator(msg["created_at"], lang), unsafe_allow_html=True)
                 last_day = day
@@ -233,7 +232,7 @@ def _conversation(store, patient, conv_id, conv, role, speaker, send, lang, owne
             if messages:
                 chips, label = stage, t("follow_up", lang)
             else:
-                chips, resumed = resume_suggestions(store, patient, conv_id, lang, _is_verified_ui(store, patient, conv),
+                chips, resumed = resume_suggestions(store, patient, conv_id, lang, store.requester_verified(),
                                                     stage, limit=4)
                 label = "Pick up where you left off" if resumed else t("suggested", lang)
         else:
@@ -301,10 +300,6 @@ def _conversation(store, patient, conv_id, conv, role, speaker, send, lang, owne
         slot.empty()     # failure: send() already showed the error; do not leave a bubble that looks delivered
 
 
-def _is_verified_ui(store, patient, conv):
-    return _is_verified(patient, conv.get("role") or "patient", conv.get("speaker_name"))
-
-
 def _suggestions(patient, lang, ctx, has_open):
     idx = 1 if lang == "hi" else 0
     if ctx.get("offered_slot"):           # an appointment slot is on offer: the answer chips come first and alone
@@ -336,7 +331,7 @@ def _rail(store, patient, conv_id, role, speaker, lang, ctx, memory):
     views = {"journey": t("rail_journey", lang), "memory": t("rail_memory", lang), "requests": t("rail_requests", lang)}
     view = st.segmented_control("Panel", list(views.keys()), format_func=views.get, default="journey", key="rail_view",
                                 label_visibility="collapsed", width="stretch") or "journey"
-    verified = _is_verified(patient, role, speaker)
+    verified = store.requester_verified()
     if view == "journey":
         _journey(patient, lang, verified)
     elif view == "memory":
@@ -346,17 +341,20 @@ def _rail(store, patient, conv_id, role, speaker, lang, ctx, memory):
 
 
 def _locked():
-    st.markdown("<div class='an-none'>Record details are shown only to the patient or the family contact on record "
-                "(demo identity check in the sidebar).</div>", unsafe_allow_html=True)
+    st.markdown("<div class='an-none'>Record details are shown only after the member ID and date of birth are confirmed in the chat, "
+                "to the patient or to an attendant the hospital has given permission to see the record.</div>", unsafe_allow_html=True)
 
 
 def _journey(patient, lang, verified=True):
     n = patient["stage"]
+    if not n:                                # not confirmed yet: the stage itself is part of the record
+        _locked()
+        return
     st.markdown(f"<div class='an-rail-h'>{c.esc(t('j_h', lang))}</div><div class='an-rail-sub'>{c.esc(t('j_sub', lang, n=n))}</div>",
                 unsafe_allow_html=True)
     st.markdown(c.journey(_stage_names(lang), n, lang), unsafe_allow_html=True)
     team = patient["stage_owner"]
-    person = DEMO_STAFF.get(team)
+    person = hospital_config.active().contact_for(team)       # configuration, not patient data: no PatientScope needed
     record = [(t("j_status", lang), patient.get("appointment_status")), (t("j_visit", lang), patient.get("visit_date")),
               (t("j_next", lang), patient.get("next_update"))] if verified else []
     st.markdown(c.definition_list(record + [(t("j_team", lang), f"{team} · {person}" if person else team)]
@@ -421,39 +419,6 @@ def _memory(store, patient, conv_id, lang, ctx, memory, verified):
     st.markdown(body, unsafe_allow_html=True)
     if not memory:
         st.markdown(f"<div class='an-none'>{c.esc(t('nothing_yet', lang))}</div>", unsafe_allow_html=True)
-    _staff_correction(store, pid, lang)
-
-
-def _staff_correction(store, patient_id, lang):
-    """Existing staff correction form, unchanged in behaviour (moved here from the old memory expander)."""
-    with st.expander(t("staff_tools", lang)):
-        with st.form(key=f"mem_fix_{patient_id}", clear_on_submit=True):
-            st.caption("Replaces what the patient reported; recorded as staff-entered and audited.")
-            k_sel = st.selectbox("Fact", list(MEM_LABELS.keys()), format_func=lambda k: MEM_LABELS[k])
-            v_in = st.text_input("Correct value (booleans: yes; documents: Name=provided|pending|verified)")
-            who = st.text_input("Your name", value="Demo coordinator")
-            c_ok, c_del = st.columns(2)
-            fix = c_ok.form_submit_button("Save correction")
-            drop = c_del.form_submit_button("Remove fact")
-        if fix or drop:
-            try:
-                if drop:
-                    st.info("Removed." if store.forget_memory(patient_id, k_sel, who.strip() or "staff") else "That fact is not recorded.")
-                else:
-                    val = v_in.strip()
-                    if k_sel in ("out_of_state", "accommodation_needed", "attendant_required"):
-                        val = val.lower() in ("yes", "true", "1")
-                    elif k_sel == "documents":
-                        n, _, stt = val.partition("=")
-                        val = {n.strip(): stt.strip()}
-                    res = store.correct_memory(patient_id, k_sel, val, who)
-                    if res in ("recorded", "updated", "unchanged"):
-                        st.success("Saved.")
-                        st.rerun()
-                    else:
-                        st.error("That value is not an acceptable administrative fact.")
-            except Exception as exc:
-                st.error(f"Could not save: {exc}")
 
 
 def _requests(store, patient, conv_id, lang, verified):
@@ -469,7 +434,7 @@ def _requests(store, patient, conv_id, lang, verified):
     def detail(h):
         bits = [h["id"], h["accepted_by"] or h["assigned_to"]]
         if h.get("due_at") and h["status"] in OPEN_STATUSES:
-            bits.append(f"{t('h_due', lang)} {c.short_dt(h['due_at'])} UTC")
+            bits.append(f"{t('h_due', lang)} {c.short_dt(h['due_at'])} {c.DISPLAY_TZ}")
         if h["conversation_id"] != conv_id:
             bits.append(t("r_other_conv", lang))
         return " · ".join(bits)

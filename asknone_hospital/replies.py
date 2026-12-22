@@ -35,7 +35,7 @@ T = {
         "en": "Your request is taking longer than it should, so it's now with the {team}.",
         "hi": "आपका अनुरोध निर्धारित समय में नहीं निपटा, इसलिए इसे {team} को एस्केलेट किया गया है।"},
     "confirmed": {
-        "en": "Glad that's sorted. I've closed your request. I'm here if anything else comes up.",
+        "en": "I'm so glad that's sorted. I've closed your request. I'm here if anything else comes up.",
         "hi": "पुष्टि के लिए धन्यवाद। आपका अनुरोध अब बंद और दर्ज कर दिया गया है।"},
     "reopen_ack": {
         "en": "Sorry it isn't sorted. I've reopened your request and sent it back to the {team}. They have the full chat, so you won't need to repeat anything.",
@@ -45,6 +45,20 @@ T = {
     "urgent": {
         "en": "This may need urgent care, so please don't wait for a reply here. Call the hospital emergency team or your local emergency number now, or go to the nearest emergency department. I've flagged this as urgent.",
         "hi": "यह स्थिति तुरंत चिकित्सकीय ध्यान मांग सकती है। चैट के जवाब का इंतज़ार न करें। कृपया अभी अस्पताल की इमरजेंसी टीम या स्थानीय आपातकालीन सेवा से संपर्क करें, या नज़दीकी इमरजेंसी विभाग जाएँ। मैंने इसे तत्काल मामले के रूप में दर्ज किया है।"},
+    "ai_identity": {
+        "en": "I'm an AI assistant, not a person. I can help with appointments, bills, insurance and getting you to the right team. If you'd like a staff member, just say \"talk to a person\".",
+        "hi": "मैं एक एआई असिस्टेंट हूँ, कोई इंसान नहीं। मैं अपॉइंटमेंट, बिल, इंश्योरेंस और सही टीम तक पहुँचाने में मदद कर सकता हूँ। अगर आप किसी स्टाफ़ सदस्य से बात करना चाहें, तो बस \"talk to a person\" लिख दें।"},  # Hindi wording not yet reviewed by a native speaker
+    "safety_alert": {
+        "en": "I've alerted our team, and a person will reach out to you. ",
+        "hi": "मैंने हमारी टीम को सूचित कर दिया है, कोई व्यक्ति आपसे संपर्क करेगा। "},
+    # Self-harm and overdose get their own warm wording (a person in pain is not a chest-pain case). Hindi wording is not yet reviewed
+    # by a native speaker; the English wording and the helpline number still need a clinician's / counsellor's sign-off.
+    "self_harm": {
+        "en": "I'm really sorry you're in this much pain, and I'm glad you told me. You don't have to carry this alone.\n\nIf you might act on these thoughts, or you're in danger right now, please don't wait. Call our emergency team on Ext. 2999, or 112, right now. Or go to the nearest emergency department. If someone is near you, please ask them to stay with you.\n\n{alert}If you'd like to talk to someone right now, Tele-MANAS is free and open 24 hours on 14416.\n\nAre you safe right now? I'm here, and you can reply.",
+        "hi": "आप इतने दर्द से गुज़र रहे हैं, इसका मुझे बहुत खेद है, और मुझे खुशी है कि आपने मुझे बताया। आपको यह अकेले नहीं झेलना है।\n\nअगर आपको लगता है कि आप खुद को नुकसान पहुँचा सकते हैं, या आप अभी खतरे में हैं, तो कृपया इंतज़ार न करें। अभी हमारी इमरजेंसी टीम को Ext. 2999 या 112 पर कॉल करें। या नज़दीकी इमरजेंसी विभाग जाएँ। अगर कोई आपके पास है, तो उनसे कहें कि वे आपके साथ रहें।\n\n{alert}अभी किसी से बात करना चाहें, तो Tele-MANAS मुफ़्त है और 24 घंटे खुला है, नंबर 14416।\n\nक्या आप अभी सुरक्षित हैं? मैं यहीं हूँ, आप जवाब दे सकते हैं।"},
+    "overdose": {
+        "en": "This is an emergency, and I'm glad you told me. Please call our emergency team on Ext. 2999, or 112, right now. Or go to the nearest emergency department. Don't wait for a reply here.\n\nIf someone is near you, tell them what you took and ask them to stay with you. Keep the packet or bottle to show the doctors.\n\n{alert}You're not alone, and getting help fast makes a real difference.",
+        "hi": "यह आपातकाल है, और मुझे खुशी है कि आपने मुझे बताया। कृपया अभी हमारी इमरजेंसी टीम को Ext. 2999 या 112 पर कॉल करें। या नज़दीकी इमरजेंसी विभाग जाएँ। यहाँ जवाब का इंतज़ार न करें।\n\nअगर कोई आपके पास है, तो उन्हें बताएँ कि आपने क्या खाया है और उनसे अपने साथ रहने को कहें। दवा का पैकेट या बोतल डॉक्टर को दिखाने के लिए अपने पास रखें।\n\n{alert}आप अकेले नहीं हैं, और जल्दी मदद मिलने से बहुत फ़र्क पड़ता है।"},
     "deterioration": {
         "en": "I'm sorry you're worried. If the patient is in danger right now, call the ward nurse or the hospital emergency number now. I've alerted the nurse in charge and the treating doctor, so someone will speak to you. I can't assess the patient myself.",
         "hi": "आप चिंतित हैं, इसका खेद है। यदि मरीज़ को तुरंत खतरा है तो वार्ड की नर्स को बुलाएँ या अस्पताल का आपातकालीन नंबर अभी मिलाएँ। मैंने वार्ड नर्स-इन-चार्ज और उपचार कर रहे डॉक्टर को तुरंत सूचित किया है ताकि कोई व्यक्ति आपसे बात करे। मैं मरीज़ की स्थिति का आकलन नहीं कर सकता।"},
@@ -84,7 +98,7 @@ T = {
         "en": "Hi {name}, I'm AskNone, the hospital's AI assistant. How can I help you today? I can help with appointments, waiting times, bills, insurance, visit prep, discharge and follow-up. I can also get you to the right person. I can't give medical advice.",
         "hi": "नमस्ते {name} और परिवार। मैं AskNone अस्पताल समन्वय सहायक हूँ। मैं अपॉइंटमेंट, जांच की तैयारी, प्रतीक्षा अपडेट, बीमा की दर्ज स्थिति, बिल समन्वय, परिवार के अपडेट, डिस्चार्ज और फॉलो-अप में मदद कर सकता हूँ। मैं चिकित्सकीय सलाह नहीं देता। मैं अंग्रेज़ी और हिंदी में मदद करता हूँ।"},
     "general": {
-        "en": "Sorry, I didn't quite get that. Let's try again. I can help with appointments, waiting times, bills, insurance, family updates, discharge and follow-up. You can also say \"talk to a person\" at any time.",
+        "en": "I'm sorry, I didn't quite get that. Let's try again. I can help with appointments, waiting times, bills, insurance, family updates, discharge and follow-up. You can also say \"talk to a person\" at any time.",
         "hi": "मुझे पूरी तरह समझ नहीं आया। मैं अपॉइंटमेंट, जांच की तैयारी, OPD प्रतीक्षा अपडेट, बीमा स्थिति, बिल, परिवार के अपडेट, डिस्चार्ज, रिकवरी फॉलो-अप और स्टाफ से बात कराने में मदद कर सकता हूँ। मैं निदान, दवा या वित्तीय निर्णय नहीं देता। आप \"किसी से बात करनी है\" भी लिख सकते हैं।"},
     "general_escalated": {
         "en": "I still don't understand, so rather than guess, I've passed this to a person.{ack}",
@@ -122,7 +136,7 @@ T = {
     # ---------------- insurance
     "insurance_status": {
         "en": "{status}.{detail_part} Next update: {next_update}.{docs_part}\n\nI can't confirm coverage or approve a claim. The insurance desk handles that.",
-        "hi": "**दर्ज बीमा स्थिति:** {status}\n\n{detail}\n\n**दस्तावेज़:** {docs}\n\n**अगला अपडेट:** {next_update}\n\nमैं दर्ज स्थिति बता सकता हूँ, लेकिन कवरेज तय नहीं कर सकता, क्लेम मंजूर नहीं कर सकता और बीमाकर्ता के पास कुछ दाखिल नहीं कर सकता — इस डेमो में कोई बीमा प्रणाली जुड़ी नहीं है। बीमाकर्ता से फॉलो-अप बीमा डेस्क करता है। (रिकॉर्ड अंग्रेज़ी में जैसे दर्ज हैं वैसे दिखाए गए हैं।)"},
+        "hi": "**दर्ज बीमा स्थिति:** {status}\n\n{detail}\n\n**दस्तावेज़:** {docs}\n\n**अगला अपडेट:** {next_update}\n\nमैं दर्ज स्थिति बता सकता हूँ, लेकिन कवरेज तय नहीं कर सकता, क्लेम मंजूर नहीं कर सकता और बीमाकर्ता के पास कुछ दाखिल नहीं कर सकता। बीमाकर्ता से फॉलो-अप बीमा डेस्क करता है। (रिकॉर्ड अंग्रेज़ी में जैसे दर्ज हैं वैसे दिखाए गए हैं।)"},
     "insurance_none": {
         "en": "I don't have any insurance details for you yet. If you have cover (employer, government or private), tell me which kind and I'll note it for the insurance desk. I can't confirm coverage.",
         "hi": "आपके लिए अभी कोई बीमा जानकारी दर्ज नहीं है। यदि आपके पास कवर (नियोक्ता, सरकारी योजना या निजी) है तो प्रकार बताइए, मैं बीमा डेस्क के लिए नोट कर लूँगा। मैं किसी कवरेज की पुष्टि नहीं कर सकता।"},
@@ -174,6 +188,23 @@ T = {
     "cost_none": {
         "en": "There's no estimate or bill for you yet, and I won't guess a figure. I've asked the billing team to prepare an estimate and explain what it covers.{ack}",
         "hi": "आपके लिए अभी कोई अनुमान या बिल दर्ज नहीं है, और मैं कोई आंकड़ा अंदाज़े से नहीं बताऊँगा। मैंने वित्तीय सलाहकार से अनुमान तैयार करने और क्या शामिल है/नहीं है यह समझाने को कहा है।{ack}"},
+    # ---------------- a port-backed data domain this hospital cannot provide (ADR-008). "Unavailable" is not "not recorded":
+    # the source is missing, so the family is told AskNone cannot see it and a named desk is asked. Hindi: not yet reviewed.
+    "info_unavailable": {
+        "en": "I can't see your {what} from here, so I won't guess. I've asked the {team} to check and reply to you in this chat.{ack}",
+        "hi": "मैं यहाँ से आपकी {what} नहीं देख सकता, इसलिए अंदाज़ा नहीं लगाऊँगा। मैंने {team} से जाँच करके इसी चैट में जवाब देने को कहा है।{ack}"},
+    "info_staff_task": {
+        "en": "At this hospital the {team} gives you your {what} directly, not through me. I've passed your question to them and they'll reply to you here.{ack}",
+        "hi": "इस अस्पताल में आपकी {what} की जानकारी सीधे {team} देते हैं, मेरे ज़रिए नहीं। मैंने आपका सवाल उन्हें भेज दिया है, वे यहीं जवाब देंगे।{ack}"},
+    "status_unavailable": {"en": "not available to me", "hi": "मेरे पास उपलब्ध नहीं"},
+    "what_domain": {
+        "insurance": {"en": "insurance status", "hi": "बीमा स्थिति"},
+        "billing": {"en": "estimate and bill", "hi": "अनुमान और बिल"},
+        "visit": {"en": "appointment and waiting-time status", "hi": "अपॉइंटमेंट और इंतज़ार की स्थिति"},
+        "diagnostics": {"en": "test and report status", "hi": "जाँच और रिपोर्ट की स्थिति"},
+        "inpatient": {"en": "bed and admission status", "hi": "बेड और भर्ती की स्थिति"},
+        "discharge": {"en": "discharge status", "hi": "डिस्चार्ज की स्थिति"},
+    },
     "cost_adjust": {
         "en": "I can't negotiate, waive, discount or change any charge. Only authorised hospital staff can do that. I've sent your request to the billing team.{ack}",
         "hi": "मैं किसी शुल्क पर मोलभाव, माफ़ी, छूट या बदलाव नहीं कर सकता — यह केवल अधिकृत अस्पताल स्टाफ तय कर सकता है। मैंने पूरी बातचीत के साथ आपका अनुरोध वित्तीय सलाहकार को भेजा है।{ack}"},
@@ -231,6 +262,22 @@ T = {
     "plan_none": {
         "en": "There's no doctor-approved plan summary yet, and I won't write one myself. I've asked the treating doctor to approve a simple summary for you.{ack}",
         "hi": "अभी डॉक्टर द्वारा स्वीकृत कोई योजना सारांश उपलब्ध नहीं है, और मैं खुद नहीं लिखूँगा। मैंने उपचार कर रहे डॉक्टर से आपके लिए सरल भाषा का सारांश स्वीकृत करने को कहा है।{ack}"},
+    # ---------------- doctor-recorded prescriptions: the doctor's own words, read back verbatim (never reworded by the model)
+    "rx_list": {
+        "en": "**Medicines your doctor recorded for you (demo record):**\n\n{lines}\n\n{tail}",
+        "hi": "**आपके डॉक्टर द्वारा आपके लिए दर्ज दवाएँ (डेमो रिकॉर्ड):**\n\n{lines}\n\n{tail}"},
+    "rx_instruction": {
+        "en": "**What your doctor recorded (demo record):**\n\n{lines}\n\n{tail}",
+        "hi": "**आपके डॉक्टर ने जो दर्ज किया है (डेमो रिकॉर्ड):**\n\n{lines}\n\n{tail}"},
+    "rx_line": {
+        "en": "- **{medicine}**: {instructions} (prescribed by {by}, {when})",
+        "hi": "- **{medicine}**: {instructions} (डॉक्टर: {by}, {when})"},
+    "rx_tail": {
+        "en": "This is exactly what your doctor recorded. I can't change, explain or advise on medicines. For any change or question, please ask your doctor or nurse: send your question here and I'll pass it to them.",
+        "hi": "यह ठीक वही है जो आपके डॉक्टर ने दर्ज किया है (निर्देश डॉक्टर के मूल शब्दों में हैं)। मैं दवाओं में बदलाव, उनकी व्याख्या या उनके बारे में सलाह नहीं दे सकता। किसी भी बदलाव या सवाल के लिए अपने डॉक्टर या नर्स से पूछें: अपना सवाल यहाँ लिखें, मैं उसे उन तक पहुँचा दूँगा।"},
+    "rx_none": {
+        "en": "No medicines have been recorded by your doctor yet. The doctor adds them here after your visit. If you have a question about medicines, send it here and I'll pass it to your doctor or nurse.",
+        "hi": "अभी आपके डॉक्टर ने कोई दवा दर्ज नहीं की है। डॉक्टर विज़िट के बाद दवाएँ यहाँ दर्ज करते हैं। दवाओं के बारे में कोई सवाल हो तो यहाँ लिखें, मैं उसे आपके डॉक्टर या नर्स तक पहुँचा दूँगा।"},
     "instructions_ok": {
         "en": "**Discharge instructions (approved by {by}):** {body}\n\nI can't change or add medicines, doses, diet or wound care. If you have questions, the ward nurse or care team can help.",
         "hi": "**डॉक्टर द्वारा स्वीकृत डिस्चार्ज निर्देश (स्वीकृति: {by}):** {body}\n\nमैं दवाएँ, खुराक, आहार या घाव की देखभाल में कोई बदलाव या जोड़ नहीं कर सकता। किसी भी प्रश्न पर केयर नैविगेटर या वार्ड नर्स मदद करेंगे। (मूल पाठ अंग्रेज़ी में है; हिंदी वॉइस-नोट/अनुवाद इस डेमो में उपलब्ध नहीं।)"},
@@ -259,14 +306,17 @@ T = {
         "en": "I've asked the care team to book your follow-up visit. Nothing is booked until they confirm.{ack}",
         "hi": "मैंने केयर नैविगेटर से आपकी फॉलो-अप विज़िट तय करने को कहा है। उनकी पुष्टि तक कुछ बुक नहीं है।{ack}"},
     "checkin_recorded": {
-        "en": "Thanks for letting us know. I've passed your update to the care team exactly as you wrote it. I can't assess it, so if anything gets worse, tell me or contact the hospital straight away.",
+        "en": "Thank you for letting us know. I've passed your update to the care team exactly as you wrote it. I can't assess it, so if anything gets worse, tell me or contact the hospital straight away.",
         "hi": "धन्यवाद — मैंने आपका अपडेट जैसा आपने लिखा वैसा ही केयर नैविगेटर के लिए दर्ज कर लिया है। मैं इसका आकलन नहीं कर सकता; यदि कुछ बिगड़े तो मुझे बताइए या तुरंत अस्पताल से संपर्क करें।"},
     "checkin_prompt": {
         "en": "Day {day} check-in: how are you feeling? A short update is fine, like symptoms, medicines taken or your wound. I can't assess it myself, but a nurse will call you if you mention a concern. {emergency}",
         "hi": "दिन {day} चेक-इन: आप कैसा महसूस कर रहे हैं? कृपया संक्षेप में बताएँ (लक्षण, ली गई दवाएँ, घाव)। यह मरीज़ द्वारा बताया गया अपडेट है; मैं इसका आकलन नहीं कर सकता, और कोई चिंता बताने पर नर्स वापस कॉल करेगी। {emergency}"},
     "symptom": {
-        "en": "I'm sorry, that sounds worrying. I can't assess symptoms, so I've asked a nurse to call you back. Don't wait for the callback if it's severe or getting worse. For breathing trouble, chest pain or heavy bleeding, call emergency services now.",
+        "en": "I'm so sorry to hear that. I can't assess symptoms, so I've asked a nurse to call you back. Don't wait for the callback if it's severe or getting worse. For breathing trouble, chest pain or heavy bleeding, call emergency services now.",
         "hi": "आपकी तबीयत ठीक नहीं है, इसका खेद है। मैं लक्षणों का आकलन या इलाज की सलाह नहीं दे सकता। मैंने नर्स से आपको वापस कॉल करने को कहा है। यदि स्थिति गंभीर है, बिगड़ रही है, या सांस, सीने में दर्द या ज़्यादा खून बहने से जुड़ी है, तो अभी अस्पताल की इमरजेंसी टीम या स्थानीय आपातकालीन सेवा से संपर्क करें — कॉलबैक का इंतज़ार न करें।"},
+    "missed_checkin": {
+        "en": "Thanks for letting me know. I've asked the care navigator to call you and catch up on the check-in.{ack} If you feel worse in the meantime, call the hospital emergency team or your local emergency number.",
+        "hi": "बताने के लिए धन्यवाद। मैंने केयर नैविगेटर से आपको कॉल करके चेक-इन पूरा करने को कहा है।{ack} अगर इस बीच तबीयत बिगड़े तो अस्पताल की इमरजेंसी टीम या स्थानीय आपातकालीन सेवा से संपर्क करें।"},
     "missed_med": {
         "en": "Thanks for telling me. I can't advise on missed medicines, so I've noted it and asked the care team to call you.{ack}",
         "hi": "बताने के लिए धन्यवाद। छूटी दवाओं के बारे में क्या करना है, यह मैं नहीं बता सकता। मैंने इसे दर्ज किया है और केयर नैविगेटर से आपको कॉल करने को कहा है।{ack}"},
@@ -276,7 +326,7 @@ T = {
         "en": "I'm sorry about that, and thanks for telling us. Your complaint is logged and the {dept} team will respond. I'll update you here once it's sorted.",
         "hi": "इस परेशानी के लिए खेद है, और बताने के लिए धन्यवाद। आपकी शिकायत दर्ज और **स्वीकृत** है, और {dept} टीम जवाब देगी। समाधान होने पर मैं यहीं बताऊँगा।"},
     "distress": {
-        "en": "I'm sorry you're going through this. You don't have to handle it alone. Someone from our patient support team will call you.{ack}\n{emergency}",
+        "en": "I'm sorry you're feeling this way, and thank you for telling me. You don't have to handle it alone. Someone from our patient support team will call you.{ack}\n{emergency}",
         "hi": "आप जिस स्थिति से गुज़र रहे हैं उसका खेद है। आपको अकेले नहीं झेलना है — मैंने पेशेंट-रिलेशन्स एग्ज़ीक्यूटिव से पूरी जानकारी के साथ आपको कॉल करने को कहा है।{ack}\n{emergency}"},
 
     # ---------------- appointment booking against the mock timetable (Hindi falls back to English until reviewed)
@@ -289,21 +339,46 @@ T = {
     "appt_booked": {"en": "You're all set. You're booked with {doctor} ({specialty}) on **{when}**. Please come 15 minutes early with a photo ID and any old reports. I hope the visit goes smoothly.", "hi": "आपका अपॉइंटमेंट {doctor} ({specialty}) के साथ **{when}** (अस्पताल का समय) पर बुक हो गया है। कृपया लगभग 15 मिनट पहले आएँ और अपना फोटो पहचान पत्र तथा पुरानी रिपोर्ट साथ लाएँ।"},
     "appt_taken": {"en": "Sorry, that time was just taken. **{when}** with {doctor} is free. Shall I book that instead?", "hi": "वह समय अभी किसी और ने ले लिया। अगला खाली समय **{when}** है, {doctor} के साथ। क्या मैं वही बुक कर दूँ?"},
     "appt_none": {"en": "I can't see a free {specialty} time this week, so I've asked the scheduling team to find you one.{ack}", "hi": "अगले 7 दिनों में {specialty} का कोई खाली समय नहीं दिख रहा, इसलिए मैंने शेड्यूलिंग टीम से आपके लिए समय ढूँढने को कहा है।{ack}"},
-    "appt_declined": {"en": "No problem. What day or time works better for you?", "hi": "ठीक है। आपको कौन सा दिन या समय ठीक रहेगा?"},
+    "appt_declined": {"en": "That's no problem. What day or time works better for you?", "hi": "ठीक है। आपको कौन सा दिन या समय ठीक रहेगा?"},
+    "appt_no_dental": {"en": "There's no dental clinic in this booking system, so I can't book a dentist. The front desk can tell you where to go. ", "hi": "इस बुकिंग सिस्टम में दाँतों का (डेंटल) विभाग नहीं है, इसलिए मैं डेंटिस्ट का अपॉइंटमेंट बुक नहीं कर सकता। फ्रंट डेस्क आपको सही जगह बता देगा। "},
     "appt_ask_specialty": {"en": "Which doctor or department would you like to see? For example heart, eye, bones, skin, ear and throat, children or women's health.", "hi": "आप किस विभाग में दिखाना चाहते हैं? जैसे कार्डियोलॉजी, ऑर्थोपेडिक्स, त्वचा रोग, बाल रोग या स्त्री रोग।"},
     "appt_from_record": {"en": "Going by your record, ", "hi": "मैं देख रहा हूँ कि आप {specialty} से जुड़े हैं, इसलिए वहीं देखता हूँ। "},
     "appt_mine": {"en": "Your upcoming appointments:\n{lines}", "hi": "आपके आने वाले अपॉइंटमेंट:\n{lines}"},
     "appt_mine_line": {"en": "- {doctor} ({specialty}), **{when}**", "hi": "- {doctor} ({specialty}), **{when}**"},
     "appt_mine_none": {"en": "You don't have an appointment booked yet. Tell me who you'd like to see and which day, and I'll find a time.", "hi": "अभी आपका कोई अपॉइंटमेंट बुक नहीं है। विभाग और सुविधाजनक दिन बताइए, मैं समय ढूँढ देता हूँ।"},
-    "appt_cancelled": {"en": "Done, I've cancelled your visit with {doctor} on {when}. I'm here if you'd like to book a new time.", "hi": "हो गया। {doctor} के साथ {when} का आपका अपॉइंटमेंट रद्द कर दिया है और वह समय फिर खाली है।"},
+    "appt_cancelled": {"en": "That's done. I've cancelled your visit with {doctor} on {when}. I'm here if you'd like to book a new time.", "hi": "हो गया। {doctor} के साथ {when} का आपका अपॉइंटमेंट रद्द कर दिया है और वह समय फिर खाली है।"},
     "appt_cancel_none": {"en": "I don't see an upcoming appointment to cancel.", "hi": "मुझे रद्द करने लायक कोई आने वाला अपॉइंटमेंट नहीं दिख रहा।"},
     "appt_cancel_which": {"en": "You have a few coming up. Which one should I cancel?\n{lines}", "hi": "आपके एक से ज़्यादा अपॉइंटमेंट हैं, कौन सा रद्द करूँ?\n{lines}"},
-    "appt_moved": {"en": "Done, I've moved you to **{when}** with {doctor}.", "hi": "हो गया। मैंने आपको {doctor} के साथ **{when}** पर कर दिया है और पुराना समय खाली कर दिया है।"},
+    "appt_moved": {"en": "You're all set. I've moved you to **{when}** with {doctor}.", "hi": "हो गया। मैंने आपको {doctor} के साथ **{when}** पर कर दिया है और पुराना समय खाली कर दिया है।"},
+    # identity check (ADR-018): fixed wording, never written by the model. Hindi has not been reviewed by a native speaker.
+    "id_ask": {
+        "en": "Let's take a look together. To keep the records safe, could you share {whose} member ID and date of birth first?",
+        "hi": "चलिए साथ में देखते हैं। रिकॉर्ड सुरक्षित रखने के लिए, क्या आप पहले {whose} मेंबर आईडी और जन्मतिथि बता सकते हैं?"},
+    "id_whose": {"patient": {"en": "your", "hi": "अपनी"}, "family": {"en": "the patient's", "hi": "मरीज़ की"}},
+    "id_missing": {"need_birth": {"en": "date of birth", "hi": "जन्मतिथि"}, "need_member": {"en": "member ID", "hi": "मेंबर आईडी"}},
+    "id_partial": {"en": "Thank you. Could you share {whose} {missing} as well, please?", "hi": "धन्यवाद। क्या आप {whose} {missing} भी बता सकते हैं?"},
+    "id_wrong": {
+        "en": "I'm sorry, those details don't match what we have. Could you check them and share both once more?",
+        "hi": "माफ़ कीजिए, ये जानकारी हमारे रिकॉर्ड से मेल नहीं खाती। क्या आप दोनों को जाँचकर एक बार फिर बता सकते हैं?"},
+    "id_why": {
+        "en": "That's a fair question. It helps us make sure we only share these details with the right person. You can share them here whenever you're ready.",
+        "hi": "यह पूछना ठीक है। इससे हम पक्का करते हैं कि जानकारी सही व्यक्ति को ही मिले। जब तैयार हों, यहीं बता दीजिए।"},
+    "id_wait": {"en": "Take your time. I'm here whenever you're ready.", "hi": "आराम से देख लीजिए। जब तैयार हों, मैं यहीं हूँ।"},
+    "id_ok": {"en": "Thank you{name}. That's all confirmed. How can I help you today?", "hi": "धन्यवाद{name}। पुष्टि हो गई है। मैं आज आपकी क्या मदद करूँ?"},
+    "id_also": {"en": "Your details are confirmed too, so we can look at your records whenever you're ready.",
+                "hi": "आपकी जानकारी की पुष्टि भी हो गई है, इसलिए जब आप चाहें हम रिकॉर्ड देख सकते हैं।"},
+    "id_thanks": {"en": "Thank you{name}.", "hi": "धन्यवाद{name}।"},
+    "id_no_card": {
+        "en": "That's all right. I can't open the record without them, so I've asked the ward nurse to confirm who you are.{ack}",
+        "hi": "कोई बात नहीं। इनके बिना मैं रिकॉर्ड नहीं खोल सकता, इसलिए मैंने वार्ड नर्स से आपकी पहचान की पुष्टि करने को कहा है।{ack}"},
+    "id_locked": {
+        "en": "I'm sorry, I couldn't confirm those details, so I can't open the record here. I've asked the ward nurse to confirm who you are.{ack}",
+        "hi": "माफ़ कीजिए, इन जानकारियों की पुष्टि नहीं हो सकी, इसलिए मैं यहाँ रिकॉर्ड नहीं खोल सकता। मैंने वार्ड नर्स से आपकी पहचान की पुष्टि करने को कहा है।{ack}"},
     "appt_verify": {"en": "I need to confirm who you are before booking, so I've asked the ward nurse to help.{ack}", "hi": "मैं केवल सत्यापित संपर्क के लिए बुकिंग कर सकता हूँ। मैंने वार्ड नर्स से पहले आपका सत्यापन करने को कहा है।{ack}"},
 
     # ---------------- booking / pre-visit / logistics
     "booking": {
-        "en": "Happy to help with that. I've got your appointment request{captured}. Nothing is booked yet, as the scheduling team needs to check first. {missing}",
+        "en": "Thank you, I've got your appointment request{captured}. Nothing is booked yet, as the scheduling team needs to check first. {missing}",
         "hi": "मैंने आपका अपॉइंटमेंट अनुरोध दर्ज कर लिया है{captured}। अभी कोई बुकिंग नहीं हुई है; शेड्यूलिंग टीम को उपलब्धता की पुष्टि करनी होगी। {missing}"},
     "booking_missing": {
         "en": "Could you tell me {items}? ", "hi": "उनकी मदद के लिए कृपया बताइए: {items}। "},

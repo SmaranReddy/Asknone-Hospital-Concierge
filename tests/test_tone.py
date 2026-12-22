@@ -13,19 +13,21 @@ from tests.helpers import Base
 
 # Plausible values for every placeholder used by the templates.
 DUMMY = {
+    'alert': "I've alerted our team. ",
     "price": "₹600", "first": "₹800", "fu": "₹500", "lo": "₹900", "hi": "₹2,000", "lines": "**ECG:** ₹600",
     "name": "Asha", "team": "billing team", "note": "Your scan is booked for today.", "ack": "", "emergency": "",
     "status": "Cashless pre-approval pending", "detail": "The insurer asked for one more letter.", "detail_part": "",
     "next_update": "today, 5:00 PM", "docs_part": "", "docs": "nothing missing", "kind": "employer-provided", "extra": "",
     "estimate": "₹45,000", "bill": "₹58,000", "deposit": "", "inc": "", "exc": "", "insurance": "", "boundary": "",
     "amount": "₹10,000", "items": "photo ID, previous reports", "appt": "Checked in", "queue": "About 20 minutes",
-    "minutes": "75", "when": "Thu 10 Dec, 9:00 AM", "by": "Dr. Rao", "body": "Stable and comfortable today.",
+    "whose": "your", "missing": "date of birth", "minutes": "75", "when": "Thu 10 Dec, 9:00 AM", "by": "Dr. Rao", "body": "Stable and comfortable today.",
     "stage": "Discharge", "summary": "waiting for the doctor's approval", "claim": "Final claim not yet submitted.",
     "lines": "- Day 3 · due 10 Dec · pending", "day": "3", "dept": "Billing", "doctor": "Dr. Farah Khan",
     "specialty": "Gastroenterology", "why": "", "alts": "", "captured": "", "missing": "", "v": "Cardiology",
     "ctx": "", "directions": "The main entrance is on Level 1.", "stay": "", "prep": "", "text": "Level 1, main block.",
     "topic": "booking request", "info": "", "what": "food or diet", "n": "2", "s": "s", "state": "with the billing team",
     "group": "", "new": "Thursday", "old": "Monday", "field": "date", "ref": "H-1", "ref_part": "", "owner": "", "due": "",
+    "medicine": "Atorvastatin 20 mg", "instructions": "1 tablet at night after dinner.", "tail": "This is what your doctor recorded.",
 }
 
 BANNED = [
@@ -97,6 +99,23 @@ class TemplateTone(unittest.TestCase):
     def test_internal_correction_line_is_not_customer_text(self):
         self.assertNotIn("from", T["corrected"]["en"])
         self.assertNotIn("{old}", T["corrected"]["en"])
+
+
+class ReferenceCallTone(unittest.TestCase):
+    """The voice of the three reference calls (22 Dec 2026): settled moments close kindly, safety and refusal replies never do."""
+    CLOSE = re.compile(r"I hope|I'm here if|I'm (so )?glad|all set", re.I)
+
+    def test_settled_moments_close_kindly(self):
+        for key in ("appt_booked", "appt_cancelled", "appt_moved", "confirmed"):
+            self.assertRegex(say("English", key, **DUMMY), self.CLOSE, key)
+
+    def test_safety_and_refusal_replies_have_no_kind_close(self):
+        for key in ("urgent", "deterioration", "symptom", "clinical", "consent", "injection", "privacy_cross", "privacy_verify"):
+            self.assertIn(key, T)
+            self.assertNotRegex(say("English", key, **DUMMY), self.CLOSE, key)
+
+    def test_symptom_reply_does_not_assume_the_writer_is_the_patient(self):
+        self.assertNotIn("you're not feeling well", say("English", "symptom", **DUMMY))
 
 
 class AppointmentOfferTone(Base):

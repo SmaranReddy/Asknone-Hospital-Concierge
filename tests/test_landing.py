@@ -6,6 +6,7 @@ from pathlib import Path
 
 from streamlit.testing.v1 import AppTest
 
+from tests.auth_helpers import otp_sign_in
 from tests.helpers import Base
 from ui import landing
 
@@ -52,14 +53,15 @@ class LandingPage(unittest.TestCase):
         return AppTest.from_file(str(ROOT / "app.py"), default_timeout=60).run()
 
     def pick(self, at, pid):
-        sel = at.selectbox(key="pick_patient")
-        sel.select([o for o in sel.options if pid in o][0]).run()
+        """ADR-007: the customer picker is gone; a patient signs in with their demo number and a one-time code."""
+        otp_sign_in(at, pid)
 
-    def test_every_new_load_starts_at_the_customer_picker(self):
+    def test_every_new_load_starts_at_the_sign_in_screen(self):
         at = self.run_app()
         self.assertFalse(at.exception)
         self.assertEqual(at.session_state["view"], "select")
-        self.assertEqual(len(at.selectbox(key="pick_patient").options), 8)
+        self.assertEqual(len(at.selectbox), 0)                                     # no customer picker any more (ADR-007)
+        self.assertEqual([t.key for t in at.text_input], ["login_phone_input"])
         self.assertFalse([b for b in at.button if b.key == "widget_open_btn"])        # no widget yet
         self.assertEqual(len(at.sidebar.radio), 0)
 
@@ -86,10 +88,36 @@ class LandingPage(unittest.TestCase):
         self.assertIn("an-lp-user'>Sign in<", " ".join(m.value for m in at.markdown))      # no customer selected: the nav keeps "Sign in"
         self.assertEqual(at.session_state["view"], "landing")
         self.assertIn("Hey there!", [b for b in at.button if b.key == "widget_open_btn"][0].label)
-        at.button(key="switch_customer").click().run()
+        at.button(key="sign_in").click().run()                                   # the visitor chooses to sign in
         self.assertEqual(at.session_state["view"], "select")
         self.pick(at, "PT-1003")
         self.assertIn("Hey Sara!", [b for b in at.button if b.key == "widget_open_btn"][0].label)
+
+    def test_the_floating_chat_starts_live_updates_for_its_own_conversation(self):
+        """Regression (demo rehearsal, 16 Dec 2026): the landing view stopped before the live poller was started, so a staff reply,
+        "Is this resolved?" or an escalation notice reached the floating chat only after the family acted. The poller's fingerprint
+        must now be recorded on the landing view, for this family's conversation, and change when another session writes to it."""
+        at = self.run_app()
+        self.pick(at, "PT-1006")
+        at.button(key="widget_open_btn").click().run()
+        at.chat_input[0].set_value("I'd like to talk to a human").run()
+        self.assertFalse(at.exception)
+        self.assertEqual(at.session_state["view"], "landing")                     # still the floating chat, not full screen
+        conv = at.session_state["conversation_id"]
+        fp = at.session_state["_live_fp"]
+        self.assertEqual(fp[0], "patient")
+        self.assertEqual(fp[1], conv)
+        from asknone_hospital.storage import Store                                # another session (staff) writes to this chat
+        Store().append_message(conv, "system", "A colleague has joined this chat (test).")
+        at.run()                                                                   # what the poller's rerun does
+        self.assertNotEqual(at.session_state["_live_fp"], fp)
+        self.assertTrue(any("A colleague has joined this chat (test)." in m.value for m in at.markdown))
+
+    def test_a_visitor_on_the_landing_page_starts_no_poller(self):
+        at = self.run_app()
+        at.button(key="pick_visitor").click().run()
+        self.assertFalse(at.exception)
+        self.assertNotIn("_live_fp", at.session_state)
 
     def test_expanding_the_widget_goes_full_screen_in_the_same_conversation(self):
         at = self.run_app()
@@ -99,11 +127,42 @@ class LandingPage(unittest.TestCase):
         at.chat_input[0].set_value("What is my insurance status?").run()
         self.assertFalse(at.exception)
         conv = at.session_state["conversation_id"]
+        self.assertTrue(any("member ID" in m.value for m in at.markdown))          # the ID check comes first (ADR-018)
+        at.chat_input[0].set_value("AN-1853-7294, 12 June 1965").run()
         at.button(key="widget_expand").click().run()
         self.assertFalse(at.exception)
         self.assertEqual(at.session_state["view"], "app")
         self.assertEqual(at.session_state["conversation_id"], conv)
-        self.assertTrue(any("nsurance" in m.value for m in at.chat_message[1].markdown))
+        self.assertTrue(any("nsurance" in m.value for m in at.chat_message[3].markdown))
+
+
+    def embed(self, **params):
+        at = AppTest.from_file(str(ROOT / "app.py"), default_timeout=60)
+        at.query_params.update(params)
+        return at.run()
+
+    def test_website_glass_panel_greets_a_new_visitor_with_a_service_journey(self):
+        at = self.embed(widget="glass")
+        self.assertFalse(at.exception)
+        md = " ".join(m.value for m in at.markdown)
+        self.assertIn("Hey there!<div class='sub'>Welcome to AskNone Hospital. How can I help you today?", md)
+        self.assertIn("Service Journey", md)
+        self.assertNotIn("Aditi", md)
+        at.chat_input(key="visitor_input").set_value("I want to book an appointment").run()
+        self.assertFalse(at.exception)
+        self.assertIn("front desk", at.session_state["visitor_chat"][-1]["content"])
+        journey = next(m.value for m in at.markdown if "an-jp-h'>Service Journey" in m.value)
+        self.assertIn("Book Appointment", journey)                    # the journey follows the visitor's chat ...
+        self.assertNotIn("Patient Record Lookup", journey)             # ... without claiming record lookups a visitor never gets
+
+    def test_a_patient_id_in_the_url_is_ignored(self):
+        """Upstream forbids a patient id in the URL: ?patient= must not open a record, the widget stays a visitor."""
+        at = self.embed(widget="glass", patient="PT-1001")
+        self.assertFalse(at.exception)
+        md = " ".join(m.value for m in at.markdown)
+        self.assertNotIn("Aditi", md)
+        self.assertIn("Hey there!", md)
+        self.assertNotIn("auth_token", at.session_state)
 
 
     def embed(self, **params):

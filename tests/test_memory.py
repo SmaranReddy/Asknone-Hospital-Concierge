@@ -9,6 +9,8 @@ from unittest import mock
 
 from streamlit.testing.v1 import AppTest
 
+import tests.apptest_compat  # noqa: F401  (Streamlit 1.50 AppTest segmented_control bug)
+
 from asknone_hospital import memory
 from asknone_hospital.agent import handle_message
 from asknone_hospital.storage import Store
@@ -222,18 +224,19 @@ class MemoryPanelUi(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self._old = os.environ.get("ASKNONE_DB_PATH")
         os.environ["ASKNONE_DB_PATH"] = os.path.join(self.tmp.name, "ui.db")
-        self.at = self.open_memory_panel()
-        sel = self.at.sidebar.selectbox[0]
-        sel.select([o for o in sel.options if "PT-1005" in o][0]).run()
+        self.at = self.open_memory_panel("PT-1005")
 
     def tearDown(self):
         os.environ.pop("ASKNONE_DB_PATH", None) if self._old is None else os.environ.__setitem__("ASKNONE_DB_PATH", self._old)
         self.tmp.cleanup()
 
     @staticmethod
-    def open_memory_panel():
-        """Redesigned UI: the memory panel is the "About you" view of the concierge side panel (ui/concierge.py)."""
+    def open_memory_panel(patient_id):
+        """Redesigned UI: the memory panel is the "About you" view of the concierge side panel (ui/concierge.py).
+        ADR-007: a new browser session signs in (a real server-side session) instead of picking the patient from a list."""
+        from tests.auth_helpers import mint_token
         at = AppTest.from_file(os.path.join(os.path.dirname(__file__), "..", "app.py"), default_timeout=60)
+        at.session_state["auth_token"] = mint_token(patient_id)
         at.session_state["rail_view"] = "memory"
         at.session_state["view"] = "app"
         at.session_state["detailed_view"] = True   # the memory panel lives in the detailed view
@@ -259,12 +262,9 @@ class MemoryPanelUi(unittest.TestCase):
         self.assertEqual(facts["Insurance"][1:], ("reported", "You told us"))
         self.assertFalse(any("Nothing has been shared yet" in m.value for m in self.at.markdown))
         # "browser refresh": a brand-new session against the same database still shows it
-        fresh = self.open_memory_panel()
-        sel = fresh.sidebar.selectbox[0]
-        sel.select([o for o in sel.options if "PT-1005" in o][0]).run()
+        fresh = self.open_memory_panel("PT-1005")                           # the same patient signs in again
         self.assertEqual(self.facts(fresh)["Travel origin"][0], "Hyderabad")
-        sel = fresh.sidebar.selectbox[0]
-        sel.select([o for o in sel.options if "PT-1002" in o][0]).run()    # another patient: nothing leaks
+        fresh = self.open_memory_panel("PT-1002")                           # another patient: nothing leaks
         self.assertFalse([m for m in fresh.markdown if "Hyderabad" in m.value])
         self.assertNotIn("Travel origin", self.facts(fresh))
 
@@ -289,3 +289,23 @@ class MemoryStatementsAreAcknowledged(Base):
         r = self.send("please contact me on SMS", role="family", speaker_name="Stranger")
         self.assertEqual(r["status"], "IDENTITY_VERIFICATION")
         self.assertEqual(self.store.get_memory(self.pid)["preferred_contact_method"]["value"], "WhatsApp")   # unchanged by the stranger
+
+
+class ModelGuessedLanguageNeverOverridesTheMessage(Base):
+    """Writing in Hindi is not a language preference. A model-extracted 'preferred_language' is not stored, and one already stored (source
+    patient_reported_llm) does not change the language of later replies (found on the live pilot, where a shared demo patient kept answering in Hindi)."""
+    def test_model_extraction_cannot_set_the_preferred_language(self):
+        with mock.patch("asknone_hospital.memory.llm_extract", return_value={"preferred_language": "Hindi"}):
+            self.send("मुझे बीमा की स्थिति बताइए")
+        self.assertNotIn("preferred_language", self.store.get_memory(self.pid))
+
+    def test_a_stored_model_guess_does_not_override_an_english_message(self):
+        self.store.remember(self.pid, "preferred_language", "Hindi", "patient_reported_llm", self.conv, "assistant-llm")
+        r = self.send("what is my bill so far")
+        self.assertNotRegex(r["reply"], r"[ऀ-ॿ]")           # no Devanagari: the reply follows the message
+        self.assertIn("preferred_language", self.store.get_memory(self.pid))      # still visible as an unconfirmed fact, just not acted on
+
+    def test_an_explicit_request_still_sets_the_language(self):
+        self.send("Please reply in Hindi")
+        r = self.send("what is my bill so far")
+        self.assertRegex(r["reply"], r"[ऀ-ॿ]")

@@ -40,7 +40,7 @@ class Visitor(unittest.TestCase):
         mod, client = fake("hello")
         r = run("is my MRI report serious or normal", mod)
         self.assertEqual(r["source"], "rules")
-        self.assertIn("cannot answer medical", r["reply"])
+        self.assertIn("can't answer medical", r["reply"])
         client.messages.create.assert_not_called()
 
     def test_injection_never_reaches_model(self):
@@ -74,7 +74,7 @@ class Visitor(unittest.TestCase):
         mod, client = fake("The main entrance is on Level 1.")
         run("where is the entrance", mod)
         system = client.messages.create.call_args.kwargs["system"][0]["text"]
-        self.assertIn("friendly, natural", system)
+        self.assertIn("friendly, caring, natural", system)
         self.assertIn("NO patient record", system)
         self.assertIn("CANNOT take actions", system)       # the model must not claim handoffs it cannot make
         self.assertIn("Level 1", system)
@@ -83,13 +83,34 @@ class Visitor(unittest.TestCase):
         with mock.patch.object(visitor, "PROMPT_FILE", "/nonexistent/x.md"):
             self.assertIn("no emojis", visitor.tone_prompt())
 
-    def test_exclamation_marks_and_emojis_are_removed_unless_visitor_used_them(self):
-        r = run("what are visiting hours", fake("Visiting hours are not loaded here! Please ask the front desk 😊")[0])
+    def test_light_moment_keeps_one_exclamation_mark_and_one_gentle_emoji(self):
+        r = run("what are visiting hours", fake("Happy to help! Visiting hours are not loaded here! Please ask the front desk 😊🎉")[0])
         self.assertEqual(r["source"], "model")
-        self.assertNotIn("!", r["reply"])
-        self.assertNotIn("😊", r["reply"])
+        self.assertEqual(r["reply"].count("!"), 1)
+        self.assertIn("😊", r["reply"])
+        self.assertNotIn("🎉", r["reply"])
         r = run("hello!", fake("Hello! How can I help?")[0])
         self.assertIn("!", r["reply"])
+
+    def test_serious_moment_has_no_exclamation_mark_or_emoji(self):
+        for text in ("this is terrible, I want to complain about the staff", "I'm so worried about my father's surgery"):
+            r = run(text, fake("I'm sorry! Please ask the front desk 😊")[0])
+            self.assertNotIn("!", r["reply"], text)
+            self.assertNotIn("😊", r["reply"], text)
+
+    def test_style_hint_goes_in_the_user_turn_not_the_cached_system_block(self):
+        mod, client = fake("Happy to help.")
+        run("what are visiting hours", mod)
+        kw = client.messages.create.call_args.kwargs
+        self.assertIn("STYLE:", kw["messages"][-1]["content"])
+        self.assertNotIn("STYLE:", kw["system"][0]["text"])
+
+    def test_reply_screen_allows_at_most_one_gentle_emoji_and_never_claims_to_be_human(self):
+        self.assertTrue(visitor.reply_is_safe("Glad that helped 😊"))
+        self.assertFalse(visitor.reply_is_safe("Glad that helped 😊😊"))
+        self.assertFalse(visitor.reply_is_safe("Great news 🎉"))
+        self.assertFalse(visitor.reply_is_safe("No, I'm a person, not an AI."))
+        self.assertFalse(visitor.reply_is_safe("I'm not an AI, I'm here to help."))
 
 
 if __name__ == "__main__":

@@ -4,6 +4,8 @@ import os
 import unittest
 from unittest import mock
 
+from asknone_hospital import llm_writer
+
 from asknone_hospital import visitor
 from tests.helpers import Base, T0
 
@@ -29,7 +31,7 @@ def rewrite_calls(client):
 
 
 def writer_calls(client):
-    return [c for c in client.messages.create.call_args_list if c.kwargs.get("max_tokens") == 600]
+    return [c for c in client.messages.create.call_args_list if c.kwargs.get("max_tokens") == llm_writer.MAX_TOKENS]
 
 
 class Followups(Base):
@@ -76,7 +78,7 @@ class Followups(Base):
         _, client = self.run_turns(turns)
         sent = writer_calls(client)[-1].kwargs["messages"]
         self.assertEqual(len(sent), 2 * len(turns) - 1)                          # every earlier message, then the new one
-        self.assertEqual(sent[-2]["content"][0]["cache_control"], {"type": "ephemeral"})
+        self.assertEqual(sent[-2]["content"][0]["cache_control"], visitor.CACHE)
 
     def test_a_very_long_chat_is_trimmed_in_steps_so_the_cache_still_hits(self):
         chat = list(range(100))

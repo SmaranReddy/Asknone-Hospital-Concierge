@@ -11,9 +11,10 @@ import streamlit.components.v1 as components
 import streamlit as st
 
 from asknone_hospital import scheduling
+from asknone_hospital.auth import settings as auth_settings
 from asknone_hospital.constants import OPEN_STATUSES
 from asknone_hospital.journey_trace import build_visitor_trace
-from . import concierge, journey_panel, visitor_widget
+from . import concierge, feedback, journey_panel, visitor_widget
 
 
 
@@ -405,22 +406,6 @@ def _lp_html(name: str = "", full_name: str = "") -> tuple:
             "<div class='an-lp-legal'>Demo only: AskNone is a prototype. Customers, quotes and figures are fictional, patients are synthetic, and no real hospital systems are connected.</div></div>")
 
 
-def render_select(patient_map, on_pick, on_visitor) -> None:
-    """First screen on every load: choose a synthetic customer (a real site would sign the customer in)."""
-    st.markdown(f"<style>{CSS}</style><div class='an-landing an-select'></div>", unsafe_allow_html=True)
-    with st.container(key="pick-card"):
-        st.markdown(f"<div class='an-pick-brand'><div class='an-lp-mark'>Ax</div>AskNone</div>"
-                    "<div class='an-pick-h'>Who is visiting today?</div>"
-                    "<div class='an-pick-p'>Demo only: choose a synthetic customer. On the real site this step would be signing in. "
-                    "No real patient data is used anywhere.</div>", unsafe_allow_html=True)
-        chosen = st.selectbox("Synthetic patient", list(patient_map.keys()), index=None, placeholder="Choose a synthetic patient…",
-                              key="pick_patient", label_visibility="collapsed")
-        if chosen:
-            on_pick(patient_map[chosen])
-        if st.button("Continue as a visitor", key="pick_visitor", width="stretch"):
-            on_visitor()
-
-
 # Keeps the hero video playing whatever the visitor does. The zero-height components.html iframe is same-origin, so it installs
 # ONE controller into the parent page (window.parent), where it lives for the whole browser session, independent of this
 # iframe being re-created on reruns. The controller: forces muted/playsinline as DOM properties (React does not reflect
@@ -505,6 +490,22 @@ EMBED_CSS = """<style>
 .st-key-widget_expand, .st-key-widget_close { display:none !important; }
 </style>"""
 
+# ?widget=1 (not glass): the card is light but Streamlit's pinned dark theme gives white text, which vanished on it. The landing page
+# colours its text through the page wrapper that the embed skips, so set dark text on the card here. No comments or blank lines inside.
+EMBED_LIGHT_CSS = """<style>
+[data-testid="stHeader"], [data-testid="stToolbar"], [data-testid="stDecoration"] { display:none !important; }
+.st-key-model-widget { color:#1a2e26; padding-top:1.2rem !important; }
+.st-key-model-widget p, .st-key-model-widget li, .st-key-model-widget label, .st-key-model-widget textarea, .st-key-model-widget [data-testid="stCaptionContainer"] p { color:#1a2e26; }
+.st-key-model-widget [data-testid="stCaptionContainer"] p { color:#5b6b64; }
+.st-key-model-widget textarea::placeholder { color:#5b6b64 !important; opacity:1 !important; }
+.st-key-model-widget:has(.st-key-an-split-chat) { padding-top:0 !important; }
+.st-key-model-widget:has(.st-key-an-split-chat) .st-key-an-composer { padding-bottom:14px !important; }
+.st-key-an-split-head .an-wtitle { transform:translateY(-7px); }
+.st-key-an-split-head [data-testid="stPopover"] button { background:#fff !important; color:#1a2e26 !important; border:1px solid rgba(20,35,29,.15) !important; box-shadow:none !important; }
+.st-key-an-split-head [data-testid="stPopover"] button p, .st-key-an-split-head [data-testid="stPopover"] button span { color:#1a2e26 !important; }
+@media (max-width: 640px) { .st-key-an-split-head [data-testid="stHorizontalBlock"] { flex-direction:row !important; flex-wrap:nowrap !important; gap:.4rem !important; align-items:center !important; } .st-key-an-split-head [data-testid="stColumn"] { min-width:0 !important; width:auto !important; flex:0 0 auto !important; } .st-key-an-split-head [data-testid="stColumn"]:first-child { flex:1 1 auto !important; } }
+</style>"""
+
 
 # ?widget=glass (no /* */ comments and no blank lines in the CSS below: st.markdown mangles them): the website's panel supplies the frosted frame, header and background, so the chat draws on a transparent canvas.
 # The chat + Service Journey split (signed in with &patient=, or the website's DemoPal panel as a new visitor) gets the same treatment: no header row, tinted glass surfaces.
@@ -563,23 +564,27 @@ ESC_TO_SITE = ("<script>try { var d = window.parent.document; if (d.__anEsc) d.r
                " d.addEventListener('keydown', d.__anEsc); } catch (e) {}</script>")
 
 
-def render(store, patients, patient_map, ensure_conversation, send, go_fullscreen, switch_customer, embed=False) -> None:
+def render(store, patient, ensure_conversation, send, go_fullscreen, sign_out, sign_in, embed=False, chat_first=False) -> None:
+    """store: the signed-in patient's PatientScope (None for a visitor). patient: that patient's record, from the scope."""
     st.markdown(f"<style>@import url('https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700&display=swap'); {CSS}</style>", unsafe_allow_html=True)
-    patient = store.get_patient(st.session_state["sel_patient_id"]) if st.session_state.get("sel_patient_id") else None
     is_open = st.session_state.get("widget_open", False)
     if embed:       # inside the company site's iframe: the chat window fills the frame; no hero, demo bar, expand or minimise
-        st.markdown(EMBED_CSS + (EMBED_GLASS_CSS if embed == "glass" else ""), unsafe_allow_html=True)
+        st.markdown(EMBED_CSS + (EMBED_GLASS_CSS if embed == "glass" else EMBED_LIGHT_CSS), unsafe_allow_html=True)
         if embed == "glass":
             components.html(ESC_TO_SITE, height=0)
         is_open = True
     else:
         with st.container(key="demo-bar"):
             c1, c2 = st.columns([5, 1], vertical_alignment="center")
-            who = (f"Demo only · signed in as <b>{html.escape(patient['name'])}</b> ({html.escape(patient['id'])})" if patient
-                   else "Demo only · browsing as a visitor")
+            who = (f"Demo only · signed in as <b>{html.escape(patient['name'])}</b>"
+                   + (f" · <b>{html.escape(auth_settings.DEMO_NOTICE)}</b>" if auth_settings.is_demo() else "") if patient
+                   else "Demo only · browsing as a visitor (no patient records)")
             c1.markdown(f"<div class='an-lp-signed'>{who}</div>", unsafe_allow_html=True)
-            if c2.button("Switch customer", key="switch_customer", width="stretch"):
-                switch_customer()
+            if patient and c2.button("Sign out", key="sign_out", width="stretch"):
+                sign_out()
+            if not patient and c2.button("Sign in", key="sign_in", width="stretch"):
+                sign_in()
+            feedback.render("landing", "landing")
         top, rest = _lp_html(first_name(patient) if patient else "", patient["name"] if patient else "")
         with st.container(key="lp-top"):          # nav + video hero; the collapsed chat card sits over the video and scrolls with it
             st.markdown(top, unsafe_allow_html=True)
@@ -609,6 +614,14 @@ def render(store, patients, patient_map, ensure_conversation, send, go_fullscree
                                      help="Hide the service journey" if split else "Show the service journey"):
                 st.session_state["widget_journey"] = not split
                 st.rerun()
+            if chat_first:
+                with b1:
+                    feedback.render("chat_first", "chat_first", compact=True)
+            if chat_first:       # the pilot's chat-only page has no demo bar, so sign-out lives in the chat header (b1 is hidden in embeds)
+                if patient and b2.button(" ", key="widget_signout", icon=":material/logout:", help="Sign out"):
+                    sign_out()
+                if not patient and b2.button(" ", key="widget_signin", icon=":material/login:", help="Sign in as a patient"):
+                    sign_in()
             if b1.button(" ", key="widget_expand", icon=":material/open_in_full:", help="Open full screen"):
                 go_fullscreen()
             if b2.button(" ", key="widget_close", icon=":material/remove:", help="Minimise"):
@@ -618,9 +631,10 @@ def render(store, patients, patient_map, ensure_conversation, send, go_fullscree
         with left:
             with st.container(key="an-split-chat") if split_chat else st.container():
                 if patient:
-                    conv_id, _ = ensure_conversation(patient["id"], "patient", None)
+                    conv_id, conv = ensure_conversation()
                     with st.container(key="concierge"):
-                        concierge.render(store, patient, conv_id, "patient", None, send, simple=True, plain=True)
+                        concierge.render(store, patient, conv_id, conv.get("role") or "patient", conv.get("speaker_name"), send,
+                                         simple=True, plain=True)
                 else:       # same "concierge" wrapper as above, so the theme's glass chat rules style the visitor too
                     with st.container(key="concierge") if split_chat else st.container():
                         visitor_widget.render(compact=True, split=split_chat)

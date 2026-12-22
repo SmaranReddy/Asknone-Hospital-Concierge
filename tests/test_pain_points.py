@@ -226,8 +226,14 @@ class PP05_WaitingWithoutInformation(Base):
 class PP06_IcuAndCriticalCareUpdates(Base):
     pid = "PT-1003"
 
+    def verified_attendant(self, perms=("chat", "view_record")):
+        """ADR-007: a family member is verified only by a hospital-recorded delegation, never by typing a matching name."""
+        from asknone_hospital.auth.delegations import create_delegation
+        return create_delegation(self.store, self.pid, "+12025550160", "Vikram Iyer (demo)", perms, verified_by="Ward desk (demo)")
+
     def test_family_update_request_is_recorded_and_routed(self):
-        r = self.send("Can we get an ICU update please?", role="family", speaker_name="Vikram Iyer")
+        did = self.verified_attendant()
+        r = self.send("Can we get an ICU update please?", role="family", speaker_name="Vikram Iyer", delegation_id=did)
         self.assertEqual(r["status"], "FAMILY_UPDATE_ESCALATION")
         h = self.handoff(r)
         self.assertEqual(h["assigned_to"], "Ward nurse-in-charge / treating doctor")
@@ -244,7 +250,9 @@ class PP06_IcuAndCriticalCareUpdates(Base):
         self.assertNotRegex(r2["reply"], r"₹\s?\d")
 
     def test_verified_family_member_can_proceed_and_non_record_topics_never_need_verification(self):
-        r = self.send("insurance status?", role="family", speaker_name="vikram iyer")
+        r0, _ = self.talk(self.pid, "insurance status?", role="family", speaker_name="vikram iyer")   # the name alone: not enough
+        self.assertEqual(r0["status"], "IDENTITY_VERIFICATION")
+        r = self.send("insurance status?", role="family", speaker_name="vikram iyer", delegation_id=self.verified_attendant())
         self.assertEqual(r["status"], "INSURANCE_STATUS")
         r2 = self.send("I need to talk to someone", role="family", speaker_name="Stranger")
         self.assertEqual(r2["status"], "HANDOFF_PENDING")

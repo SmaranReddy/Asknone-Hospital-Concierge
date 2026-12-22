@@ -27,6 +27,21 @@ class Recognition(unittest.TestCase):
     def test_unmapped_complaints_stay_unmapped(self):
         self.assertTrue(nlu.extract_slots("my teeth hurt").get("complaint_unmapped"))
 
+    def test_glued_and_hyphenated_body_part_words_find_their_department(self):
+        for text, dept in (("i also have a earpain", "ENT"), ("ear-pain since monday", "ENT"), ("bad earache", "ENT"), ("ear ache", "ENT"),
+                           ("stomachache again", "Gastroenterology"), ("bellyache", "Gastroenterology"), ("acidity problem", "Gastroenterology"),
+                           ("eyepain", "Ophthalmology"), ("my child has fever", "Paediatrics"), ("cough for two weeks", "Pulmonology"),
+                           ("I need a hearing test", "ENT")):
+            self.assertEqual(nlu.extract_slots(text).get("specialty"), dept, text)
+
+    def test_dental_and_vague_complaints_have_no_department(self):
+        for text in ("i need a dentist", "toothache", "my hand hurts"):
+            slots = nlu.extract_slots(text)
+            self.assertIsNone(slots.get("specialty"), text)
+            self.assertTrue(slots.get("complaint_unmapped"), text)
+        self.assertTrue(nlu.extract_slots("toothache")["dental"])
+        self.assertNotIn("dental", nlu.extract_slots("my hand hurts"))
+
 
 class Schedule(unittest.TestCase):
     def days(self, doctor):
