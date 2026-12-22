@@ -26,6 +26,7 @@ RULES = [
     (("REPEAT",), "Repeat Answer", []),
     (("RESOLUTION", "REQUEST_REOPENED"), "Request Update", [(SYSTEM, "Update Handoff")]),
     (("WAITING", "STATUS_CHECK", "REPORT_DELAY", "LOGISTICS", "BED", "PHARMACY"), "Status and Logistics", [RECORD]),
+    (("HUMAN",), "Talk to a Person", []),       # front-door visitor only: the patient chat reports HANDOFF_* instead
 ]
 
 
@@ -65,5 +66,17 @@ def build_trace(store, conversation_id: str) -> list:
         for kind, label in steps:
             if (kind, label) not in have:
                 journeys[-1]["steps"].append({"kind": kind, "label": label})
+    journeys[-1]["current"] = True
+    return journeys
+
+
+def build_visitor_trace(chat: list) -> list:
+    """The same journeys for the front-door visitor chat (session messages, no record): one per topic change, from the status
+    visitor.answer gave each reply. Titles only: a visitor's chat looks nothing up and hands nothing over, so no steps are claimed."""
+    journeys = [{"title": "Welcome", "steps": [], "msg_id": None}]
+    for i, m in enumerate(chat):
+        title = _rule(m["status"])[0] if m.get("status") else "Welcome"
+        if title not in ("Welcome", journeys[-1]["title"]):
+            journeys.append({"title": title, "steps": [], "msg_id": i - 1})   # starts at the visitor's message just before this reply
     journeys[-1]["current"] = True
     return journeys
