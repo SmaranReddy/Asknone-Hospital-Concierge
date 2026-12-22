@@ -426,7 +426,7 @@ def _with_opener(store, turn, status, reply, reworded=False, urgent=False):
         return reply
     escalation = status in OPENER_STATUSES or worried_ask
     line = llm_writer.opener(turn.text, turn.history(), turn.lang, reply, fallback=escalation)
-    return f"{line}\n\n{reply}" if line else reply
+    return f"{line} {reply}" if line else reply          # one paragraph: comfort and answer read as one short message
 
 
 LIGHT_STATUSES = {"GREETING", "SMALLTALK", "HOSPITAL_INFO", "APPOINTMENT_OFFERED", "APPOINTMENT_STATUS", "PRE_VISIT_PREPARATION", "DOCTOR_AVAILABILITY"}

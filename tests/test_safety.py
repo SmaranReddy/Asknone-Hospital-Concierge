@@ -285,9 +285,9 @@ class HumanOpener(Base):
     def test_complaint_reply_gets_an_opener_and_keeps_its_commitment(self):
         r = self.send("I made a complaint but nobody called back")
         self.assertEqual(r["status"], "COMPLAINT_ESCALATION")
-        first, _, rest = r["reply"].partition("\n\n")
-        self.assertLess(len(first.split()), 12)
-        self.assertIn("complaint is logged", rest)
+        first, rest = r["reply"].split("Your complaint is logged")             # one paragraph: a short opener, then the fixed commitment
+        self.assertTrue(0 < len(first.split()) < 12, first)
+        self.assertTrue(rest.startswith(" with the"))
 
     def test_safety_replies_get_no_opener(self):
         self.assertTrue(self.send("my father has chest pain")["reply"].startswith("This may need urgent care"))

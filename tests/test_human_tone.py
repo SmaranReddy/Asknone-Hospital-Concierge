@@ -180,7 +180,7 @@ class PersonalOpenerOnFixedReplies(unittest.TestCase):
         from asknone_hospital import agent, llm_writer
         with mock.patch.object(llm_writer, "opener", return_value="Lovely, that's Monday sorted.") as op:
             out = agent._with_opener(None, self.turn(), "APPOINTMENT_CANCEL", "I've cancelled your visit with Dr. Anil Rao.")
-        self.assertEqual(out, "Lovely, that's Monday sorted.\n\nI've cancelled your visit with Dr. Anil Rao.")
+        self.assertEqual(out, "Lovely, that's Monday sorted. I've cancelled your visit with Dr. Anil Rao.")
         self.assertFalse(op.call_args.kwargs["fallback"])          # no stock "I hear you." on a booking
 
     def test_emergencies_refusals_doctor_text_and_reworded_replies_make_no_opener_call(self):
