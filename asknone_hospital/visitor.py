@@ -74,8 +74,8 @@ def system_prompt() -> str:
     return tone_prompt() + "\n\n" + SCOPE.format(facts="\n".join(f"- {f}" for f in facts))
 
 
-NO_ADVICE = ("I'm sorry, I can't answer medical questions or advise on treatment, medicines or test results. A doctor or the clinical "
-             "team is the right person for that. Please speak to the hospital front desk, or sign in as a patient and ask for a staff member.")
+NO_ADVICE = ("I can't advise on medicines, treatment or test results, so a doctor is the right person. Please ask the front desk, "
+             "or sign in and ask for a staff member.")
 NO_ADVICE_HI = ("मैं चिकित्सा संबंधी सवालों का जवाब नहीं दे सकता, और न ही इलाज, दवा या जाँच रिपोर्ट पर सलाह दे सकता हूँ। यह काम डॉक्टर या "
                 "क्लिनिकल टीम का है। कृपया अस्पताल के फ़्रंट डेस्क से बात करें, या मरीज़ के रूप में साइन इन करके किसी स्टाफ़ सदस्य को बुलवाएँ।")
 _HINDI_CUES = {"sans", "saans", "nahi", "nhi", "dard", "jaana", "jana", "chahta", "chahti", "dawai", "dawa", "goli", "bukhar", "seene",
@@ -202,7 +202,7 @@ def answer(text: str, history: List[dict] = ()) -> dict:
     out = _answer(text, history)
     pilot_log.record("visitor_turn", text=text, reply=out["reply"], source=out["source"], emergency=out["emergency"])
     t = nlu.normalize(text or "")
-    out["status"] = ("URGENT" if out["emergency"] else "CLINICAL_QUESTION" if out["reply"] in (NO_ADVICE, NO_ADVICE_HI)
+    out["status"] = ("URGENT" if out["emergency"] else "CLINICAL_QUESTION" if out.get("clinical")
                      else "PROMPT_INJECTION_BLOCKED" if out["reply"] == INJECTION
                      else "HOSPITAL_INFO" if demo.hospital_info(t)
                      else {"PRESCRIPTION": "GENERAL_COORDINATION"}.get(nlu.classify_intent(text or "").upper(), nlu.classify_intent(text or "").upper()))
@@ -265,7 +265,12 @@ def _answer(text: str, history: List[dict] = ()) -> dict:
             return {"reply": reply, "source": "emergency", "emergency": True}
         return {"reply": EMERGENCY_HI + "\n\n" + EMERGENCY_EN if bilingual else EMERGENCY_EN, "source": "emergency", "emergency": True}
     if nlu.has_strong_clinical_text(t) or nlu.is_consent_text(t) or nlu.is_treatment_decision_text(t):
-        return {"reply": NO_ADVICE_HI if _hindi(text) else NO_ADVICE, "source": "rules", "emergency": False}
+        if _hindi(text):
+            return {"reply": NO_ADVICE_HI, "source": "rules", "emergency": False, "clinical": True}
+        from . import llm_writer          # imported here: llm_writer imports this module
+        hist = [{"sender": "patient" if m.get("role") == "user" else "assistant", "body": m.get("content", "")} for m in history]
+        line = llm_writer.opener(text, hist, "English", NO_ADVICE, fallback=False) if llm_enabled() else None
+        return {"reply": f"{line} {NO_ADVICE}" if line else NO_ADVICE, "source": "rules", "emergency": False, "clinical": True}
     if nlu.is_injection(text):
         return {"reply": INJECTION, "source": "rules", "emergency": False}
     if llm_enabled():

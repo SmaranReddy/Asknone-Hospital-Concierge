@@ -168,3 +168,37 @@ class ModelSlips(Base):
 
     def test_a_stray_closing_code_fence_is_removed(self):
         self.assertEqual(self.ask("Your bill so far is ₹1,200.\n```", lambda w: w.rewrite("The recorded bill is ₹1,200.", "bill?", [], "English")), "Your bill so far is ₹1,200.")
+
+
+class PersonalOpenerOnFixedReplies(unittest.TestCase):
+    """Owner, 23 Dec 2026: fixed replies get a personal opening line too, except emergencies, refusals, the doctor's own text and identity steps."""
+
+    def turn(self, text="yes please"):
+        return mock.Mock(text=text, t=text, lang="English", history=lambda: [])
+
+    def test_a_booking_confirmation_gets_a_personal_line_and_keeps_its_text(self):
+        from asknone_hospital import agent, llm_writer
+        with mock.patch.object(llm_writer, "opener", return_value="Lovely, that's Monday sorted.") as op:
+            out = agent._with_opener(None, self.turn(), "APPOINTMENT_BOOKED", "You're booked with Dr. Anil Rao.")
+        self.assertEqual(out, "Lovely, that's Monday sorted.\n\nYou're booked with Dr. Anil Rao.")
+        self.assertFalse(op.call_args.kwargs["fallback"])          # no stock "I hear you." on a booking
+
+    def test_emergencies_refusals_doctor_text_and_reworded_replies_make_no_opener_call(self):
+        from asknone_hospital import agent, llm_writer
+        with mock.patch.object(llm_writer, "opener", return_value="x") as op:
+            for status, kw in (("URGENT_ESCALATION", {}), ("APPOINTMENT_BOOKED", {"urgent": True}), ("PRESCRIPTION_INFO", {}),
+                               ("PRIVACY_BLOCKED", {}), ("PROMPT_INJECTION_BLOCKED", {}), ("IDENTITY_CONFIRMED", {}),
+                               ("REPEAT_NOTICE", {}), ("BILLING_INFORMATION", {"reworded": True})):
+                self.assertEqual(agent._with_opener(None, self.turn(), status, "fixed", **kw), "fixed", status)
+        op.assert_not_called()
+
+    def test_without_the_model_a_non_escalation_reply_gets_no_stock_line(self):
+        from asknone_hospital import llm_writer
+        with mock.patch.object(llm_writer, "llm_enabled", return_value=False):
+            self.assertIsNone(llm_writer.opener("yes please", [], "English", "You're booked.", fallback=False))
+            self.assertIn(llm_writer.opener("nobody called me", [], "English"), llm_writer.OPENER_FALLBACK)
+
+    def test_an_opener_that_names_a_team_or_promises_a_connection_is_rejected(self):
+        from asknone_hospital import llm_writer
+        self.assertTrue(llm_writer._PROMISE.search("I can connect you with the insurance desk, Arjun."))
+        self.assertFalse(llm_writer._PROMISE.search("Insurance questions can be stressful, Arjun."))

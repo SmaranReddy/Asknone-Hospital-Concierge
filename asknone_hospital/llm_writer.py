@@ -52,6 +52,7 @@ OPENER_SCOPE = """## Opening line
 Write ONE short, warm sentence (at most 14 words) that a caring front-desk person would say first on the phone, to acknowledge what this person just told you.
 Speak to them softly and plainly ("I'm so sorry your little one isn't feeling well.", "I completely understand, that's a really common worry.", "Your mum should never have been treated that way."), never about them ("Wanting to know is fair.").
 - Reflect THEIR specific situation using their own details (who it is about, what happened, how long), not a generic feeling: "Being charged twice for your mum's scan isn't okay." beats "I hear you." Never guess a feeling they did not show, and never call a worry "frustrating". Do not give any fact, number, date, name, promise or next step. Do not say you did or will do anything.
+- Only acknowledge. Never name a team, desk, person or place, and never say what will happen next: the reply after your sentence does that.
 - Do not start with the same words as any of your earlier replies. Do not repeat a sentence you already used.
 - No exclamation marks, no emojis, no "I understand your frustration"-style filler. Plain, genuine, human.
 - Reply in {lang}. Output only the sentence."""
@@ -59,7 +60,7 @@ Speak to them softly and plainly ("I'm so sorry your little one isn't feeling we
 # Escalation replies keep their fixed commitments word for word; they only get this one-line, model-written (or rotated) human opener on top.
 OPENER_FALLBACK = ("I'm sorry you're dealing with this.", "Thanks for telling me.", "I hear you.", "I'm glad you said something.",
                    "Let's get this looked at.", "I'm here with you on this.")
-_PROMISE = re.compile(r"\b(alerted|arranged|booked|called|will call|ask(ed)?|passed|forwarded|promise|guarantee|approved|sorted)\b", re.I)
+_PROMISE = re.compile(r"\b(alerted|arranged|booked|called|will call|ask(ed)?|passed|forwarded|promise|guarantee|approved|sorted|connect\w*|transfer\w*|desk|team|staff)\b", re.I)
 
 
 def _first_sentence(s: str) -> str:
@@ -70,7 +71,7 @@ def _first_words(s: str, n: int = 3) -> str:
     return " ".join(re.findall(r"[\w']+", s.lower())[:n])
 
 
-def opener(text: str, messages: List[dict], lang: str, body: str = "") -> Optional[str]:
+def opener(text: str, messages: List[dict], lang: str, body: str = "", fallback: bool = True) -> Optional[str]:
     """One human opening sentence for an escalation reply (English only: Hindi wording is not yet reviewed). Never raises, never None
     for English: if the model is off, capped or its line fails validation, a rotating fixed line is used so replies still vary."""
     if lang != "English":
@@ -104,6 +105,8 @@ def opener(text: str, messages: List[dict], lang: str, body: str = "") -> Option
                 llm_client.note_rejected("llm_writer.opener", "failed validation")
         except Exception:
             line = None
+    if line is None and not fallback:
+        return None                      # outside escalations a stock line ("I hear you.") would ring false: no line at all
     if line is None:
         pool = [o for o in OPENER_FALLBACK if _first_words(o) not in used and not (clash and thanks.search(o))] or [o for o in OPENER_FALLBACK if not (clash and thanks.search(o))]
         line = pool[len(earlier) % len(pool)]

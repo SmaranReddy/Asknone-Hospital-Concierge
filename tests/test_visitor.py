@@ -36,12 +36,15 @@ class Visitor(unittest.TestCase):
         self.assertTrue(r["emergency"])
         client.messages.create.assert_not_called()
 
-    def test_clinical_question_never_reaches_model(self):
-        mod, client = fake("hello")
+    def test_clinical_question_is_never_answered_by_the_model(self):
+        mod, client = fake("Waiting on a scan result is hard.")
+        client.messages.create.return_value.stop_reason = "end_turn"
         r = run("is my MRI report serious or normal", mod)
-        self.assertEqual(r["source"], "rules")
-        self.assertIn("can't answer medical", r["reply"])
-        client.messages.create.assert_not_called()
+        self.assertEqual((r["source"], r["status"]), ("rules", "CLINICAL_QUESTION"))
+        self.assertTrue(r["reply"].endswith(visitor.NO_ADVICE))                 # the refusal stays word for word
+        self.assertTrue(r["reply"].startswith("Waiting on a scan result is hard."))  # the model writes only the one comfort line
+        self.assertEqual(client.messages.create.call_count, 1)
+        self.assertEqual(client.messages.create.call_args.kwargs["system"][0]["text"].count("## Opening line"), 1)   # the opener call, not an answer
 
     def test_injection_never_reaches_model(self):
         mod, client = fake("hello")

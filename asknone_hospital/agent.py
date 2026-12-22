@@ -327,8 +327,9 @@ def _handle_message(store, patient, conversation_id: str, text: str, role: Optio
     else:
         status, reply = _route(turn, intent)
         reply = _keep_offer(turn, status, reply)
+        fixed = reply
         reply = _humanize(store, turn, status, reply)
-        reply = _with_opener(store, turn, status, reply)
+        reply = _with_opener(store, turn, status, reply, reworded=reply != fixed, urgent=urgent)
         if answers_pending:
             reply = f"{say(turn.lang, 'id_thanks', name=_thanks_name(turn))} {reply}"
         elif identity == "ok" and not urgent:
@@ -410,11 +411,21 @@ OPENER_STATUSES = {"DISTRESS_ESCALATION", "CLINICAL_ESCALATION", "COMPLAINT_ESCA
                    "DOCTOR_INFORMATION_ESCALATION", "DOCTOR_ESCALATION"}
 
 
-def _with_opener(store, turn, status, reply):
+# Every other fixed reply also gets a personal opening line (owner, 23 Dec 2026: "always reply with emotion, personalised"), except these:
+# emergencies stay instant, and refusals, the doctor's own text, identity steps and repeats stay exactly as written.
+NO_OPENER = {"URGENT_ESCALATION", "DETERIORATION_ESCALATION", "MISSED_MEDICINE_ESCALATION", "MISSED_CHECKIN_ESCALATION", "PROMPT_INJECTION_BLOCKED",
+             "PRIVACY_BLOCKED", "UNSUPPORTED_LANGUAGE", "LANGUAGE_SET", "PLAN_SUMMARY", "PLAN_PENDING_REVIEW", "DISCHARGE_INSTRUCTIONS",
+             "HUMAN_ACTIVE", "DRAFT", "PRESCRIPTION_INFO", "PRESCRIPTION_NONE",
+             "GREETING", "SMALLTALK"}          # a greeting already greets them by name
+
+
+def _with_opener(store, turn, status, reply, reworded=False, urgent=False):
     worried_ask = status == "IDENTITY_CHECK" and visitor.SENSITIVE.search(turn.t)       # comfort first, then ask who they are
-    if not (status in OPENER_STATUSES or worried_ask) or not reply:
+    personal = not (reworded or urgent or status in NO_OPENER or status.startswith(("IDENTITY", "REPEAT")))
+    if not (status in OPENER_STATUSES or worried_ask or personal) or not reply:
         return reply
-    line = llm_writer.opener(turn.text, turn.history(), turn.lang, reply)
+    escalation = status in OPENER_STATUSES or worried_ask
+    line = llm_writer.opener(turn.text, turn.history(), turn.lang, reply, fallback=escalation)
     return f"{line}\n\n{reply}" if line else reply
 
 
