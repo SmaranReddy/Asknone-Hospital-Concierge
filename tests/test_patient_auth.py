@@ -457,8 +457,7 @@ class ChatAfterLogin(AuthBase):
         agent.handle_message(self.store, self.store.get_patient(A), conv, "I'd like to talk to a human")
         scope = PatientScope(self.auth, self.store, self.login())
         self.assertEqual(scope.conversation_to_open(), conv)
-        self.assertEqual((scope.list_messages(conv), scope.earlier_hidden(conv)), ([], True))        # held back until the ID check (ADR-018)
-        confirm(self.auth, scope._token)
+        self.assertFalse(scope.earlier_hidden(conv))                                                 # the signed-in patient sees it at once
         self.assertIn("talk to a human", " ".join(m["body"] for m in scope.list_messages(conv)))
 
     def test_human_takeover_pauses_the_ai_for_a_signed_in_patient(self):

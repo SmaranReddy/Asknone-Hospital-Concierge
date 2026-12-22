@@ -95,7 +95,7 @@ T = {
         "en": "\n\nThis is already with the team, so I've added your message to it.",
         "hi": "\n\nयह पहले से टीम के पास है, इसलिए मैंने आपका संदेश उसी में जोड़ दिया है।"},
     "greeting": {
-        "en": "Hi {name}, I'm AskNone, the hospital's AI assistant. How can I help you today? I can help with appointments, waiting times, bills, insurance, visit prep, discharge and follow-up. I can also get you to the right person. I can't give medical advice.",
+        "en": "Hi {name}, I'm AskNone, the hospital's AI assistant. How can I help today?",
         "hi": "नमस्ते {name} और परिवार। मैं AskNone अस्पताल समन्वय सहायक हूँ। मैं अपॉइंटमेंट, जांच की तैयारी, प्रतीक्षा अपडेट, बीमा की दर्ज स्थिति, बिल समन्वय, परिवार के अपडेट, डिस्चार्ज और फॉलो-अप में मदद कर सकता हूँ। मैं चिकित्सकीय सलाह नहीं देता। मैं अंग्रेज़ी और हिंदी में मदद करता हूँ।"},
     "general": {
         "en": "I'm sorry, I didn't quite get that. Let's try again. I can help with appointments, waiting times, bills, insurance, family updates, discharge and follow-up. You can also say \"talk to a person\" at any time.",

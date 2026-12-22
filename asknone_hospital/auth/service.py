@@ -278,7 +278,8 @@ class PatientAuth:
         if s["kind"] == "attendant":
             return Principal("attendant", s["patient_id"], s["session_ref"], frozenset(deleg["permissions"]), deleg["id"],
                              deleg["attendant_name"], bool(s["identity_confirmed_at"]), s["after_message"])
-        return Principal("patient", s["patient_id"], s["session_ref"], PATIENT_PERMISSIONS, confirmed=bool(s["identity_confirmed_at"]),
+        # The signed-in patient's own session is proof enough: no member ID / date of birth check in the chat (ADR-018, reversed 22 Dec 2026).
+        return Principal("patient", s["patient_id"], s["session_ref"], PATIENT_PERMISSIONS, confirmed=True,
                          after_message=s["after_message"])
 
     # ------------------------------------------------------------------ identity check in the chat (ADR-018)

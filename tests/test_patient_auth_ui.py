@@ -104,12 +104,9 @@ class SignInUi(unittest.TestCase):
         self.assertIn("signed in as <b>Aditi Menon</b>", self.page(at))
         self.assertIn(DEMO_NOTICE, self.page(at))
         self.open_chat(at)
-        self.chat(at, "What is my insurance status?")
-        self.assertNotIn("can't confirm coverage", self.bodies(at))
-        self.assertNotIn("Stage 5", self.page(at))
-        self.chat(at, "AN-4827-1936 and 14/03/1980")                            # the ID check in the chat (ADR-018)
+        self.chat(at, "What is my insurance status?")                           # signed in: answered straight away, no ID check
         self.assertIn("can't confirm coverage", self.bodies(at))
-        self.assertNotIn("4827", self.bodies(at))
+        self.assertNotIn("member ID", self.bodies(at))
         self.assertIn(DEMO_NOTICE, self.page(at))                               # also on the signed-in chat screen
 
     def test_wrong_code_then_lockout_then_resend_cooldown(self):

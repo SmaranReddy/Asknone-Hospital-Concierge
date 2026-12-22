@@ -1,4 +1,6 @@
-"""The member ID and date of birth check in the chat (ADR-018): what an unconfirmed session can never see, and how it is passed or locked."""
+"""The member ID and date of birth check in the chat (ADR-018): what an unconfirmed session can never see, and how it is passed or locked.
+Since 22 Dec 2026 a signed-in patient is never asked (their own session is proof enough), so these tests run as an attendant with
+view_record, the one session kind the check still applies to."""
 import json
 import os
 import re
@@ -20,7 +22,22 @@ RIGHT = f"It's {ID[A]} and 14 March 1980"
 
 
 class Base(AuthBase):
-    def scope(self, phone=PHONE_A):
+    def delegation(self, pid=A):
+        """One attendant delegation with view_record per patient: the session kind the check still applies to."""
+        made = self.__dict__.setdefault("_delegations", {})
+        if pid not in made:
+            made[pid] = delegations.create_delegation(self.store, pid, ATTENDANT, "Rohan Menon (demo)", ("chat", "view_record"),
+                                                      verified_by="Front desk (demo)", now=self.clock())
+        return made[pid]
+
+    def unconfirmed(self, pid=A):
+        """A fresh session that has not passed the check yet (an attendant: a signed-in patient is never asked)."""
+        return self.auth._issue_session(pid, "attendant", self.delegation(pid))
+
+    def scope(self, phone=None):
+        if phone is None:          # default: an attendant who may see the record, so the check applies
+            phone = ATTENDANT
+            self.delegation(A)
         s = PatientScope(self.auth, self.store, self.login(phone))
         return s, s.conversation_to_open()
 
@@ -44,7 +61,7 @@ class Passing(Base):
         self.assertFalse(s.requester_verified())
         self.assertEqual(s.send_message(conv, "What is my bill so far?")["status"], "IDENTITY_CHECK")       # asking again is not "you already asked"
         out = s.send_message(conv, RIGHT)
-        self.assertTrue(out["reply"].startswith("Thank you, Aditi. "), out["reply"])
+        self.assertTrue(out["reply"].startswith("Thank you. "), out["reply"])
         self.assertNotEqual(out["status"], "IDENTITY_CHECK")
         self.assertIn("₹", out["reply"])
         self.assertTrue(s.requester_verified())
@@ -57,7 +74,7 @@ class Passing(Base):
             out = s.send_message(conv, first)
             self.assertEqual(out["status"], "IDENTITY_CHECK")
             self.assertIn(missing, out["reply"])
-            self.assertIn("Thank you, Aditi.", s.send_message(conv, second)["reply"])
+            self.assertIn("Thank you.", s.send_message(conv, second)["reply"])
             self.clock.advance(minutes=2)
 
     def test_details_and_question_in_the_first_message(self):
@@ -86,7 +103,7 @@ class Passing(Base):
         s.send_message(conv, ID[A])
         self.assertIn("date of birth", s.list_messages(conv)[-1]["body"])
         s.send_message(conv, "14/03/1980")
-        self.assertEqual(s.list_messages(conv)[-1]["body"], "Thank you, Aditi.")
+        self.assertEqual(s.list_messages(conv)[-1]["body"], "Thank you.")
         self.assertFalse(s.earlier_hidden(conv))
         self.assertNotIn("IDENTITY NOT CONFIRMED", self.store.get_handoff(h)["summary"])
         self.assertEqual(self.store.get_conversation(conv)["owner_mode"], "HUMAN")
@@ -150,13 +167,13 @@ class Refusing(Base):
 
     def test_signing_in_again_does_not_buy_unlimited_guesses(self):
         for _ in range(ID_ATTEMPTS_PER_HOUR // 2):
-            token = self.auth._issue_session(A, "patient", None)
+            token = self.unconfirmed()
             for _ in range(2):
                 self.auth.confirm_identity(token, "11112222", "1990-01-01")
-        token = self.auth._issue_session(A, "patient", None)
+        token = self.unconfirmed()
         self.assertEqual(self.auth.confirm_identity(token, idcheck.find(ID[A], True).member_digits, DOB[A]), "locked")
         self.clock.advance(hours=1, minutes=1)
-        confirm(self.auth, self.auth._issue_session(A, "patient", None))                    # and it opens again after an hour
+        confirm(self.auth, self.unconfirmed())                    # and it opens again after an hour
 
     def test_the_check_belongs_to_the_session_not_the_conversation(self):
         s, conv = self.scope()
@@ -225,7 +242,7 @@ class NothingIsSwallowed(Base):
             for words, status in self.CASES:
                 with self.subTest(state=state, words=words):
                     self.clock.advance(hours=2)
-                    s = PatientScope(self.auth, self.store, self.auth._issue_session(A, "patient", None))
+                    s = PatientScope(self.auth, self.store, self.unconfirmed())
                     conv = self.store.create_conversation(A)
                     s.send_message(conv, "What is my bill so far?")
                     for _ in range(ID_ATTEMPTS if state == "locked" else 0):
@@ -247,7 +264,7 @@ class NothingIsSwallowed(Base):
 
     def test_clinical_consent_and_treatment_questions_reach_staff_without_an_id(self):
         for intent in ("clinical_question", "consent", "treatment_decision", "symptom_report", "missed_medicine"):
-            s = PatientScope(self.auth, self.store, self.auth._issue_session(A, "patient", None))
+            s = PatientScope(self.auth, self.store, self.unconfirmed())
             conv = self.store.create_conversation(A)
             with mock.patch.object(agent, "classify_intent", return_value=intent), mock.patch.dict(os.environ, {"ASKNONE_DEMO": "0"}):
                 out = s.send_message(conv, "please help me with this")
@@ -283,7 +300,7 @@ class NothingLeaks(Base):
                 secrets = self.secrets(self.store.get_patient(pid), self.store)
                 self.assertTrue(secrets)
                 with mock.patch.dict(os.environ, {"ASKNONE_DEMO": demo_on}):
-                    s = PatientScope(self.auth, self.store, self.auth._issue_session(pid, "patient", None))
+                    s = PatientScope(self.auth, self.store, self.unconfirmed(pid))
                     conv = s.new_conversation_with_context()
                     for intent in agent.HANDLERS:
                         with mock.patch.object(agent, "classify_intent", return_value=intent):

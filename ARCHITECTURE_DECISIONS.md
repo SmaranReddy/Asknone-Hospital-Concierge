@@ -489,6 +489,8 @@ Record every significant technical decision here: what was decided, why, and wha
 
 ## ADR-018: Member ID and date of birth check inside the patient chat
 
+- **Revised 2026-12-22 (same day):** the owner removed the check for a signed-in patient: their own session (the one-time code, or the demo picker) is enough. It now applies only to an attendant with `view_record`. `PatientAuth.session` marks a patient session confirmed; the attempt limits, masking and staff fallback are unchanged for attendants.
+
 - **Status:** Accepted (2026-12-22), demo mode. The founder asked for it: the assistant must ask for a member ID, so that someone pretending to be the patient cannot pull out their information.
 - **Problem:** After sign-in nothing checked who was typing. A phone left unlocked, or the demo picker (which skips the code), opened the whole record.
 - **Options considered:** (a) let the front-door chat find a patient by a typed ID: rejected, identity would then come from typed text (CLAUDE.md §4.6); (b) ask on the sign-in screen: less natural, and general questions would need an ID too; (c) **a second check inside the signed-in chat, only when the record is needed. Chosen.**

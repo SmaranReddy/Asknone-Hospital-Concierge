@@ -84,7 +84,7 @@ all stop the app from starting sign-in.
 
 ### Member ID and date of birth in the chat (ADR-018, `tests/test_identity_check.py`)
 
-After sign-in, the assistant asks for the member ID and date of birth the first time a question needs the record. Until both match:
+Since 22 Dec 2026 a signed-in patient is never asked: their own session is enough. An attendant with `view_record` is asked for the patient's member ID and date of birth the first time a question needs the record. Until both match:
 
 - `PatientScope` returns no record fields, memory, bookings, prescriptions, requests or earlier messages, and `requester_verified()` is false;
 - emergencies, symptoms, complaints, a person, hospital information and listed prices still work;
