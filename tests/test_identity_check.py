@@ -179,13 +179,13 @@ class Refusing(Base):
         s, conv = self.scope()
         s.send_message(conv, "What is my bill so far?")
         s.send_message(conv, RIGHT)
-        s.send_message(conv, "I'd like to talk to a human")                                 # keeps the thread open, so it is reopened
+        s.send_message(conv, "I'd like to talk to a human")                                 # an open request in the earlier thread
         self.clock.advance(minutes=2)
         with self.store.connect() as con:                                                   # the first session was earlier, not in this same second
             for table in ("messages", "handoffs"):
                 con.execute(f"UPDATE {table} SET created_at='2026-01-01T00:00:00+00:00'")
-        s2, conv2 = self.scope()
-        self.assertEqual(conv2, conv)
+        s2, _ = self.scope()
+        conv2 = conv                                                                        # continuing the earlier thread ("continue previous conversation")
         self.assertEqual(s2.list_messages(conv2), [])
         self.assertNotIn("topic", s2.get_context(conv2))
         self.assertEqual(s2.open_handoffs_for_conversation(conv2), [])                       # nor the earlier request

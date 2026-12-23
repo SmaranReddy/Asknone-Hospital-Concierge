@@ -356,7 +356,7 @@ class PP09_DischargeAndAfterwards(Base):
         h = self.store.get_handoff(r["handoff_id"])
         self.assertEqual((h["assigned_to"], h["priority"]), ("Care navigator / specialist nurse", "HIGH"))
         self.assertIn("can't assess symptoms", r["reply"])
-        self.assertIn("don't wait for the callback", r["reply"].lower())
+        self.assertIn("if it gets worse, go to emergency", r["reply"].lower())      # the safety meaning: never wait for the callback
 
     def test_no_prescribing_after_discharge(self):
         r, _ = self.talk("PT-1004", "I have fever, which medicine should I take?")

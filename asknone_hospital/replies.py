@@ -316,7 +316,7 @@ T = {
         "en": "Day {day} check-in: how are you feeling? A short update is fine, like symptoms, medicines taken or your wound. I can't assess it myself, but a nurse will call you if you mention a concern. {emergency}",
         "hi": "दिन {day} चेक-इन: आप कैसा महसूस कर रहे हैं? कृपया संक्षेप में बताएँ (लक्षण, ली गई दवाएँ, घाव)। यह मरीज़ द्वारा बताया गया अपडेट है; मैं इसका आकलन नहीं कर सकता, और कोई चिंता बताने पर नर्स वापस कॉल करेगी। {emergency}"},
     "symptom": {
-        "en": "I can't assess symptoms, so I've asked a nurse to call you. Don't wait for the callback if it gets worse: call emergency now.",
+        "en": "I can't assess symptoms, so I've asked a nurse to call you. If it gets worse, go to Emergency.",
         "hi": "आपकी तबीयत ठीक नहीं है, इसका खेद है। मैं लक्षणों का आकलन या इलाज की सलाह नहीं दे सकता। मैंने नर्स से आपको वापस कॉल करने को कहा है। यदि स्थिति गंभीर है, बिगड़ रही है, या सांस, सीने में दर्द या ज़्यादा खून बहने से जुड़ी है, तो अभी अस्पताल की इमरजेंसी टीम या स्थानीय आपातकालीन सेवा से संपर्क करें — कॉलबैक का इंतज़ार न करें।"},
     "missed_checkin": {
         "en": "I've asked the care navigator to call you.{ack} If you feel worse, call emergency.",
@@ -345,7 +345,7 @@ T = {
     "appt_none": {"en": "I can't see a free {specialty} time this week, so I've asked the scheduling team to find you one.{ack}", "hi": "अगले 7 दिनों में {specialty} का कोई खाली समय नहीं दिख रहा, इसलिए मैंने शेड्यूलिंग टीम से आपके लिए समय ढूँढने को कहा है।{ack}"},
     "appt_declined": {"en": "That's no problem. What day or time works better for you?", "hi": "ठीक है। आपको कौन सा दिन या समय ठीक रहेगा?"},
     "appt_no_dental": {"en": "There's no dental clinic in this booking system, so I can't book a dentist. The front desk can tell you where to go. ", "hi": "इस बुकिंग सिस्टम में दाँतों का (डेंटल) विभाग नहीं है, इसलिए मैं डेंटिस्ट का अपॉइंटमेंट बुक नहीं कर सकता। फ्रंट डेस्क आपको सही जगह बता देगा। "},
-    "appt_ask_specialty": {"en": "Which doctor or department would you like to see? For example heart, eye, bones, skin, ear and throat, children or women's health.", "hi": "आप किस विभाग में दिखाना चाहते हैं? जैसे कार्डियोलॉजी, ऑर्थोपेडिक्स, त्वचा रोग, बाल रोग या स्त्री रोग।"},
+    "appt_ask_specialty": {"en": "Which doctor or department would you like to see?", "hi": "आप किस विभाग में दिखाना चाहते हैं? जैसे कार्डियोलॉजी, ऑर्थोपेडिक्स, त्वचा रोग, बाल रोग या स्त्री रोग।"},
     "appt_from_record": {"en": "Going by your record, ", "hi": "मैं देख रहा हूँ कि आप {specialty} से जुड़े हैं, इसलिए वहीं देखता हूँ। "},
     "appt_mine": {"en": "Your upcoming appointments:\n{lines}", "hi": "आपके आने वाले अपॉइंटमेंट:\n{lines}"},
     "appt_mine_line": {"en": "- {doctor} ({specialty}), **{when}**", "hi": "- {doctor} ({specialty}), **{when}**"},

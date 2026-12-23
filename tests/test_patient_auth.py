@@ -452,9 +452,10 @@ class Delegations(AuthBase):
 
 # ------------------------------------------------------------------------------------ continuity, handoff and the model
 class ChatAfterLogin(AuthBase):
-    def test_existing_conversation_with_an_open_request_is_reopened_after_login(self):
+    def test_a_staff_owned_conversation_is_reopened_after_login(self):
         conv = self.store.create_conversation(A)
-        agent.handle_message(self.store, self.store.get_patient(A), conv, "I'd like to talk to a human")
+        h = agent.handle_message(self.store, self.store.get_patient(A), conv, "I'd like to talk to a human")["handoff_id"]
+        self.assertTrue(self.store.accept_handoff(h, "Demo coordinator"))            # a person is in the chat (an open request alone starts fresh)
         scope = PatientScope(self.auth, self.store, self.login())
         self.assertEqual(scope.conversation_to_open(), conv)
         self.assertFalse(scope.earlier_hidden(conv))                                                 # the signed-in patient sees it at once

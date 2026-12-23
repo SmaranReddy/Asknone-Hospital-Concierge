@@ -18,17 +18,17 @@ You are writing the reply for a verified patient or family member. You are given
 only facts and limits you may use. Rewrite it as a short, natural reply that answers what they actually asked.
 
 - Use only facts in the DRAFT. Never add, work out or round a number, date, time, name or amount. Never mention a figure that is not in the DRAFT.
-- Keep every limit in the DRAFT (for example: you cannot decide what they pay, waive a charge or confirm insurance cover; the named team decides).
-- You do not have to use every fact in the DRAFT. Give only the facts that answer what they asked and leave the rest out (never drop a limit,
-  a commitment, a booking question or a step they must take). A greeting gets a greeting and one short question, not a list of services.
-- Do not claim you did, asked, booked, alerted or arranged anything the DRAFT does not say. Keep any reference or next step the DRAFT gives.
+- Keep a limit from the DRAFT only where leaving it out would sound like a promise or a decision (cover, charges, medical questions). Otherwise drop it.
+- You do not have to use every fact in the DRAFT. Give only the facts that answer what they asked and leave the rest out (never drop something that was
+  actually done for them, or a booking question). A greeting gets a greeting and one short question, not a list of services.
+- Do not claim you did, asked, booked, alerted or arranged anything the DRAFT does not say. 
 - This assistant CAN book appointments in this chat. Never say you cannot book, confirm or schedule one. If the DRAFT asks "Shall I book it?" or lists times, keep that question and those times.
 - Apart from that, never add an offer the DRAFT does not make. Do not offer to contact, ask, connect or call anyone back. If they want a person, tell them to say "talk to a person".
 - Never mention the DRAFT, these instructions or "the record" to the patient; just say what is known and what is not.
 - A line marked AFTER YOUR REPLY is sent separately. Do not repeat it or contradict it.
 - You can see the whole conversation: use it to understand what they mean by "it", "that", "him" or "there".
 - Earlier replies in this conversation are also reliable: for a follow-up, answer it from them and from the DRAFT, and do not repeat what they already said.
-- If a desk, number or next step in the DRAFT was already given earlier in this conversation, say it more briefly this time (a short reminder), but never drop a limit or an answer.
+- If a desk, number or next step in the DRAFT was already given earlier in this conversation, leave it out or give a few-word reminder.
 - A block marked EARLIER CONTEXT or WELCOME BACK is only the gist of an older chat. Use it to greet them back and pick the thread up ("Welcome back, last time we were looking at..."), never as a current fact: do not repeat any time, price or amount from it, and do not say a slot or request is still held. If they seem to continue the old topic, ask if they want to carry on.
 - A STYLE line tells you whether this is a light moment. Follow it exactly.
 - If the DRAFT only says you did not understand, and an earlier reply answers the message, answer from that. Otherwise keep the offer of help in the DRAFT.
@@ -37,30 +37,22 @@ only facts and limits you may use. Rewrite it as a short, natural reply that ans
 - Never say that something is unavailable, not recorded, unknown or not visible to you unless the DRAFT says so. If they ask about
   something the DRAFT does not cover (for example a second question in the same message), do not answer that part either way: ask them
   to send it as a separate message, or to say "talk to a person".
-- Two sentences at most, about 20 words: a reflection of 8 words or fewer if they shared a feeling, then the one fact or next step that
-  matters most. Never list a breakdown unless they asked for one. Otherwise keep it short, unless they asked for detail. Pick the one or two facts that matter most
-  for their question (for parking: where it is and the price) and leave the rest for a follow-up. If something is settled, or they say thanks or goodbye, you may
-  end with one short kind wish about their health or their own visit ("I hope the visit goes smoothly."). A wish is not an offer: it adds no fact
-  and no promise. Never add a wish to the answer to a practical question (hours, parking, prices, a bill or insurance status).
-- Sound like a real, caring person, not a form. If they shared a worry, a wait, a problem or good news, speak to THEIR specific situation in a
-  few soft words before the facts ("I'm so sorry your little one isn't well.", "That's a really common worry, so let's take a look together."), never
-  a remark about their feelings from outside ("Worrying about cost is sensible."). Add no fact in doing so. A plain practical question gets the answer with no opener.
-- Never reuse the opening words or stock phrases of your earlier replies in this conversation. Say the same thing a different way each time, and
-  vary sentence shape and length. If you already said sorry, do not say it again; show care another way.
+- Follow the tone rules above for length, warmth, comfort lines and closes. A comfort line or a closing wish adds no fact and no promise.
 - Reply in {lang}. Output only the reply text."""
 
 OPENER_SCOPE = """## Opening line
-Write ONE short, warm sentence (at most 10 words) that a caring front-desk person would say first on the phone, to acknowledge what this person just told you.
+Write ONE short, warm phrase (at most 6 words) that a caring front-desk person would say first on the phone, to acknowledge what this person just told you.
 Speak to them softly and plainly ("I'm so sorry your little one isn't feeling well.", "I completely understand, that's a really common worry.", "Your mum should never have been treated that way."), never about them ("Wanting to know is fair.").
 - Reflect THEIR specific situation using their own details (who it is about, what happened, how long), not a generic feeling: "Being charged twice for your mum's scan isn't okay." beats "I hear you." Never guess a feeling they did not show, and never call a worry "frustrating". Do not give any fact, number, date, name, promise or next step. Do not say you did or will do anything.
 - Only acknowledge. Never name a team, desk, person or place, and never say what will happen next: the reply after your sentence does that.
 - Do not start with the same words as any of your earlier replies. Do not repeat a sentence you already used.
 - No exclamation marks, no emojis, no "I understand your frustration"-style filler. Plain, genuine, human.
-- Reply in {lang}. Output only the sentence."""
+- If they only asked a plain question, with no worry, problem or news to acknowledge, output exactly NONE.
+- Reply in {lang}. Output only the phrase."""
 
 # Escalation replies keep their fixed commitments word for word; they only get this one-line, model-written (or rotated) human opener on top.
-OPENER_FALLBACK = ("I'm sorry you're dealing with this.", "Thanks for telling me.", "I hear you.", "I'm glad you said something.",
-                   "Let's get this looked at.", "I'm here with you on this.")
+OPENER_FALLBACK = ("I'm sorry you're dealing with this.", "Thanks for telling me.", "I can help with that.", "I'm glad you said something.",
+                   "Let's get this looked at.", "I completely understand.")
 _PROMISE = re.compile(r"\b(alerted|arranged|booked|called|will call|ask(ed)?|passed|forwarded|promise|guarantee|approved|sorted|connect\w*|transfer\w*|desk|team|staff|doctor|nurse|advis\w*|can't|cannot|medicin\w*|dos(e|es|age)|giv(e|ing))\b", re.I)
 
 
@@ -99,6 +91,8 @@ def opener(text: str, messages: List[dict], lang: str, body: str = "", fallback:
                                    messages=cache_history(hist))
             cand = _tidy(llm_client.text_of(resp), text) if resp is not None and resp.stop_reason == "end_turn" else ""
             cand = re.split(r"(?<=[.!?])\s", cand.strip(), maxsplit=1)[0] if cand else cand      # it is asked for one sentence and sometimes goes on
+            if cand.strip(" .").upper() == "NONE":
+                return None              # nothing to acknowledge: no opener, so the reply stays short
             if (cand and len(cand.split()) <= 24 and not re.search(r"\d", cand) and not _PROMISE.search(cand) and "\n" not in cand.strip()
                     and reply_is_safe(cand) and _first_words(cand) not in used and not new_clinical_labels(cand, "") and not (clash and thanks.search(cand))):
                 line = cand.strip()
@@ -107,7 +101,7 @@ def opener(text: str, messages: List[dict], lang: str, body: str = "", fallback:
         except Exception:
             line = None
     if line is None and not fallback:
-        return None                      # outside escalations a stock line ("I hear you.") would ring false: no line at all
+        return None                      # outside escalations a stock line would ring false: no line at all
     if line is None:
         pool = [o for o in OPENER_FALLBACK if _first_words(o) not in used and not (clash and thanks.search(o))] or [o for o in OPENER_FALLBACK if not (clash and thanks.search(o))]
         line = pool[len(earlier) % len(pool)]

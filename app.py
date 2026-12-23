@@ -224,6 +224,10 @@ def ensure_conversation(*_ignored):
         st.session_state["conversation_id"] = conv_id
         st.session_state["conversation_patient_id"] = scope.patient_id
         conv = scope.get_conversation(conv_id)
+    if st.session_state.get("greeted_conversation") != conv_id:      # a new session opens with the assistant's greeting
+        st.session_state["greeted_conversation"] = conv_id
+        if scope.greet(conv_id):
+            conv = scope.get_conversation(conv_id)
     return conv_id, conv
 
 

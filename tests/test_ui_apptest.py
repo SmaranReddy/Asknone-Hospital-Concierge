@@ -240,8 +240,8 @@ class UiAppTest(unittest.TestCase):
         self.assertEqual(self.at.session_state["conversation_patient_id"], "PT-1002")    # nothing of the previous session carried over
         self.chat("What is my insurance status?")
         self.assertNotIn("SECRET-ALPHA", self.bodies())
-        self.pick(0)               # back: the thread holds an open request, so it is reopened, never replaced (conversation_to_open) ...
-        self.assertIn("SECRET-ALPHA", self.bodies())
+        self.pick(0)               # back: every session starts fresh (owner, 23 Dec 2026), even with an open request ...
+        self.assertNotIn("SECRET-ALPHA", self.bodies())
         from asknone_hospital.storage import Store
         store = Store()            # ... and Aditi's earlier thread is intact in storage, only under her own record
         with store.connect(False) as con:
@@ -345,7 +345,7 @@ class UiAppTest(unittest.TestCase):
         md = " ".join(m.value for m in self.at.markdown if "<style>" not in m.value)
         self.assertIn("an-glass-greeting", md)
         self.assertIn("Hey! Aditi", md)
-        self.assertIn("How can I help you today?", md)
+        self.assertIn("How can I help", md)                          # the assistant's own greeting opens the new session
         for detail in ("an-ident", "an-composer-note", "an-status"):
             self.assertNotIn(detail, md)
         self.assertEqual(len(self.at.chat_input), 1)

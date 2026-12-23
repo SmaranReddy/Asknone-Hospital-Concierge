@@ -185,6 +185,14 @@ class PatientScope:
         return [e for e in events if (e["conversation_id"], json.loads(e["details"] or "{}").get("message")) in seen]
 
     # ------------------------------------------------------------------ actions
+    def greet(self, conversation_id):
+        """The assistant's greeting at the start of a new, empty session (nothing if the chat already has messages)."""
+        p, _ = self._own_conversation(conversation_id)
+        if not p.can("chat"):
+            return None
+        return agent.greet(self._store, self._store.get_patient(p.patient_id), conversation_id,
+                           verified=not self._awaits_check(p) and self._record_allowed(p))
+
     def send_message(self, conversation_id, text: str):
         """Send a message as the signed-in requester. Role, name and verification come from the session, not from the caller."""
         p, _ = self._own_conversation(conversation_id)

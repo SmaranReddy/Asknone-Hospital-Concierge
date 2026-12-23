@@ -483,15 +483,12 @@ class Store:
         "pick up where you left off" suggestions) but are only shown if the patient chooses to continue. The new conversation inherits the
         previous one's topic and slots, and persistent patient memory applies as always.
         """
-        # A conversation with live coordination is always reopened, never replaced: a staff member may own it, or the family may
-        # still have to confirm a resolution. Otherwise a browser reload would cut the patient off from their staff member and let
-        # the AI answer in a new thread while a person owns the issue (CLAUDE.md §5). Only idle threads give way to a fresh chat.
+        # Every session starts fresh (owner, 23 Dec 2026), except while a staff member is in the chat: then that thread is reopened,
+        # or the AI would answer in a new thread while a person owns the issue (CLAUDE.md §5). Open requests stay owned and tracked;
+        # their thread is reachable through "continue previous conversation".
         with self.connect(False) as con:
-            row = con.execute(
-                "SELECT c.id FROM conversations c WHERE c.patient_id=? AND (c.owner_mode='HUMAN' OR EXISTS ("
-                " SELECT 1 FROM handoffs h WHERE h.conversation_id=c.id AND (h.status IN ('PENDING','HUMAN_ACTIVE','RETURNED_TO_AI')"
-                " OR (h.status='RESOLVED' AND h.confirmed_at IS NULL)))) ORDER BY c.updated_at DESC, c.rowid DESC LIMIT 1",
-                (patient_id,)).fetchone()
+            row = con.execute("SELECT c.id FROM conversations c WHERE c.patient_id=? AND c.owner_mode='HUMAN' "
+                              "ORDER BY c.updated_at DESC, c.rowid DESC LIMIT 1", (patient_id,)).fetchone()
         if row:
             return row["id"]
         latest = self.get_latest_conversation(patient_id)

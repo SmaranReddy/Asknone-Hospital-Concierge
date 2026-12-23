@@ -35,6 +35,17 @@ class Picks(Base):
         with self.store.connect(False) as con:
             return [r[0] for r in con.execute("select id from slots where patient_id=?", (self.pid,)).fetchall()]
 
+    def test_other_times_are_shown_only_after_the_patient_cannot_make_it(self):
+        slots = self.offer()
+        first = self.store.list_messages(self.conv)[-1]["body"]
+        self.assertNotIn("I also have", first)
+        r = self.send("I can't make it", now=T0)
+        self.assertEqual(r["status"], "APPOINTMENT_OFFERED")
+        self.assertIn("I also have", r["reply"])
+        ctx = self.store.get_context(self.conv)
+        self.assertEqual(ctx["offered_slot"], slots[1]["id"])           # the next time is offered, the rest are listed
+        self.assertEqual(self.booked(), [])                            # declining never books anything
+
     def test_a_clock_time_or_position_in_the_reply_books_that_exact_slot(self):
         for make in (lambda s: f"book {hhmm(s[1])}", lambda s: f"{hhmm(s[1])} please", lambda s: f"confirm {hhmm(s[1])}", lambda s: "the second one"):
             self.setUp()

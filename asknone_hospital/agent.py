@@ -8,6 +8,7 @@ import hashlib
 import json
 import re
 from datetime import datetime, timezone
+from types import SimpleNamespace
 from typing import Optional
 
 from .constants import OPEN_STATUSES, JOURNEY_STAGES, BILL_DISPUTE_PATTERN
@@ -481,6 +482,19 @@ def _recap(store, turn) -> str:
                 + (f" The topic then: {topic}." if topic else "") + (" What they last wrote: " + " | ".join(theirs) if theirs else ""))
     except Exception:
         return ""
+
+
+def greet(store, patient, conversation_id: str, verified: bool = False, now: Optional[datetime] = None) -> Optional[str]:
+    """Opens a new, empty session with a greeting from the assistant: model-written (with a welcome back after a long gap), else the template."""
+    if store.list_messages(conversation_id):
+        return None
+    ctx = store.get_context(conversation_id)
+    lang = ctx.get("language") or "English"
+    draft = say(lang, "greeting", name=patient["name"] if lang == "Hindi" else patient["name"].split()[0])
+    recap = _recap(store, SimpleNamespace(conv_id=conversation_id, patient=patient, verified=verified, ctx=ctx, now=now))
+    reply = llm_writer.rewrite(draft, "(They just opened the chat and haven't written anything yet. Greet them.)", [], lang,
+                               record=patient["name"], recap=recap) or draft
+    return reply if store.append_message(conversation_id, "assistant", reply) else None
 
 
 def _state_fp(store, patient_id) -> str:
@@ -1041,7 +1055,7 @@ def _slot_text(turn, lang):
 
 
 OFFER_YES = re.compile(r"^(yes|yeah|yep|yup|sure|ok|okay|please do|go ahead|book it|confirm|that works|sounds good|haan|han|theek hai|thik hai|book kar)\b|ठीक है|कन्फर्म|कन्फ़र्म|बुक कर|\b(book (it|that|this)|confirm (it|that|this)|that works|sounds good|go ahead)\b|हाँ|हां")
-OFFER_OTHER = re.compile(r"^(no|nope|nah)\b|\b(another|other|different|new) (time|slot|day|date|appointment|doctor)s?\b|\b(something|anything) else\b|\b(later|earlier)\b|\b(not that|doesn'?t work|doesnt work|won'?t work)\b|^नहीं")
+OFFER_OTHER = re.compile(r"^(no|nope|nah)\b|\b(another|other|different|new) (time|slot|day|date|appointment|doctor)s?\b|\b(something|anything) else\b|\b(later|earlier)\b|\b(not that|doesn'?t work|doesnt work|won'?t work)\b|\b(can'?t|cannot|can not) (make it|come|do)\b|\b(not available|unavailable|busy)\b|^नहीं")
 MINE_RE = re.compile(r"\b(when|what time|what day|which doctor|do i have|what'?s|whats|show|check|view|list)\b.{0,30}\bappointments?\b|\bmy (next |upcoming )?appointments?\b.{0,20}\b(time|date|details|status|confirmed|with)\b|\bmy (next |upcoming )?appointments?\b\s*\??$")
 CANCEL_RE = re.compile(r"\bcancel\b")
 RESCHEDULE_RE = re.compile(r"\b(reschedule|re-schedule|postpone|move|change|shift)\b")
@@ -1097,11 +1111,11 @@ def _offer(turn, specialty, appt_type, pref, prefix=""):
     slot = res["slot"]
     why = say(lang, "appt_why_outside") if res["outside_window"] else (
         say(lang, "appt_why_earliest") if res["match"] == "earliest" else say(lang, "appt_why_nearest") if res["match"] == "nearest" else "")
-    ordered = _alts_for(res["alternatives"], pref)
-    alts = _alts_text(_shown_alts(ordered, pref), slot, lang)
+    ordered = _alts_for(res["alternatives"], pref)       # remembered, but shown only once the patient says this time doesn't suit them
+    first = _shown_alts(ordered, pref)                   # times on or after the day they asked for come first
+    ordered = first + [a for a in ordered if a not in first]
     turn.ctx_updates.update(offered_slot=slot["id"], offered_alts=[a["id"] for a in ordered], offered_type=appt_type, repeat_offer=None, topic="booking")
-    return "APPOINTMENT_OFFERED", prefix + say(lang, "appt_offer", doctor=_dn(slot["doctor"]), specialty=slot["specialty"], when=scheduling.fmt_when(slot), why=why,
-                                               alts=say(lang, "appt_alts", items=alts) if alts else "")
+    return "APPOINTMENT_OFFERED", prefix + say(lang, "appt_offer", doctor=_dn(slot["doctor"]), specialty=slot["specialty"], when=scheduling.fmt_when(slot), why=why, alts="")
 
 
 def _appointment(turn, intent):
@@ -1244,13 +1258,15 @@ def _slot_reply(turn, slot_id):
             return turn.ask_identity("appointment", "appt_verify")
         return _confirm_booking(turn, slot_id)
     if short and OFFER_OTHER.search(t):
-        wants_other = bool(re.search(r"\b(another|other|different|new|something|anything|later|earlier|not that|doesn'?t|doesnt|won'?t)\b", t))
+        wants_other = bool(re.search(r"\b(another|other|different|new|something|anything|later|earlier|not that|doesn'?t|doesnt|won'?t|can'?t|cannot|can not|unavailable|not available|busy)\b", t))
         alts = list(turn.ctx.get("offered_alts") or []) if wants_other else []     # a plain "no" asks for a preference instead
-        while alts:
-            nxt = store.get_slot(alts.pop(0))
-            if nxt and nxt["status"] == "free":
-                turn.ctx_updates.update(offered_slot=nxt["id"], offered_alts=alts, repeat_offer=None, topic="booking")
-                return "APPOINTMENT_OFFERED", say(lang, "appt_offer", doctor=_dn(nxt["doctor"]), specialty=nxt["specialty"], when=scheduling.fmt_when(nxt), why="", alts="")
+        free = [s for s in (store.get_slot(i) for i in alts) if s and s["status"] == "free"]
+        if free:                         # they can't make it: now offer the next time and show the other free ones
+            nxt, rest = free[0], free[1:]
+            shown = _alts_text(rest[:SHOWN_ALTERNATIVES], nxt, lang)
+            turn.ctx_updates.update(offered_slot=nxt["id"], offered_alts=[r["id"] for r in rest], repeat_offer=None, topic="booking")
+            return "APPOINTMENT_OFFERED", say(lang, "appt_offer", doctor=_dn(nxt["doctor"]), specialty=nxt["specialty"], when=scheduling.fmt_when(nxt), why="",
+                                              alts=say(lang, "appt_alts", items=shown) if shown else "")
         turn.ctx_updates.update(offered_slot=None, offered_alts=None, topic="booking")
         return "APPOINTMENT_DECLINED", say(lang, "appt_declined")
     turn.ctx_updates.update(offered_slot=None, offered_alts=None)       # anything else: drop the offer and route the message normally
