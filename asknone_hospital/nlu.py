@@ -12,6 +12,7 @@ from .constants import (
 )
 import unicodedata
 from . import hospital_config
+from .seed import DEMO_PATIENTS
 
 WEAK_CLINICAL = {"which medicine", "what medicine", "which treatment", "best treatment", "treatment recommendation"}
 
@@ -420,13 +421,21 @@ def yes_no(text: str) -> Optional[str]:
 
 # Names of the eight synthetic patients in Devanagari (the Latin names live in the patient records). shortcut: static, for the mock
 # patients only; real hospitals need the names in the patient record.
+SAMPLE_NAMES = {p["id"]: p["name"] for p in DEMO_PATIENTS}
 DEVANAGARI_NAMES = {
     "PT-1001": ("अदिति मेनन", "अदिति"), "PT-1002": ("कबीर सेठी", "कबीर"), "PT-1003": ("सारा अय्यर", "सारा"),
     "PT-1004": ("देव मल्होत्रा", "देव"), "PT-1005": ("मीरा कुलकर्णी", "मीरा"), "PT-1006": ("अर्जुन राव", "अर्जुन"),
     "PT-1007": ("फरीदा खान", "फ़रीदा खान", "फरीदा", "फ़रीदा"), "PT-1008": ("राहुल वर्मा", "राहुल"),
 }
+
+
+def devanagari_names(patient) -> tuple:
+    """The Devanagari spellings of THIS patient's name: only while the record still carries the sample name (ADR-021 patients share the ids)."""
+    return DEVANAGARI_NAMES.get(patient["id"], ()) if SAMPLE_NAMES.get(patient["id"]) == patient["name"] else ()
+
+
 # A first name that is also an everyday word ("sara" = "all" in Hindi: "mera sara bill") only counts with the surname.
-COMMON_WORD_NAMES = {"sara", "सारा", "देव"}
+COMMON_WORD_NAMES = {"sara", "सारा", "देव", "basil"}
 _PATIENT_ID = re.compile(r"\bpt[\s\-_.#:]*(\d{3,5})\b", re.I)
 
 
@@ -448,7 +457,7 @@ def other_patient_mentioned(text: str, own: dict, all_patients: list, staff_cont
             continue
         if p["id"].lower() in t or normalize(p["name"]) in t:
             return p
-        hi = DEVANAGARI_NAMES.get(p["id"], ())
+        hi = devanagari_names(p)
         if any(n in t for n in hi if " " in n or n not in COMMON_WORD_NAMES):
             return p
         first = normalize(p["name"]).split()[0]

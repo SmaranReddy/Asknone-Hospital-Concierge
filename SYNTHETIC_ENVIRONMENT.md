@@ -51,6 +51,8 @@ interfaces, rostered assignment, SLAs and escalation across two fictional hospit
 
 Both manifests are generated from the demo manifest's routing table by `synthetic_env/manifests.py`. A test proves the committed files equal the generator. Both are `approval: demo`. Production refuses them: not approved, and synthetic adapters.
 
+**Hosted demo (ADR-021):** `hospital-cloud-demo` uses the same Synthea dataset and tools, but its 20 patients **are** the Synthea people (`cohort.json`), with a reduced copy of their histories (`curate.py`, `clinical_labels.json`). It is separate from A and B. See `DEMO_DATA_PROVENANCE.md` and `DEPLOYMENT.md`.
+
 ## 3. Data mapping (explicit and tested)
 
 **Synthea FHIR R4 → port fields** (`fhir_r4_mapping.MAPPING_TABLE`):

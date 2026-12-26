@@ -14,6 +14,8 @@ Deliberate separations (each one a validator check):
 import random
 from datetime import datetime, timedelta, timezone
 
+from . import curate
+
 IST = timezone(timedelta(hours=5, minutes=30))
 AS_OF = datetime(2026, 12, 15, 10, 0, tzinfo=IST)          # the environment's "now"; scenarios and tests use it, never the wall clock
 SEED = 20261216
@@ -56,6 +58,7 @@ STAFFING = {
         "Language services": (1, "coordinator", "office_9_17"),
     },
 }
+STAFFING["hospital-cloud-demo"] = STAFFING["hospital-b-advanced"]        # the hosted demo (ADR-020): same invented teams, its own people
 # Oversight accounts that hold no team (directory roles only; never assigned work).
 OVERSIGHT = (("auditor",), ("config_editor",), ("config_approver",))
 
@@ -65,7 +68,7 @@ def staff_directory(hospital_id: str) -> dict:
     rng = random.Random(f"{SEED}:{hospital_id}:staff")
     names = [f"{f} {l}" for f in FIRST for l in LAST]
     rng.shuffle(names)
-    prefix = "A" if hospital_id.startswith("hospital-a") else "B"
+    prefix = {"hospital-a": "A", "hospital-b": "B"}.get(hospital_id[:10], "C")
     staff, n = [], 0
     for team, (count, role, _pattern) in STAFFING[hospital_id].items():
         for _ in range(count):
@@ -160,6 +163,40 @@ INSURANCE_VOCAB = {   # stage -> (status, detail, missing docs). A workflow stat
 }
 
 
+def _when(days, hour, minute=0):
+    return (AS_OF + timedelta(days=days)).replace(hour=hour, minute=minute).strftime("%d %b %Y, %H:%M")
+
+
+def stages(hospital_id: str) -> dict:
+    """{patient id: journey stage}. The hosted demo has its own, larger population (cohort.json)."""
+    if hospital_id.startswith("hospital-cloud"):
+        return {pid: x["stage"] for pid, x in sorted(curate.load_cohort()["patients"].items())}
+    return STAGES
+
+
+# Visit facts for a hospital that serves this domain from `synthetic_ops` (only the hosted demo). They are operational events invented by
+# AskNone, never a Synthea encounter. PT-1001 to PT-1008 are written by hand; the rest of the register follows its stage.
+VISITS = {   # patient -> (visit_date, appointment_status, queue_note)
+    "PT-1001": (_when(2, 8), "Planned admission booked; the admission desk confirms the time", None),
+    "PT-1002": (_when(0, 11, 15), "Checked in at the OPD; waiting for the consultation", "Checked in for the 11:15 clinic (synthetic OPD system)."),
+    "PT-1003": (_when(-2, 8), "Currently admitted", None),
+    "PT-1004": (_when(3, 9, 30), "Follow-up visit booked", None),
+    "PT-1006": (_when(2, 10), "OPD appointment booked", None),
+    "PT-1007": (_when(1, 11), "Counselling appointment booked", None),
+    "PT-1008": (_when(-4, 8), "Currently admitted; discharge is being planned", None),
+}
+_VISIT_BY_STAGE = {2: (3, "OPD appointment booked"), 3: (0, "Checked in at the OPD; waiting for the consultation"), 4: (2, "Counselling appointment booked"),
+                   5: (4, "Planned admission booked; the admission desk confirms the time"), 6: (-1, "Currently admitted"),
+                   7: (-3, "Currently admitted; discharge is being planned"), 8: (6, "Follow-up visit booked")}
+
+
+def _visit(pid, stage):
+    if pid in VISITS or stage not in _VISIT_BY_STAGE:
+        return VISITS.get(pid)
+    days, status = _VISIT_BY_STAGE[stage]
+    return _when(days, 9 + int(pid[-2:]) % 3, 30), status, None
+
+
 def ops_facts(hospital_id: str, manifest: dict) -> list:
     """Operational facts for the domains this hospital serves from `synthetic_ops`. Rows:
     (patient, domain, field, value, unit, source_system, observed_at_iso, record_ref)."""
@@ -168,8 +205,7 @@ def ops_facts(hospital_id: str, manifest: dict) -> list:
     cheap = hospital_id.startswith("hospital-a")
     rows = []
     nightly = AS_OF.replace(hour=2, minute=0)                      # billing export run, 02:00 IST
-    for pid in DEMO_PATIENTS:
-        st = STAGES[pid]
+    for pid, st in sorted(stages(hospital_id).items()):
 
         def add(domain, field, value, unit=None, system=None, seen=None):
             rows.append((pid, domain, field, value, unit, system, _iso(seen), f"{system}:{pid}:{field}"))
@@ -206,7 +242,8 @@ def ops_facts(hospital_id: str, manifest: dict) -> list:
             add("insurance", "insurance_detail", detail, None, "synthetic_tpa_desk_export", seen)
             add("insurance", "insurance_missing_docs", docs, None, "synthetic_tpa_desk_export", seen)
         if "inpatient" in domains and st in (5, 6, 7):
-            seen = AS_OF - timedelta(minutes=rng.randrange(5, 60))
+            age = rng.randrange(5, 60)
+            seen = AS_OF - timedelta(minutes=min(age, 35) if hospital_id.startswith("hospital-cloud") else age)     # hosted demo: 85 minutes before this feed goes stale
             ward = rng.choice(["3A", "4B", "5C", "6A"])
             bed = {5: f"Bed reserved in Ward {ward}; admission desk confirms on arrival (synthetic ADT).",
                    6: f"Admitted to Ward {ward}, bed {rng.randrange(1, 30)} (synthetic ADT).",
@@ -215,13 +252,19 @@ def ops_facts(hospital_id: str, manifest: dict) -> list:
             if st == 5:
                 add("inpatient", "surgery_note", "Procedure slot requested; the OT schedule is confirmed by the surgical team (synthetic).",
                     None, "synthetic_ot_schedule", seen)
+        seen = AS_OF - timedelta(minutes=15)
+        if "visit" in domains:
+            for field, value in zip(("visit_date", "appointment_status", "queue_note"), _visit(pid, st) or ()):
+                if value:
+                    add("visit", field, value, None, "synthetic_opd_system", seen)
     return rows
 
 
 def generated_fhir(hospital_id: str, links: dict) -> list:
     """AskNone-generated FHIR R4 resources (origin 'asknone_ops') for Hospital B: today's appointments, current admissions and
     a pending test. `links` maps AskNone patient id -> Synthea patient id. Tagged so they are never mistaken for Synthea output."""
-    if not hospital_id.startswith("hospital-b"):
+    cloud = hospital_id.startswith("hospital-cloud")                # its admissions and bookings are operational facts: only the pending test
+    if not (cloud or hospital_id.startswith("hospital-b")):
         return []
     tag = {"system": "https://asknone.invalid/synthetic-origin", "code": "asknone_ops", "display": "AskNone-generated synthetic resource"}
     out = []
@@ -235,13 +278,13 @@ def generated_fhir(hospital_id: str, links: dict) -> list:
              "PT-1007": ("booked", (AS_OF + timedelta(days=1)).replace(hour=11, minute=0)),
              "PT-1004": ("booked", (AS_OF + timedelta(days=3)).replace(hour=9, minute=30))}
     for pid, (status, start) in appts.items():
-        if pid in links:
+        if pid in links and not cloud:
             res("Appointment", f"asknone-appt-{pid}", pid, {"status": status, "start": start.isoformat(),
                 "end": (start + timedelta(minutes=20)).isoformat(),
                 "participant": [{"actor": {"reference": f"Patient/{links[pid]}"}, "status": "accepted"}]})
     admits = {"PT-1003": 2, "PT-1008": 4}                         # days since admission: stages 6 and 7 only (stage 5 is not yet admitted)
     for pid, days in admits.items():
-        if pid in links:
+        if pid in links and not cloud:
             res("Encounter", f"asknone-adm-{pid}", pid, {"status": "in-progress",
                 "class": {"system": "http://terminology.hl7.org/CodeSystem/v3-ActCode", "code": "IMP"},
                 "subject": {"reference": f"Patient/{links[pid]}"},

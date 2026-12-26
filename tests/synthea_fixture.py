@@ -80,3 +80,63 @@ def write(folder, n=10, broken=None, broken_index=0) -> Path:
 
 
 AS_OF_AGES = {i: date(2026, 12, 15).year - int(BIRTHS[i][:4]) for i in range(len(BIRTHS))}
+
+
+# ---------------------------------------------------------------------------------------------------------------- the hosted demo's cohort (ADR-021)
+SNOMED, ADA, LOINC, RXNORM = "http://snomed.info/sct", "http://www.ada.org/cdt", "http://loinc.org", "http://www.nlm.nih.gov/research/umls/rxnorm"
+WORDS = {"Fixture check (x)": "Check-up", "Fixture pressure (x)": "High blood pressure", "Fixture pollen (x)": "Grass pollen", "Fixture social (x)": "!social",
+         "Fixture scan (x)": "Chest X-ray"}
+PIN = {"dataset_id": "asknone-synthea-2026-12-15.1", "synthea": {"version": "fixture"}}
+
+
+def labels() -> dict:
+    from synthetic_env.curate import term_key
+    return {term_key(k): v for k, v in WORDS.items()}
+
+
+def _coded(system, text):
+    return {"coding": [{"system": system, "code": "0000", "display": text}], "text": text}
+
+
+def cohort_bundle(n, pid, extra=()):
+    """One invented patient under a cohort id, with everything the curation must keep, reword or leave out."""
+    who, subj, enc = f"Kin{chr(97 + n)}{n}", {"reference": f"urn:uuid:{pid}"}, {"reference": f"urn:uuid:e-{pid}"}
+    at, cat = "2026-03-10T09:00:00+05:30", lambda c: [{"coding": [{"code": c}]}]
+    rs = [{"resourceType": "Patient", "id": pid, "birthDate": f"19{50 + n}-06-01", "gender": "female" if n % 2 else "male", "name": [{"family": f"Fixfam{chr(97 + n)}7", "given": [who]}],
+           "address": [{"line": ["1 Secret Street"]}], "telecom": [{"value": "555-0000"}], "identifier": [{"system": "http://hl7.org/fhir/sid/us-ssn", "value": "999-00-0000"}]},
+          {"resourceType": "Encounter", "id": f"e-{pid}", "identifier": [{"system": SYNTHEA, "value": pid}], "status": "finished", "class": {"code": "AMB"}, "subject": subj,
+           "type": [_coded(SNOMED, "Fixture check (x)")], "period": {"start": at, "end": at}, "serviceProvider": {"display": "A REAL HOSPITAL"},
+           "participant": [{"individual": {"display": "Dr. Provider"}}]},
+          {"resourceType": "Condition", "id": f"c-{pid}", "subject": subj, "encounter": enc, "code": _coded(SNOMED, "Fixture pressure (x)"), "onsetDateTime": at,
+           "clinicalStatus": {"coding": [{"code": "active"}]}},
+          {"resourceType": "Condition", "id": f"s-{pid}", "subject": subj, "encounter": enc, "code": _coded(SNOMED, "Fixture social (x)"), "onsetDateTime": at},
+          {"resourceType": "AllergyIntolerance", "id": f"a-{pid}", "patient": subj, "code": _coded(SNOMED, "Fixture pollen (x)"), "category": ["environment"], "criticality": "low"},
+          {"resourceType": "Medication", "id": f"m-{pid}", "code": _coded(RXNORM, "Fixtamol 10 MG Oral Tablet")},
+          {"resourceType": "MedicationRequest", "id": f"r-{pid}", "subject": subj, "encounter": enc, "status": "active", "authoredOn": at, "medicationReference": {"reference": f"urn:uuid:m-{pid}"},
+           "dosageInstruction": [{"timing": {"repeat": {"frequency": 2, "period": 1, "periodUnit": "d"}}, "doseAndRate": [{"doseQuantity": {"value": 1}}]}]},
+          {"resourceType": "Observation", "id": f"o-{pid}", "status": "final", "subject": subj, "encounter": enc, "category": cat("vital-signs"), "code": _coded(LOINC, "Fixture weight"),
+           "effectiveDateTime": at, "valueQuantity": {"value": 70.126, "unit": "kg", "system": "http://unitsofmeasure.org", "code": "kg"}},
+          {"resourceType": "Observation", "id": f"q-{pid}", "status": "final", "subject": subj, "encounter": enc, "category": cat("survey"), "code": _coded(LOINC, "Fixture questionnaire"),
+           "effectiveDateTime": at, "valueQuantity": {"value": 9, "unit": "{score}", "system": "http://unitsofmeasure.org"}},
+          {"resourceType": "DiagnosticReport", "id": f"l-{pid}", "status": "final", "subject": subj, "encounter": enc, "category": cat("LAB"), "code": _coded(LOINC, "Fixture panel"),
+           "effectiveDateTime": at, "issued": at, "result": [{"reference": f"urn:uuid:o-{pid}"}, {"reference": f"urn:uuid:q-{pid}"}]},
+          {"resourceType": "DiagnosticReport", "id": f"n-{pid}", "status": "final", "subject": subj, "category": cat("34117-2"), "effectiveDateTime": at, "presentedForm": [{"data": "bm90ZQ=="}]},
+          {"resourceType": "Procedure", "id": f"p-{pid}", "status": "completed", "subject": subj, "encounter": enc, "code": _coded(SNOMED, "Fixture scan (x)"), "performedPeriod": {"start": at, "end": at}},
+          {"resourceType": "Procedure", "id": f"d-{pid}", "status": "completed", "subject": subj, "encounter": enc, "code": _coded(ADA, "Fixture dental code"), "performedPeriod": {"start": at, "end": at}},
+          {"resourceType": "Immunization", "id": f"i-{pid}", "status": "completed", "patient": subj, "encounter": enc, "vaccineCode": _coded("http://hl7.org/fhir/sid/cvx", "Fixture vaccine"), "occurrenceDateTime": at},
+          *extra]
+    return {"resourceType": "Bundle", "type": "transaction", "entry": [{"fullUrl": f"urn:uuid:{r['id']}", "resource": r} for r in rs]}
+
+
+def write_cohort(folder, extra=()) -> Path:
+    from synthetic_env.curate import load_cohort
+    folder = Path(folder)
+    folder.mkdir(parents=True, exist_ok=True)
+    for n, x in enumerate(load_cohort()["patients"].values()):
+        (folder / f"{x['synthea_id']}.json").write_text(json.dumps(cohort_bundle(n, x["synthea_id"], extra if n == 0 else ())), encoding="utf-8")
+    return folder
+
+
+def build_cohort_source(out, folder, **kw) -> dict:
+    from synthetic_env import build
+    return build.build_source("hospital-cloud-demo", out, fhir_dir=write_cohort(folder, **kw), synthea_pin=PIN, labels=labels())

@@ -108,3 +108,11 @@ The full gate is in the plan §G.12.
 - **The synthetic source is read-only and tenant-bound.** Adapters open it with `mode=ro`. A source built for another hospital is refused. A cross-patient FHIR record fails the whole domain closed.
 - **No LLM path.** The dataset tooling and the synthetic adapters cannot import an LLM module or `asknone_hospital.mimic` (static test). No dataset is sent to any external provider.
 - **Unconfirmed sources** (SPARCS, NidaanKosha-100k): nothing is downloaded or processed until their terms are verified (`DATASET_GOVERNANCE.md`).
+
+## Hosted synthetic demo (23 Dec 2026, ADR-019)
+
+- **Access gate:** no page, stream or file is served without an access account. Passwords are stored as scrypt hashes in server settings. The cookie is signed, `HttpOnly`, `Secure`, `SameSite=Lax` and lasts 12 hours. 8 failures from one address in 10 minutes block it. The app verifies the cookie again before drawing anything.
+- **Roles:** only `operator` accounts reach the control panel and the one-time codes. The service checks the role, not only the screen.
+- **Fail closed:** the app refuses to start on any setting outside the demo configuration, and on any database without the demo marker.
+- **Clinical histories (ADR-021):** synthetic, staff-only. `StaffScope.clinical_record` applies the same permission and team rule as the patient record and audits the read. The family chat and every module that can call Claude cannot reach it (static test).
+- **Limits:** cookies cannot be revoked one by one; failure counts are in memory; visitors can type anything, so tell them not to enter real details. Synthetic data only.

@@ -180,7 +180,7 @@ def main():
         ops = browser.new_context(viewport={"width": 1400, "height": 1000}).new_page()
         ops.goto(URL)
         expect(ops.get_by_text("Sign in to AskNone").first).to_be_visible(timeout=60000)
-        ops.get_by_role("button", name="Hospital staff: internal console (not authenticated)").click()
+        ops.get_by_role("button", name="Hospital staff: internal console (staff sign-in required)").click()
         settle(ops)
         ops.get_by_text("🔑 Demo sign-in codes (operator)").first.click()
         settle(ops)

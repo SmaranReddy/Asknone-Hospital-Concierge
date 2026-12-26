@@ -35,3 +35,7 @@ tools/synthea/*.jar
 
 # pilot run transcripts (mock data, local only)
 pilot_runs/
+
+# Hosted demo: real settings, and backups copied off the server
+deploy/.env
+/backups/

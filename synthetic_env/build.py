@@ -12,7 +12,7 @@ from pathlib import Path
 from asknone_hospital import hospital_config
 from asknone_hospital.seed import DEMO_PATIENTS as SEED_PATIENTS
 
-from . import fhir_import, manifests, operational
+from . import curate, fhir_import, manifests, operational
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT_DIR = ROOT / "data" / "synthetic" / "sources"
@@ -43,7 +43,19 @@ def manifest_for(hospital_id: str):
     return hospital_config.load(manifests.path_for(hospital_id))
 
 
-def build_source(hospital_id: str, out_path=None, fhir_dir=None, synthea_pin=None) -> dict:
+def _paired(records, report):
+    """Hospital B: each AskNone seed patient is paired by age with a Synthea patient; encounter and report records only."""
+    linked, unmatched = fhir_import.link_patients(records, demo_ages(), operational.STAGES, operational.AS_OF, TOLERANCE_YEARS)
+    report["unmatched"] = unmatched
+    report["links"] = {pid: {"synthea_patient": rec.patient_id, "synthea_age": rec.age_at(operational.AS_OF),
+                             "asknone_age": demo_ages()[pid]} for pid, rec in sorted(linked.items())}
+    basis = f"age-matched synthetic pairing (|age difference| <= {TOLERANCE_YEARS} y at {operational.AS_OF.date()})"
+    served = [(f"Patient/{rec.patient_id}", r) for rec in records for rtype in fhir_import.SERVED       # every Synthea patient, linked or not
+              for r in rec.resources.get(rtype, [])]                                                    # (isolation is testable)
+    return {pid: rec.patient_id for pid, rec in linked.items()}, basis, served
+
+
+def build_source(hospital_id: str, out_path=None, fhir_dir=None, synthea_pin=None, cohort=None, labels=None) -> dict:
     cfg = manifest_for(hospital_id)
     raw = cfg.raw
     adapters = {d: p.adapter for d, p in cfg.data_domains.items()}
@@ -65,20 +77,19 @@ def build_source(hospital_id: str, out_path=None, fhir_dir=None, synthea_pin=Non
                 raise ValueError(f"{hospital_id} serves domains from synthea_fhir_r4: a Synthea FHIR directory is required")
             records, problems, stats = fhir_import.load(fhir_dir)
             report["fhir_problems"], report["fhir_stats"] = problems, stats
-            linked, unmatched = fhir_import.link_patients(records, demo_ages(), operational.STAGES, operational.AS_OF, TOLERANCE_YEARS)
-            report["unmatched"] = unmatched
-            links = {pid: rec.patient_id for pid, rec in linked.items()}
-            report["links"] = {pid: {"synthea_patient": rec.patient_id, "synthea_age": rec.age_at(operational.AS_OF),
-                                     "asknone_age": demo_ages()[pid]} for pid, rec in sorted(linked.items())}
-            basis = f"age-matched synthetic pairing (|age difference| <= {TOLERANCE_YEARS} y at {operational.AS_OF.date()})"
+            if hospital_id in manifests.HOSTED:              # chosen patients, reduced records (curate.py)
+                cohort = cohort or curate.load_cohort()
+                curated, report["curation"] = curate.curate(records, cohort, synthea_pin and synthea_pin["dataset_id"], labels)
+                links = {pid: x["synthea_id"] for pid, x in cohort["patients"].items()}
+                meta["patients"] = str(len(links))
+                basis = f"chosen from {cohort['dataset_id']} (synthetic_env/cohort.json)"
+                served = [(f"Patient/{links[pid]}", r) for pid, rs in sorted(curated.items()) for r in rs]
+            else:
+                links, basis, served = _paired(records, report)
             for pid in sorted(links):
                 con.execute("INSERT INTO patient_links VALUES (?,?,?)", (pid, f"Patient/{links[pid]}", basis))
-            for rec in records:                                  # every Synthea patient, linked or not (isolation is testable)
-                ref = f"Patient/{rec.patient_id}"
-                for rtype in fhir_import.SERVED:
-                    for r in rec.resources.get(rtype, []):
-                        con.execute("INSERT INTO fhir_resources VALUES (?,?,?,?,?)",
-                                    (rtype, r["id"], ref, "synthea", json.dumps(r, sort_keys=True, separators=(",", ":"))))
+            con.executemany("INSERT INTO fhir_resources VALUES (?,?,?,?,?)",
+                            [(r["resourceType"], r["id"], ref, "synthea", json.dumps(r, sort_keys=True, separators=(",", ":"))) for ref, r in served])
             for rtype, rid, ref, origin, r in operational.generated_fhir(hospital_id, links):
                 con.execute("INSERT INTO fhir_resources VALUES (?,?,?,?,?)",
                             (rtype, rid, ref, origin, json.dumps(r, sort_keys=True, separators=(",", ":"))))

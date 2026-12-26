@@ -20,6 +20,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
 
+from .. import clinical_record
 from . import delegations, settings
 from .otp import is_fabricated_number
 from .phone import InvalidPhone, normalise_phone
@@ -114,7 +115,12 @@ class DemoRegistryResolver(PatientIdentityResolver):
 
     def identifiers(self, patient_id: str) -> Optional[tuple]:
         e = next((e for e in self.entries if e["patient_id"] == patient_id), None)
-        return (str(e["member_id"]), str(e["birth_date"])) if e and e["member_id"] and e["birth_date"] else None
+        if not e or not e["member_id"]:
+            return None
+        born = e["birth_date"]
+        if clinical_record.available(self.store):             # Synthea-backed patients: the date on their own record, or nobody passes
+            born = clinical_record.birth_date(self.store.hospital.hospital_id, patient_id)
+        return (str(e["member_id"]), str(born)) if born else None
 
     def resolve(self, phone_e164: str, now=None) -> Resolution:
         own = [e for e in self.entries if e["phone"] == phone_e164]

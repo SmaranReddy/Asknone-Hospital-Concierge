@@ -344,6 +344,8 @@ class Store:
                 con.execute(f"ALTER TABLE {table} ADD COLUMN {col} {decl}")
 
     def seed_patients(self):
+        if self.deployment_meta().get("patient_source"):                # this database's patients come from a dataset (ADR-021): never mix in
+            return                                                      # the prototype's own sample patients
         now = self._ts()
         seeds = (DEMO_PATIENTS, PATIENT_FACTS, SEED_CONTENT, SEED_FOLLOWUPS, SEED_PRESCRIPTIONS)
         if os.environ.get("ASKNONE_SEED_DATES_TODAY") == "1":           # a pilot: the story's "today" is the day of seeding (seed.py)
@@ -1289,6 +1291,8 @@ class Store:
         return [dict(r) for r in rows]
 
     def reset_demo_data(self):
+        if self.deployment_meta().get("patient_source"):
+            raise RuntimeError("this database is reset from its baseline (scripts/demo_env.py reset), not from the sample patients")
         with self.connect() as con:
             for t in ("audit_events", "messages", "handoffs", "conversations", "clinical_content", "prescriptions", "followups",
                       "prep_items", "patient_facts", "slots", "patients"):

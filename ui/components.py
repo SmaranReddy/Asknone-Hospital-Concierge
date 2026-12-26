@@ -8,6 +8,7 @@ import html
 from datetime import date, datetime, time, timezone
 from typing import Iterable, Optional
 
+from asknone_hospital import public_demo
 from asknone_hospital.scheduling import IST, to_local
 
 from .i18n import t
@@ -249,7 +250,7 @@ def ai_status(llm: dict) -> tuple:
     - whether the latest reply was AI-worded comes from the reply writer's OWN last outcome;
     - an output that arrived but was not used (failed AskNone's checks; the rules decided) is a neutral note, never red."""
     if not llm.get("enabled"):
-        return "off", "Claude AI is OFF (ASKNONE_USE_LLM is not 1): every reply is a fixed, rule-decided template."
+        return "off", ("Claude AI is off" if public_demo.requested() else "Claude AI is OFF (ASKNONE_USE_LLM is not 1)") + ": every reply is a fixed, rule-decided template."
     models = f"understanding: {llm.get('fast_model')} · wording: {llm.get('model')}"
     if not llm.get("ok") and not llm.get("failed") and not llm.get("rejected"):
         return "idle", f"Claude AI is ON ({models}). No call yet in this server process."

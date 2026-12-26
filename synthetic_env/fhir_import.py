@@ -10,7 +10,7 @@ from datetime import date, datetime
 from pathlib import Path
 
 KEEP = ("Encounter", "DiagnosticReport", "Observation", "Claim", "ExplanationOfBenefit", "Coverage", "Condition",
-        "MedicationRequest", "Procedure")
+        "MedicationRequest", "Procedure", "AllergyIntolerance", "Immunization")
 SERVED = ("Encounter", "DiagnosticReport")         # copied into the hospital source (the adapter reads these)
 
 
@@ -21,6 +21,8 @@ class PatientRecord:
     gender: str
     file: str
     resources: dict = field(default_factory=dict)  # type -> [resource]
+    patient: dict = field(default_factory=dict)    # the Patient resource
+    medications: dict = field(default_factory=dict)  # Medication id -> code (some requests refer to one)
 
     def age_at(self, when: datetime) -> int:
         d = when.date()
@@ -58,7 +60,7 @@ def load(fhir_dir) -> tuple:
         except ValueError:
             problems.append(f"{path.name}: Patient without a valid birthDate; bundle excluded")
             continue
-        rec = PatientRecord(str(p.get("id")), birth, str(p.get("gender") or "unknown"), path.name)
+        rec = PatientRecord(str(p.get("id")), birth, str(p.get("gender") or "unknown"), path.name, patient=p)
         for r in resources:
             rtype, rid = r.get("resourceType"), r.get("id")
             stats["resources"] += 1
@@ -68,6 +70,8 @@ def load(fhir_dir) -> tuple:
                 problems.append(f"{path.name}: duplicate {rtype}/{rid} (also in {seen_ids[key]})")
                 continue
             seen_ids[key] = path.name
+            if rtype == "Medication":
+                rec.medications[str(rid)] = r.get("code")
             if rtype in KEEP:
                 rec.resources.setdefault(rtype, []).append(r)
         records.append(rec)

@@ -83,3 +83,10 @@ When the production schema is built, replace this section with the real schema a
 
 - The application database schema is **unchanged** by this work.
 - The scratch databases that `environment.prepare` creates hold roster rows with `source = 'synthetic_roster'`.
+
+Added 23 Dec 2026 (ADR-019), hosted demo databases only:
+
+- `demo_runs`: one row per scenario run (scenario, patient, conversation, step, status, request ids, step log). Created on first use by `demo_control.py`. It holds no code or token.
+- `deployment_meta` keys `demo_environment` (marker that reset and restore require), `simulated_time` (the clock) and `demo_reset_at`.
+
+Added 25 Dec 2026 (ADR-021), no table changed: `deployment_meta` keys `patient_source` (the Synthea dataset the patients come from; a database that has it never receives the sample patients) and the digest of the source file it was built from (a restore from other data is refused). In the hosted demo's source, `fhir_resources` holds the curated histories of all 20 patients, and `source_meta` holds the kept and left-out counts.

@@ -182,6 +182,24 @@ CSS = """
 .an-lp-foot h5 { margin:0 0 .7rem 0 !important; font-size:.85rem; font-weight:600; color:#14231d; } .an-lp-foot span { display:block; margin:.35rem 0; font-weight:300; }
 .an-lp-legal { padding:0 3rem 2.5rem 3rem; font-size:.74rem; color:#8b9993; }
 @media (max-width: 900px) { .an-lp-stats, .an-lp-quotes, .an-lp-safe, .an-lp-grid4, .an-lp-two, .an-lp-foot { grid-template-columns:1fr 1fr; } .an-lp-hero h1 { font-size:2.2rem; } .an-lp-links { display:none; } }
+/* phones: one column, the demo buttons side by side, and room under the hero text for the chat card */
+@media (max-width: 640px) {
+  .st-key-demo-bar { padding:.45rem 1.2rem; } .st-key-demo-bar [data-testid="stMarkdownContainer"] { margin-bottom:0; }
+  .st-key-demo-bar [data-testid="stHorizontalBlock"] { flex-direction:row; flex-wrap:wrap; gap:.5rem; }
+  .st-key-demo-bar [data-testid="stColumn"] { flex:1 1 0; min-width:0; width:auto; }
+  .st-key-demo-bar [data-testid="stColumn"]:first-child { flex:1 1 100%; }
+  .an-lp-nav { padding:0 1.2rem; height:68px; } .an-lp-user { display:none; } .an-lp-nav .an-btn { white-space:nowrap; padding:.6rem 1.1rem; }
+  .an-lp-hero-inner { padding:2rem 1.2rem 17rem 1.2rem; } .an-lp-hero h1 { font-size:2rem; }
+  .st-key-model-widget-collapsed { left:16px; right:16px; width:auto; }
+  .st-key-model-widget [data-testid="stHorizontalBlock"]:has(.an-wtitle) { flex-direction:row; flex-wrap:nowrap; gap:.4rem; align-items:center; }
+  .st-key-model-widget [data-testid="stHorizontalBlock"]:has(.an-wtitle) > [data-testid="stColumn"] { min-width:0; width:auto; flex:0 0 auto; }
+  .st-key-model-widget [data-testid="stHorizontalBlock"]:has(.an-wtitle) > [data-testid="stColumn"]:first-child { flex:1 1 auto; }
+  .an-lp-two, .an-lp-grid4, .an-lp-quotes, .an-lp-safe { grid-template-columns:minmax(0,1fr); }
+  .an-lp-sec { padding:2.5rem 1.2rem; } .an-lp-sec h2 { font-size:1.6rem; }
+  .an-lp-logos { padding-left:1.2rem; padding-right:1.2rem; } .an-lp-mock { padding-left:1.2rem; padding-right:1.2rem; }
+  .an-lp-final { width:calc(100% - 2.4rem); padding:2rem 1.2rem; } .an-lp-final h2 { font-size:1.6rem; }
+  .an-lp-foot { padding:2.5rem 1.2rem 1.5rem 1.2rem; } .an-lp-legal { padding:0 1.2rem 2.5rem 1.2rem; }
+}
 
 /* customer picker (first screen) */
 .st-key-pick-card { max-width:520px; margin:12vh auto 0 auto; padding:2rem 2rem 1.6rem 2rem; background:#fff; border:1px solid #e3ebe7; border-radius:28px;
@@ -564,7 +582,7 @@ ESC_TO_SITE = ("<script>try { var d = window.parent.document; if (d.__anEsc) d.r
                " d.addEventListener('keydown', d.__anEsc); } catch (e) {}</script>")
 
 
-def render(store, patient, ensure_conversation, send, go_fullscreen, sign_out, sign_in, embed=False, chat_first=False) -> None:
+def render(store, patient, ensure_conversation, send, go_fullscreen, sign_out, sign_in, embed=False, chat_first=False, on_control=None) -> None:
     """store: the signed-in patient's PatientScope (None for a visitor). patient: that patient's record, from the scope."""
     st.markdown(f"<style>@import url('https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700&display=swap'); {CSS}</style>", unsafe_allow_html=True)
     is_open = st.session_state.get("widget_open", False)
@@ -575,7 +593,8 @@ def render(store, patient, ensure_conversation, send, go_fullscreen, sign_out, s
         is_open = True
     else:
         with st.container(key="demo-bar"):
-            c1, c2 = st.columns([5, 1], vertical_alignment="center")
+            control = on_control if patient is None else None      # presenter only, and never inside a patient session
+            c1, *c0, c2 = st.columns([4, 1, 1] if control else [5, 1], vertical_alignment="center")
             who = (f"Demo only · signed in as <b>{html.escape(patient['name'])}</b>"
                    + (f" · <b>{html.escape(auth_settings.DEMO_NOTICE)}</b>" if auth_settings.is_demo() else "") if patient
                    else "Demo only · browsing as a visitor (no patient records)")
@@ -584,6 +603,8 @@ def render(store, patient, ensure_conversation, send, go_fullscreen, sign_out, s
                 sign_out()
             if not patient and c2.button("Sign in", key="sign_in", width="stretch"):
                 sign_in()
+            if control and c0[0].button("Demo control", key="open_demo_control", width="stretch"):
+                control()
             feedback.render("landing", "landing")
         top, rest = _lp_html(first_name(patient) if patient else "", patient["name"] if patient else "")
         with st.container(key="lp-top"):          # nav + video hero; the collapsed chat card sits over the video and scrolls with it

@@ -506,3 +506,53 @@ Record every significant technical decision here: what was decided, why, and wha
   - Someone with a signed-in session can use up the hourly attempts and send the real patient to staff for up to an hour.
   - The details are synthetic (`identity.DEMO_ACCOUNTS`). Which details to use, where they come from and the limits are hospital decisions. Without a source the check fails closed.
   - The Hindi wording has not been reviewed by a native speaker.
+
+## ADR-019: Hosted synthetic demonstration: one server, an access gate and a presenter's control panel
+
+- **Status:** Accepted (2026-12-23), demonstrations only. Built and tested locally; not deployed.
+- **Problem:** Show the real application to hospitals from an iPad, over a public address, with data that survives restarts and can be reset between meetings. Demo sign-in alone cannot face the internet: its accounts are listed on screen. Simulated feeds also go stale 78 minutes after the clock starts, and the clock was fixed when the process started.
+- **Options considered:** (a) FastAPI and PostgreSQL: no demo needs them, ADR-014 still holds; (b) `ASKNONE_ENV=production`: refuses synthetic adapters, rightly, and must keep doing so; (c) HTTP basic authentication: no sign-out or roles, and unreliable for Safari WebSockets; (d) **the existing app and worker in Docker Compose, behind Caddy and a small cookie gate. Chosen.**
+- **Decision:**
+  - `ASKNONE_PUBLIC_DEMO=1` marks the deployment. Start-up then refuses any configuration that is not this exact demo (`public_demo.problems`): synthetic manifest and marked database, strong separate secrets, no code in the logs, no picker, both Claude caps.
+  - **Two locks.** The gate (`scripts/demo_gate.py`) checks every request, and the app verifies the same signed cookie before it draws anything. Staff and patient sign-in stay unchanged behind it. Roles: `operator` and `guest`.
+  - **The clock lives in the database** (`deployment_meta.simulated_time`), so app and worker agree without a restart. A reset copies the untouched baseline back and starts a new clock. No timestamp in the data is rewritten.
+  - A lock file shared by worker tick, page escalation, reset and restore stops an old clock from escalating a new baseline. A second lock allows one worker.
+  - **Scenarios act through the real services** (`demo_control.py`): one-time-code sign-in, `PatientScope`, `StaffScope`. Each step checks its result in the database before it is shown as done. Steps are audited as simulated.
+- **Consequences:**
+  - One shared hospital: a reset affects every viewer.
+  - The presenter can read all demo codes. That is acceptable only because every account is invented.
+  - This says nothing about production readiness. ADR-014 is unchanged.
+
+## ADR-020: The hosted demo uses only AskNone-generated data and Always Free hosting
+
+- **Status:** Data source superseded by ADR-021 (2026-12-25); hosting still applies. Accepted 2026-12-23, project owner. Changes ADR-019's data source and hosting. Not deployed.
+- **Problem:** ADR-019 needed a paid server and an upload of a Synthea-derived file. The owner allows neither.
+- **Options considered:** (a) strip the Synthea rows from Hospital B's file: easy to get wrong, and leaves its links and labels; (b) switch Hospital B to other adapters: breaks the local environment; (c) **a separate fictional hospital served only by AskNone's generator, built on the server. Chosen.**
+- **Decision:**
+  - `hospital-cloud-demo` copies Hospital B's invented teams and targets, but serves visit and diagnostics from `synthetic_ops`. It is defined in `manifests.HOSTED`, outside `HOSPITALS`, so the A/B tooling never sees it.
+  - `demo_env.py init` generates the source itself. The compose file mounts no dataset.
+  - The start-up guard refuses the Synthea adapter and any source with FHIR or Synthea content. `pack_demo.py` uploads an allowlist.
+  - Host: one Oracle Always Free A1 (ARM64) server, never upgraded to Pay As You Go, with an `sslip.io` name.
+- **Consequences:**
+  - The hosted demo no longer shows the FHIR adapter. That stays a local demonstration.
+  - Free hosting has no guarantee: capacity may be missing, and Oracle may reclaim an idle server. Data can be regenerated in seconds, and backups can be copied off.
+
+- **Update, 25 Dec 2026 (gate limits, Quick Tunnel):** behind a tunnel every visitor had one address, so one person's wrong passwords locked out all. Caddy now passes the visitor address to the gate in `X-Demo-Client`, taken from `Cf-Connecting-Ip` only when the sender is in `TRUSTED_PROXY` (default: nobody). Limits are per visitor and account, per visitor, and in total. Attempts are counted before the password check, so parallel guesses cannot pass, and one account's sign-in no longer clears another's count. Trade-off: about 100 wrong passwords from several addresses can still pause new sign-ins for up to 10 minutes. Accepted, because removing the total would remove the bound on guessing.
+- **Update, 25 Dec 2026 (first screen):** past the gate, everybody now lands on the AskNone front page instead of the sign-in card (visitors) or the dark control panel (presenter). Presenters open the panel with one button, or `?view=app`; the URL only picks a screen, every role and session check is unchanged. Streamlit shows its own placeholder and controls before `app.py` runs, so the image build puts an AskNone loading screen in Streamlit's `index.html` (`scripts/demo_loading_page.py`; the build fails if a new version no longer fits). Rejected: another frontend framework, since the page already existed and only the starting view was wrong. The minimum access password is 8 characters for the temporary demo (owner's request); use 14 or more on a server that stays up.
+
+## ADR-021: The hosted demo runs on Synthea-backed patients
+
+- **Status:** Accepted (2026-12-25, project owner's request). Replaces ADR-020's data source.
+- **Problem:** the hosted demo showed eight hand-written patients with no medical history. The owner asked for the existing Synthea dataset to be the clinical foundation of the demo people actually open, with no silent fallback to invented patients.
+- **Options considered:** (a) import the clinical rows into AskNone's own database: needs a migration, and a reset could lose or duplicate them; (b) pair the old invented names with Synthea records by age, as Hospital B does: the name and the history would describe different people; (c) **make the patients the Synthea people, and extend the existing read-only per-hospital source. Chosen.**
+- **Decision:**
+  - `synthetic_env/cohort.json` names 20 of the 40 patients. `curate.py` writes a reduced copy of their records into the source that already serves insurance, billing and beds. Dataset ids, links and dates are kept. The original dataset is only read.
+  - `asknone_hospital/clinical_record.py` reads it, fail-closed, through `StaffScope.clinical_record` (same rule as the patient record, audited). The family chat, `PatientScope` and every module that can call Claude cannot reach it (static test).
+  - A database records where its patients come from (`deployment_meta.patient_source`) before first use, so the prototype's sample patients never enter it.
+  - `demo_env.py init` checks the supplied file with the full validator, installs a copy, and builds the baseline. Missing or incomplete data stops the start with the command that fixes it. A database built from other data is kept under another name, never deleted.
+  - Operational facts (stage, admission, bed, insurance, bill, requests) stay AskNone's own, and the screens keep the two apart.
+  - SNOMED CT and ICD-10 text is replaced by our own wording, and ADA codes, copyrighted questionnaires, social history, notes, names of real hospitals and costs are left out. A term nobody has reviewed fails the build.
+- **Consequences:**
+  - The dataset is not in Git, the image or the upload package. Whoever runs the demo builds it (same pinned Synthea release, same digest) or receives the file.
+  - ADR-020 said no Synthea-derived file may go to a server. This decision covers the owner's PC, with or without the tunnel. **Copying the file to a rented server needs the owner's explicit confirmation first.**
+  - The histories are American: names, vaccines and medicines follow Synthea's US model.

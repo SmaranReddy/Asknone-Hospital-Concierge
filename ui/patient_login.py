@@ -8,6 +8,7 @@ import os
 
 import streamlit as st
 
+from asknone_hospital import public_demo
 from asknone_hospital.auth import settings
 from asknone_hospital.auth.phone import mask_phone
 
@@ -20,6 +21,8 @@ SENT_DEMO = ("If this number is registered, a 6-digit code has been issued to th
 
 
 def _sent_text() -> str:
+    if public_demo.requested():
+        return SENT_DEMO.replace("the local demo operator", "the presenter")
     return SENT_DEMO if settings.is_demo() else SENT
 REQUEST_ERRORS = {
     "invalid_phone": "Please enter a valid mobile number with its country code, for example +91 98765 43210.",
@@ -65,14 +68,14 @@ def _request(auth, phone_input):
             st.session_state.update(login_step="code", login_phone=out.phone)
 
 
-def render(auth, auth_error, on_signed_in, on_visitor, on_staff=None) -> None:
+def render(auth, auth_error, on_signed_in, on_visitor, on_staff=None, on_control=None) -> None:
     from .landing import CSS
     st.markdown(f"<style>{CSS}</style><div class='an-landing an-select'></div>", unsafe_allow_html=True)
     with st.container(key="pick-card"):
         st.markdown("<div class='an-pick-brand'><div class='an-lp-mark'>Ax</div>AskNone</div>"
                     "<div class='an-pick-h'>Sign in to AskNone</div>"
                     "<div class='an-pick-p'>Use the mobile number registered with the hospital. "
-                    + ("In demo mode no text message is sent: the local demo operator gives you the one-time code."
+                    + ("In demo mode no text message is sent: the " + ("presenter" if public_demo.requested() else "local demo operator") + " gives you the one-time code."
                        if settings.is_demo() else "We will text you a one-time code.") + "</div>",
                     unsafe_allow_html=True)
         if auth is None:
@@ -81,7 +84,8 @@ def render(auth, auth_error, on_signed_in, on_visitor, on_staff=None) -> None:
         else:
             if settings.is_demo():
                 st.warning(f"**{settings.DEMO_NOTICE}**  \nNo text message is sent. Use one of the preconfigured demo numbers; the "
-                           "one-time code is shown only to the local demo operator (server console or the demo-operator panel), "
+                           "one-time code is shown only to "
+                           + ("the presenter" if public_demo.requested() else "the local demo operator (server console or the demo-operator panel)") + ", "
                            "never on this page. You still have to type it here.")
             if st.session_state.get("login_error"):
                 st.error(st.session_state["login_error"])
@@ -96,9 +100,11 @@ def render(auth, auth_error, on_signed_in, on_visitor, on_staff=None) -> None:
         st.markdown("---")
         if st.button("Continue as a visitor (no patient records)", key="pick_visitor", width="stretch"):
             on_visitor()
-        if on_staff is not None and st.button("Hospital staff: internal console (not authenticated)", key="open_staff_console",
+        if on_staff is not None and st.button("Hospital staff: internal console (staff sign-in required)", key="open_staff_console",
                                               width="stretch"):
             on_staff()
+        if on_control is not None and st.button("Demo control panel (presenter)", key="open_demo_control", width="stretch"):
+            on_control()
 
 
 def _phone_step(auth):
@@ -142,8 +148,7 @@ def _demo_picker(auth, on_signed_in):
     """DEMO ONLY (ASKNONE_DEMO_PICKER=1; production refuses it): pick one of the eight synthetic patients from a list. The session is a normal one (auth.demo_sign_in): same audit
     record and PatientScope, but no code, so testers can switch patients as often as they like."""
     from asknone_hospital.auth.identity import DEMO_ACCOUNTS
-    from asknone_hospital.seed import DEMO_PATIENTS
-    people = {p["id"]: p for p in DEMO_PATIENTS}
+    people = {p["id"]: p for p in auth.store.list_patients()}
     from asknone_hospital.constants import JOURNEY_STAGES
     options = {f"{a['patient_id']} · {people[a['patient_id']]['name']} · stage {people[a['patient_id']]['stage']}: "
                f"{JOURNEY_STAGES[people[a['patient_id']]['stage'] - 1]}": a for a in DEMO_ACCOUNTS if a["patient_id"] in people}

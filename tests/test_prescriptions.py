@@ -12,7 +12,7 @@ import unittest
 from datetime import datetime, timezone
 from unittest import mock
 
-from asknone_hospital import nlu, seed
+from asknone_hospital import nlu, scheduling, seed
 from asknone_hospital.auth import runtime as auth_runtime
 from asknone_hospital.auth.delegations import create_delegation
 from asknone_hospital.auth.scope import AccessDenied, PatientScope
@@ -60,10 +60,10 @@ class Storage(unittest.TestCase):
         self.assertIn("STOPPED", statuses)
 
     def test_a_database_created_before_the_table_existed_upgrades_in_place(self):
-        with sqlite3.connect(self.db) as con:
-            con.execute("DROP TABLE prescriptions")
-        self.assertIsNone(sqlite3.connect(self.db).execute(
-            "SELECT 1 FROM sqlite_master WHERE name='prescriptions'").fetchone())
+        con = sqlite3.connect(self.db)
+        con.execute("DROP TABLE prescriptions")
+        self.assertIsNone(con.execute("SELECT 1 FROM sqlite_master WHERE name='prescriptions'").fetchone())
+        con.close()                                                  # Windows cannot delete the file while it is open
         store = Store(self.db)
         self.assertGreater(len(store.list_prescriptions("PT-1001")), 0)
         conv_count = len(store.list_patients())
@@ -94,7 +94,7 @@ class Storage(unittest.TestCase):
         self.assertNotEqual(moved, anchor)
         with tempfile.TemporaryDirectory() as d, mock.patch.dict(os.environ, {"ASKNONE_SEED_DATES_TODAY": "1"}):
             store = Store(os.path.join(d, "p.db"))
-            days = (store.now().date() - seed.SEED_ANCHOR).days
+            days = (scheduling.to_local(store.now()).date() - seed.SEED_ANCHOR).days      # the hospital's day, as storage uses, not the UTC day
             got = store.list_prescriptions("PT-1001")[0]["prescribed_at"][:10]
             want = [seed.shift_dates(r["prescribed_at"], days) for r in seed.SEED_PRESCRIPTIONS if r["patient_id"] == "PT-1001"]
             self.assertIn(got, [w[:10] for w in want])

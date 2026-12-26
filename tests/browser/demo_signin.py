@@ -71,7 +71,7 @@ def open_staff(page, url):
     """The internal staff surface: a session with no patient signed in (ASKNONE_APP_SURFACE=all, local demo only)."""
     page.goto(url)
     expect(page.get_by_text("Sign in to AskNone").first).to_be_visible(timeout=60000)
-    page.get_by_role("button", name="Hospital staff: internal console (not authenticated)").click()
+    page.get_by_role("button", name="Hospital staff: internal console (staff sign-in required)").click()
     settle(page)
     page.get_by_text("🧑‍⚕️ Staff console").first.click()
     settle(page)

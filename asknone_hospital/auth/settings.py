@@ -146,6 +146,9 @@ def validate_startup(env=None) -> list:
         config_source = None
     manifest, manifest_problems = _manifest(env) if config_source == "file" else (None, [])
     problems += manifest_problems
+    from .. import public_demo
+    if public_demo.requested(env):                 # a synthetic demo on a public address needs guards development does not have (ADR-019)
+        problems += public_demo.problems(env)
     if problems:
         return problems
     if is_production(env):

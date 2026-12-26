@@ -980,7 +980,7 @@ def browser_main():
             st_page = ctx()
             st_page.goto(url)
             expect(st_page.get_by_text("Sign in to AskNone").first).to_be_visible(timeout=60000)
-            st_page.get_by_role("button", name="Hospital staff: internal console (not authenticated)").click()
+            st_page.get_by_role("button", name="Hospital staff: internal console (staff sign-in required)").click()
             settle(st_page)
             st_page.get_by_text("🧑‍⚕️ Staff console").first.click()
             settle(st_page)

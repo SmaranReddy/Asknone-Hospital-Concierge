@@ -12,6 +12,7 @@ import html
 
 import streamlit as st
 
+from asknone_hospital import public_demo
 from asknone_hospital.staff.service import DEMO_NOTICE
 
 OIDC_MESSAGES = {
@@ -23,6 +24,11 @@ OIDC_MESSAGES = {
 }
 
 
+def _code_place() -> str:
+    return ("The presenter reads it to you from the demo control panel" if public_demo.requested()
+            else "The code is printed in the server console where the app was started")
+
+
 def render(staff_auth, reason: str, on_signed_in, idp_user=None):
     st.subheader("Staff sign-in")
     if staff_auth is None:
@@ -32,15 +38,15 @@ def render(staff_auth, reason: str, on_signed_in, idp_user=None):
     if staff_auth.oidc is not None:
         _render_oidc(staff_auth, on_signed_in, idp_user)
         return
-    st.warning(f"**{DEMO_NOTICE}.** Choose your demo staff account and ask for a code. The code is printed in the server console "
-               "where the app was started (the stand-in for a hospital sign-in). It expires in 5 minutes and works once.")
+    st.warning(f"**{DEMO_NOTICE}.** Choose your demo staff account and ask for a code. {_code_place()} "
+               "(the stand-in for a hospital sign-in). It expires in 5 minutes and works once.")
     accounts = staff_auth.list_accounts()
     labels = {f"{a.display_name} · {a.staff_id} · {', '.join(a.roles)}": a.staff_id for a in accounts}
     choice = st.selectbox("Staff account", list(labels), key="staff_login_account")
     staff_id = labels.get(choice, "")
     if st.button("Send me a code", key="staff_login_request"):
         out = staff_auth.request_code(staff_id)
-        st.session_state["staff_login_notice"] = ("A code was issued. Read it from the server console." if out == "sent"
+        st.session_state["staff_login_notice"] = ("A code was issued. The presenter can read it to you." if public_demo.requested() else "A code was issued. Read it from the server console." if out == "sent"
                                                   else "Please wait a minute before asking for another code.")
     if st.session_state.get("staff_login_notice"):
         st.info(st.session_state["staff_login_notice"])

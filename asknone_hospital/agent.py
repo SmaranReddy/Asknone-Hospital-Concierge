@@ -390,10 +390,10 @@ def _humanize(store, turn, status, reply):
     if status == "GENERAL_COORDINATION" and turn.ctx.get("offered_slot"):
         return reply                     # a booking offer was pending and this message was not understood: keep the fixed fallback, never improvise
     p = turn.patient
-    others = [tok for q in store.list_patients() if q["id"] != p["id"] for n in (q["name"], *nlu.DEVANAGARI_NAMES.get(q["id"], ()))
+    others = [tok for q in store.list_patients() if q["id"] != p["id"] for n in (q["name"], *nlu.devanagari_names(q))
               for tok in n.split() if tok.lower() not in nlu.COMMON_WORD_NAMES]          # "sara" = "all": a word, not only a name
     new = llm_writer.rewrite(reply, turn.text, turn.history(), turn.lang, tail,
-                             record=f"{p['name']} {p.get('family_contact') or ''} {' '.join(nlu.DEVANAGARI_NAMES.get(p['id'], ()))}", others=others,
+                             record=f"{p['name']} {p.get('family_contact') or ''} {' '.join(nlu.devanagari_names(p))}", others=others,
                              recap=_recap(store, turn), flair=_flair_ok(store, turn, status))
     if new and status == "APPOINTMENT_OFFERED" and (REFUSES_BOOKING.search(new) or "book" not in new.lower()):
         new = None                       # an offer must keep its booking question and never claim booking is impossible

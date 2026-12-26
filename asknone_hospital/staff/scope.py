@@ -211,6 +211,51 @@ class StaffScope:
         self._audit_read(p, "staff.viewed_patient", patient_id)
         return self._store.get_patient(patient_id)
 
+    def has_clinical_records(self) -> bool:
+        from .. import clinical_record
+        return clinical_record.available(self._store)
+
+    def clinical_record(self, patient_id):
+        """The patient's synthetic clinical history from the hospital source (ADR-021), read-only. Same rule as the patient record: staff who hold
+        one of the patient's requests, or may see every patient. Raises ClinicalRecordUnavailable, never a substitute."""
+        from .. import clinical_record
+        p = self.principal
+        if not self._patient_allowed(p, patient_id):
+            self._deny(p, "open this patient's clinical history", patient_id)
+        self._audit_read(p, "staff.viewed_clinical_record", patient_id)
+        return clinical_record.read(self._store.hospital.hospital_id, patient_id)
+
+    def coordination_board(self) -> list:
+        """One line per patient this person may see: journey stage, what the operational sources say about the visit, bed, insurance and bill, the
+        state of the discharge summary, and the open requests. No clinical history. A source that is down reads as "not available"."""
+        from .. import ports
+        p, now, out = self.principal, self._store.now(), []
+        waiting = {}
+        for h in self.list_handoffs(["PENDING", "HUMAN_ACTIVE", "RETURNED_TO_AI"]):
+            waiting.setdefault(h["patient_id"], []).append(h)
+        for x in self.list_patients():
+            v = ports.governed_view(x, self._store.hospital, now)
+            facts, sources = v.get("facts") or {}, v["data_domains"]
+
+            def say(domain, value):
+                return value or ("nothing recorded" if sources[domain]["status"] == "available" else "not available")
+            approved = self._store.get_approved_content(x["id"], "discharge_summary") or self._store.get_approved_content(x["id"], "discharge_instructions")
+            out.append({"id": x["id"], "name": x["name"], "age": x["age"], "specialty": x["specialty"], "stage": x["stage"], "stage_owner": x["stage_owner"],
+                        "family_contact": x["family_contact"] or "nothing recorded", "visit_date": say("visit", v.get("visit_date")),
+                        "appointment_status": say("visit", v.get("appointment_status")), "insurance_status": say("insurance", v.get("insurance_status")),
+                        "bill_note": say("billing", v.get("bill_note")), "bed": say("inpatient", facts.get("bed_note")),
+                        "missing_docs": list(facts.get("insurance_missing_docs") or []), "open": waiting.get(x["id"], []),
+                        "summary": "approved" if approved else "waiting for the doctor's approval" if self._store.list_content(x["id"], "discharge_summary", "DRAFT") else "not started"})
+        self._audit_read(p, "staff.viewed_patient_board")
+        return out
+
+    def patient_requests(self, patient_id) -> list:
+        """This patient's requests that this person may see, newest first."""
+        p = self.principal
+        if not self._patient_allowed(p, patient_id):
+            self._deny(p, "open this patient's requests", patient_id)
+        return [h for h in self._store.list_handoffs(patient_id=patient_id) if self._visible(p, h)]
+
     # ------------------------------------------------------------------ operations
     def list_audit(self, limit: int = 100) -> list:
         p = self.require("audit.view")
@@ -250,6 +295,10 @@ class StaffScope:
         report["adapter_health"] = metrics.adapter_health()
         self._act(p, True, "ops.viewed_report")
         return report
+
+    def staff_names(self) -> dict:
+        self.require("ops.view")
+        return {a.staff_id: a.display_name for a in self._auth.list_accounts()}
 
     # ------------------------------------------------------------------ Insights (ADR-017)
     def insights(self, filters=None, now=None) -> dict:

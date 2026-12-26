@@ -96,6 +96,7 @@ def operational(store, now: Optional[datetime] = None, since: Optional[datetime]
         "workload": {
             "open_by_team": dict(Counter(r["assigned_to"] for r in open_).most_common()),
             "accepted_by_staff": dict(Counter(r["accepted_by_id"] for r in rows if r["accepted_by_id"]).most_common()),
+            "team_handoffs": events["handoff.reassigned"],
             "assignment_basis": dict(Counter(r["assignment_basis"] or "unknown" for r in rows).most_common()),
         },
         "requests_by_type": dict(by_type.most_common()),
