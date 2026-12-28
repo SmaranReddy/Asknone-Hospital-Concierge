@@ -20,7 +20,7 @@ import os
 import sqlite3
 import tempfile
 from contextlib import contextmanager
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 from . import clock
@@ -37,6 +37,9 @@ PROVISION = "ASKNONE_DEMO_SOURCE_FILE"                    # the prepared source 
 # Content that must never be in the served source: vocabularies we hold no licence to show, identifiers, addresses, providers, costs (ADR-021).
 NOT_SHOWN = ("snomed", "icd-10", "ada.org", "ssn", "telecom", "\"address\"", "serviceprovider", "practitioner", "\"location\"", "\"claim", "presentedform")
 SOURCE = "ASKNONE_SYNTHETIC_SOURCE_DB"
+SITE_PATIENT, SITE_PATIENT_NAME = "PT-2001", "Imroze"     # who the front page's chat is signed in as (ADR-023): fabricated, no record in the hospital source
+SITE_VISIT = {"doctor": "Dr. Sameer Joshi (demo)", "department": "ENT", "date": date(2022, 3, 14), "problem": "a sinus problem",
+              "medicines": "a nasal spray for 8 weeks"}       # the simulated old record the chat starts from (ADR-025): fictional, not in any database
 REPO_DB = Path(__file__).resolve().parent.parent / "data" / "asknone_demo.db"
 
 
@@ -64,7 +67,8 @@ def problems(env=None) -> list:
     p = []
     if settings.is_production(env):
         return [f"production refuses {FLAG}: the hosted demonstration is synthetic and is never a production deployment"]
-    for key, want in (("ASKNONE_APP_SURFACE", "all"), ("ASKNONE_STAFF_AUTH", "demo"), ("ASKNONE_DEMO_OTP_CONSOLE", "0"), ("ASKNONE_DEMO", "0")):
+    for key, want in (("ASKNONE_APP_SURFACE", "all"), ("ASKNONE_STAFF_AUTH", "demo"), ("ASKNONE_DEMO_OTP_CONSOLE", "0"), ("ASKNONE_DEMO", "0"),
+                      ("ASKNONE_HANDOFF", "on_request"), ("ASKNONE_RELATIVE_ID_CHECK", "off")):
         if _get(env, key) != want:
             p.append(f"the public demo needs {key}={want}")
     if settings.otp_mode_or_none(env) != "demo" or settings.identity_mode(env) != "demo":
@@ -142,6 +146,26 @@ def _live(env=None) -> Path:
     if not path or Path(path).resolve() == REPO_DB.resolve():
         raise DemoEnvironmentError("the public demo needs its own ASKNONE_DB_PATH (never data/asknone_demo.db)")
     return Path(path)
+
+
+# ---------------------------------------------------------------------------------------------------------------- the front page's patient
+def site_patient(store) -> str:
+    """The front page's patient, added to the live demo database if it is not there (a reset removes it). Everything the hospital does not
+    know about this patient stays empty, so the assistant says it cannot see it."""
+    if not requested():
+        raise DemoEnvironmentError("the front page's patient exists only in the hosted demo")
+    if store.get_patient(SITE_PATIENT) is None:
+        h = store.hospital
+        with store.connect() as con:
+            con.execute("INSERT OR IGNORE INTO patients(id,name,language,hospital,specialty,stage,owner,journey_note,updated_at) VALUES(?,?,?,?,?,?,?,?,?)",
+                        (SITE_PATIENT, SITE_PATIENT_NAME, "English", h.hospital_name, "", 1, h.stage_owners[1], "New enquiry; no appointment has been booked yet.",
+                         store.now().isoformat(timespec="seconds")))
+    return SITE_PATIENT
+
+
+def last_visit(patient_id):
+    """The simulated earlier visit of the front page's patient; None for everybody else and outside the hosted demo."""
+    return SITE_VISIT if requested() and patient_id == SITE_PATIENT else None
 
 
 # ---------------------------------------------------------------------------------------------------------------- database facts

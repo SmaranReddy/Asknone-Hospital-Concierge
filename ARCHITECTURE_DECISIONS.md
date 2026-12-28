@@ -489,6 +489,7 @@ Record every significant technical decision here: what was decided, why, and wha
 
 ## ADR-018: Member ID and date of birth check inside the patient chat
 
+- **Revised 2026-12-26:** the owner removed the check for relatives too, in the hosted synthetic demo (`ASKNONE_RELATIVE_ID_CHECK=off`): a relative's own sign-in opens the record they were given access to. What this gives up: somebody holding a relative's unlocked phone sees the bill, insurance and reports. The code default stays `on`, and production refuses `off`.
 - **Revised 2026-12-22 (same day):** the owner removed the check for a signed-in patient: their own session (the one-time code, or the demo picker) is enough. It now applies only to an attendant with `view_record`. `PatientAuth.session` marks a patient session confirmed; the attempt limits, masking and staff fallback are unchanged for attendants.
 
 - **Status:** Accepted (2026-12-22), demo mode. The founder asked for it: the assistant must ask for a member ID, so that someone pretending to be the patient cannot pull out their information.
@@ -556,3 +557,107 @@ Record every significant technical decision here: what was decided, why, and wha
   - The dataset is not in Git, the image or the upload package. Whoever runs the demo builds it (same pinned Synthea release, same digest) or receives the file.
   - ADR-020 said no Synthea-derived file may go to a server. This decision covers the owner's PC, with or without the tunnel. **Copying the file to a rented server needs the owner's explicit confirmation first.**
   - The histories are American: names, vaccines and medicines follow Synthea's US model.
+
+## ADR-022: In the hosted demo, a staff request opens only when somebody asks for a person
+
+- **Status:** Accepted for the hosted demo (2026-12-26, requested by the person preparing the client demo). Off everywhere else. Uncommitted; the branch owner has not reviewed it.
+- **Problem:** AskNone opened a request for 234 of the 579 practice messages, among them "I want to see an ENT doctor" and "where is the pharmacy". A symptom always went to a nurse. The client demo should let AskNone finish the conversation, and suggest the right doctor for a symptom.
+- **Options considered:** (a) change each rule that opens a request: many places, easy to miss one, and every other hospital changes too; (b) let Claude decide: against "the LLM is never the authority"; (c) **one switch checked in `Turn.open`, the only place a chat opens a request. Chosen.**
+- **Decision** (`ASKNONE_HANDOFF=on_request`, `asknone_hospital/self_service.py`):
+  - A chat opens a request only for danger signs, deterioration, a locked identity check, an explicit wish for a person, or a "yes" to "Would you like me to pass this to the … team?". That yes opens the same type, for the same team, that the rule wanted.
+  - A symptom gets a department, a free time with its doctor (today first), and a kind first sentence. The line "if it gets severe, go to Emergency" was removed at the demo owner's request (2026-12-27); it stays when the chat already had a danger sign and the message names no other complaint. **Put it back before any real patient uses this.** Fixed text: no cause, no severity, no advice. The department comes from the patient's words. The record's department is used only for medicine, treatment or result questions, and for wounds after surgery. Oncology and Transplant are never inferred. An admitted patient is told to tell the ward nurse.
+  - When nothing was opened, the reply uses a `self_…` text that claims nothing, and a sentence from Claude that claims staff were told is dropped.
+  - Hospital-wide demo facts (visiting hours, parking, pharmacy) may be used when the manifest is marked as a demo. The mock patient facts may not.
+  - Replies are one or two sentences, with the person's first name and their own word for the complaint (`asknone_hospital/brief.py`). Emergency, self-harm and overdose instructions and doctor-approved text keep their full length. A longer rewrite from Claude is dropped.
+  - A doctor and a free time are named before the identity check, because the timetable is public. Booking still needs the check, and nothing is held.
+  - A time they refuse or change ("wed is not possible", "after 11", "friday is better") is read by `scheduling.time_answer`, before and after the identity check. A refused day is not offered again in that chat, the time agreed before the check is the one offered after it, and nothing here books.
+  - Misspelt danger signs, symptoms and "appointment" are corrected before the emergency check. This part is on for everybody.
+- **Consequences:**
+  - It moves away from the product promise that AskNone brings in the accountable person. A family that does not say yes is not followed up. Do not use it with real patients before a hospital has decided this.
+  - The symptom-to-department list is **not reviewed by a clinician**. Suggesting a department is close to triage: a hospital must approve the list.
+  - The background jobs (check-ins, bill check, overdue requests) still open and escalate requests by themselves.
+
+## ADR-023: The hosted demo opens on a hospital website, already signed in as one fabricated patient
+
+- **Revised 2026-12-28 (ADR-025):** the chat opens on one simulated old visit, and every session has its own chat. The points below about one shared, continuing conversation no longer apply.
+
+- **Status:** Accepted for the hosted demo (2026-12-27, requested by the person preparing the client demo). Does not exist anywhere else. Uncommitted; the branch owner has not reviewed it.
+- **Problem:** The client should see AskNone the way a family would meet it: a help button on the hospital's own website, with no sign-in, no patient list and no demo wording around it.
+- **Options considered:** (a) a static copy of the page with the chat in a frame: a second app to serve and a session passed between them; (b) turn on `ASKNONE_DEMO_PICKER`: it signs in as *any* patient without a code; (c) **the same Streamlit app draws the page (`ui/site.py`) and signs in one hard-coded patient. Chosen.**
+- **Decision:**
+  - `ui/site.py` follows the layout, colours and headings of maaent.com. Its logo, photos, videos, accreditation badge, success figures and text are **not** copied: they belong to the hospital, and some videos name real patients. The drawings and wording are ours. The page says "Demonstration website" at the top and "This is not the official MAA E.N.T. website" at the bottom.
+  - The chat window is the DemoPal window of `website/asknone-landing.html`, with one suggestion ("Need an OPD appointment") and a message box. It has no service journey. Sending, replies and rules are the ordinary ones: no file of the assistant changed.
+  - The patient is Imroze (`PT-2001`), added to the live demo database when the page opens. There is no hospital record behind them, so the assistant says it cannot see a bill or a report.
+  - `PatientAuth.site_sign_in` opens a session for that patient only, only when `ASKNONE_PUBLIC_DEMO=1` and in demo mode, after the access account was checked. Every other patient still needs a one-time code, and that sign-in now opens the full-screen view.
+  - There is one conversation, kept in the database. A page opened within 30 minutes of the last message carries on; later it greets first. The transcript always holds everything.
+  - The words "synthetic data" are on the presenter's and staff pages, not on this one. This is the one exception to "synthetic stays labelled", allowed because the page is behind the access account and says it is a demonstration.
+- **Consequences:**
+  - Everybody with an access account shares Imroze's chat: what one person types, the next one can read. Never type real patient details there.
+  - The presenter's panel has no button on the page. Its address is `?view=app`.
+  - Showing the page to anyone outside the client meeting, or making it public, needs MAA E.N.T.'s agreement.
+
+## ADR-024: With self-service on, Claude answers a message no rule understood in its own words
+
+- **Status:** Accepted for the hosted demo (2026-12-27, requested by the person preparing the client demo). Off everywhere else. Uncommitted; the branch owner has not reviewed it.
+- **Problem:** Claude could only reword a fixed reply or pick a label. An open question ("what is the capital of France", "tell me a joke") got "Sorry, I didn't catch that", then "I'm still not following", also with Claude on. "A dog bit me" got the same, because no danger rule named bites.
+- **Options considered:** (a) more fixed replies: never enough; (b) Claude answers everything: against "the LLM is never the authority"; (c) **the rules decide first, and Claude answers only what is left. Chosen.**
+- **Decision** (`llm_writer.answer`, called from `agent._open_answer`; needs `ASKNONE_HANDOFF=on_request` and `ASKNONE_USE_LLM=1`):
+  - It runs after the danger, clinical, consent, privacy, booking and record rules. It sees the chat, the first name, the date and the demo hospital's public facts, not the record.
+  - For a medical message it returns `MEDICAL`, and the fixed doctor suggestion is sent. While a visit is on offer it returns `BOOKING` for a message about that visit, and the booking rules reply. After any other answer the offer stays open.
+  - Its answer is refused when it holds a medicine, a dose, a new clinical label, a claim that something was done or passed on, an unknown name, or a price, clock time, phone number or visit day it was not given. It gets one more try, then the fixed reply is sent. At most two sentences are shown.
+  - With the policy on, the label picker calls only health messages clinical. Before, everything unclear was "clinical".
+  - Animal and snake bites, stings by scorpions and animal scratches (English, Hinglish, Hindi) are danger signs, by rule, for every hospital, with Claude on or off.
+- **Consequences:**
+  - General-knowledge answers are not checked for truth. Do not use this with real patients before a hospital has decided it.
+  - The bite rule is **not reviewed by a clinician**. It also fires for an old bite ("a dog bit me last year"). Insect bites are not included.
+  - An open question uses three or four model calls, five when the answer is refused once. With 400 calls a day that is about 100 open questions; over a limit the fixed replies come back. It takes about three to six seconds.
+  - What is typed in the chat goes to Anthropic. Type no real patient details.
+
+## ADR-025: The hosted demo simulates a patient who returns after years: the chat starts from the old visit
+
+- **Status:** Accepted for the hosted demo (2026-12-28, asked for by the person preparing the client demo: an ENT hospital wants returning patients recognised after years). Simulation only. Uncommitted; the branch owner has not reviewed it.
+- **Problem:** Show how a patient last seen in 2022 would chat in 2026: AskNone names the old visit and continues from it.
+- **Options considered:** (a) a `visit_records` table with a doctor's form: that is the real product, and it needs the hospital's answers first (where the 2022 records are, who owns them); (b) read the synthetic hospital source: ADR-021 keeps those histories away from the chat; (c) **one fictional visit in code (`public_demo.SITE_VISIT`). Chosen.** No schema change, no patient data.
+- **Decision:**
+  - **Revised the same day:** the first version asked for member ID and date of birth. The owner removed that step for the simulation: the page is signed in as Imroze, as in ADR-023, and says the old visit at once.
+  - The first message is fixed text with the doctor, date and problem of the recorded visit, and asks "the same problem today, or something new?". "Same" offers a time in that visit's department. "New" asks what it is. Rules decide this, not the model.
+  - Questions about the old visit are answered from the record. Whether to take an old medicine again goes to the doctor.
+  - Every signed-in session has its own chat, so a reload is a new visit. Old chats are not shown or continued. They stay stored: staff handoffs and the audit trail need them.
+- **Consequences:**
+  - This is a narrow exception to "histories never reach the chat or Claude": once the old visit is named in the chat, later model calls see it as conversation history. Acceptable only because it is fictional. Real records need an approved arrangement first.
+  - AskNone never says it is the same illness. It repeats the patient's answer as a booking; the doctor decides.
+  - Whoever opens the demo sees the old visit. Real patients must be verified first (one-time code sign-in, ADR-007) before any past visit is named.
+  - Recording visits, importing old files and a doctor's history page are not built.
+
+## ADR-026: The hosted demo plays whole hospital journeys in the chat, with a person only where one must approve
+
+- **Status:** Accepted for the hosted demo (2026-12-28, asked for by the person preparing the client demo). Simulation only. Uncommitted; the branch owner has not reviewed it.
+- **Problem:** Show a client the way from a booking to going home (medicine visit, surgery, insurance, long-term follow-up) without a hospital system behind it and without handing the chat to a person at every step.
+- **Options considered:** (a) `demo_control.py` scenarios: they need an operator, and staff take over; (b) let Claude play the hospital: it could invent a diagnosis, a dose or a price; (c) **a fixed story in code (`sim_journey.py`), moved on by the patient's words or a button. Chosen.**
+- **Decision:**
+  - A booking on the front page starts the story. The complaint picks it: ear, throat or nose pain is a medicine visit; the old sinus problem, a hole in the eardrum and hearing loss are surgery stories with check-ups. The state is kept in the conversation's context. No table, record or bill is written.
+  - Diagnosis, medicines, prices, dates, consent step and approval are fixed text. Claude only answers questions, from what the patient has already been told. A changed amount, an unknown medicine or a claim of approval is refused, and the fixed fact is sent.
+  - **Cashless insurance and Aarogyasri need a person.** A real `insurance_escalation` request is opened. When the patient asks for news and nobody has taken it, the officer on the demo roster accepts, writes and hands back through the ordinary methods. A real staff member can take it first; AskNone then asks the patient what was decided and claims no approval itself. Until then AskNone keeps answering and never says it is approved.
+  - Danger signs, new symptoms, complaints and a wish for a person keep their ordinary route. Whether to have the surgery, its risks and its pain are left to the doctor.
+  - It works only with `ASKNONE_PUBLIC_DEMO=1` and only for the front page's patient.
+- **Consequences:**
+  - A deliberate exception, for fiction only, to "never invent bills or updates" and "only doctor-approved clinical content". **No clinician has reviewed the findings, medicines or timings.** With real patients every one of these must come from the hospital's systems.
+  - "I've paid" is believed. Nothing is charged or checked.
+  - The story runs ahead of the demo clock, so its later dates are its own and are not in the timetable or the staff console.
+  - The simulated approval is written under a demo officer's name in the audit trail.
+  - English only. A story step uses no model call; a question uses one or two.
+
+## ADR-027: A rich, scripted front-page chat that a presenter drives
+
+- **Status:** Accepted for the hosted demo as a prototype (2026-12-28, asked for by the person preparing the client demo, from a reference picture of another hospital's widget). Off by default. Uncommitted; the branch owner has not reviewed it.
+- **Problem:** Show rich content (cards, buttons, time slots) in AskNone's look, with the approved tone, while no Claude credits are available, and with the presenter in control of what happens.
+- **Options considered:** (a) restyle the ordinary chat: it cannot draw cards, and its slots run out between rehearsals; (b) write the whole script in JavaScript: a second copy of the approved wording that drifts; (c) **a small Python script engine that reuses `sim_journey.py`, drawn by one Streamlit component. Chosen.**
+- **Decision:**
+  - `ASKNONE_SITE_CHAT=script` turns it on. The ordinary chat is unchanged and stays the default.
+  - `ui/site_script.py` decides every word and card; `ui/site_widget.js` only draws them and sets all text as text. The state lives in the browser session. Nothing is stored, no staff request is opened and no model is called.
+  - Danger signs are checked first with the ordinary rules, also while the simulated person is in the chat. It does not claim that anybody was alerted.
+  - It runs on the real clock and offers fixed times on the next three outpatient days, so rehearsals look alike.
+  - The patient is Imroze and the doctors are fictional. The doctor named on the page never gets invented times or findings.
+- **Consequences:**
+  - **Not a safe front end for patients.** Every booking, report, approval, reminder and payment in it is made up, and no clinician has reviewed the content.
+  - An unknown message gets a short apology and the next buttons, not an answer. English only.

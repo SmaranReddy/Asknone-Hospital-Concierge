@@ -119,7 +119,8 @@ def generate(env, days: int = 28, seed: int = WORKLOAD_SEED) -> dict:
         raise ValueError("days must be between 1 and 120")
     if env.hospital_id not in MESSAGES:
         raise ValueError(f"no synthetic workload profile for {env.hospital_id}")
-    with mock.patch.dict(os.environ, {"ASKNONE_USE_LLM": "0"}):
+    # The history shows a hospital where rules opened requests by themselves: without this, the hosted demo's self-service setting leaves it almost empty.
+    with mock.patch.dict(os.environ, {"ASKNONE_USE_LLM": "0", "ASKNONE_HANDOFF": ""}):
         return _generate(env, days, seed)
 
 

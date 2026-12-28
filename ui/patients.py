@@ -18,6 +18,10 @@ MOVES = {"handoff.created": "Request opened", "handoff.accepted": "Accepted", "h
 SOURCE_NOTE = "Clinical history: a synthetic Synthea record, read-only, shown as recorded. AskNone does not interpret it. No real person is described."
 
 
+def _age(x) -> str:
+    return "age not recorded" if x["age"] is None else f"{x['age']} years"
+
+
 def _day(value) -> str:
     return str(value)[:10] if value else "not recorded"
 
@@ -58,7 +62,7 @@ def _list(board):
     for x in hits:
         with st.container(border=True):
             left, right = st.columns([4, 1], vertical_alignment="center")
-            left.markdown(f"**{x['name']}** · {x['id']} · {x['age']} years · {x['specialty']}  \nStage {x['stage']} of 8: {JOURNEY_STAGES[x['stage'] - 1]} · {_work(x)}{_outstanding(x)}")
+            left.markdown(f"**{x['name']}** · {x['id']} · {_age(x)} · {x['specialty']}  \nStage {x['stage']} of 8: {JOURNEY_STAGES[x['stage'] - 1]} · {_work(x)}{_outstanding(x)}")
             right.button("Open", key=f"patient_open_{x['id']}", on_click=_open, args=(x["id"],), width="stretch")
 
 
@@ -93,7 +97,7 @@ def _profile(staff, x, open_console):
         except ClinicalRecordUnavailable as exc:
             why = f"The clinical history cannot be shown: {exc}."
     st.markdown(f"### {x['name']}")
-    st.markdown(f"{x['id']} · {x['age']} years" + (f" · {record.sex} · born {record.birth_date}" if record else "") + f" · {x['specialty']} · family contact: {x['family_contact']}")
+    st.markdown(f"{x['id']} · {_age(x)}" + (f" · {record.sex} · born {record.birth_date}" if record else "") + f" · {x['specialty']} · family contact: {x['family_contact'] or 'not recorded'}")
     if not record:
         st.error(why)
     tabs = st.tabs(["Coordination"] + (["Overview", "Visits", "Conditions", "Medicines and allergies", "Measurements", "Reports", "Procedures", "Vaccines"] if record else []))

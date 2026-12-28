@@ -6,6 +6,8 @@ that the English entries carry. Patient records are shown as stored (English); t
 """
 import re
 
+from . import brief, self_service
+
 EMERGENCY_EN = "If this is an emergency, call the hospital emergency team or your local emergency number now, or go to the nearest emergency department."
 EMERGENCY_HI = "यदि यह आपातकाल है, तो अभी अस्पताल की इमरजेंसी टीम या स्थानीय आपातकालीन सेवा से संपर्क करें, या नज़दीकी इमरजेंसी विभाग जाएँ।"
 
@@ -369,6 +371,13 @@ T = {
         "hi": "यह पूछना ठीक है। इससे हम पक्का करते हैं कि जानकारी सही व्यक्ति को ही मिले। जब तैयार हों, यहीं बता दीजिए।"},
     "id_wait": {"en": "Take your time. I'm here whenever you're ready.", "hi": "आराम से देख लीजिए। जब तैयार हों, मैं यहीं हूँ।"},
     "id_ok": {"en": "Thank you{name}. That's all confirmed. How can I help you today?", "hi": "धन्यवाद{name}। पुष्टि हो गई है। मैं आज आपकी क्या मदद करूँ?"},
+    # the simulated earlier visit (ADR-025). It only repeats the record; whether today is the same illness is the doctor's decision.
+    "visit_back": {"en": "Welcome back{name}, you last visited {doctor} on {date} for {problem}. Is it the same problem today, or something new?",
+                   "hi": "फिर से स्वागत है{name}, आप पिछली बार {date} को {doctor} से मिले थे ({problem})। क्या आज भी वही समस्या है, या कुछ नया?"},
+    "visit_which": {"en": "Happy to help{name}. Is it for the same problem, or something new?", "hi": "ज़रूर{name}। क्या यह उसी समस्या के लिए है, या कुछ नया?"},
+    "visit_new": {"en": "Thanks for telling me{name}. What's been troubling you?", "hi": "बताने के लिए धन्यवाद{name}। आपको क्या तकलीफ़ है?"},
+    "visit_line": {"en": "You last visited {doctor} on {date} for {problem}. You were given {medicines}; please check with the doctor before taking it again.",
+                   "hi": "{date} को {doctor} ने आपको देखा था ({problem}) और यह दिया था: {medicines}। इसे दोबारा लेने से पहले डॉक्टर से ज़रूर पूछें।"},
     "id_also": {"en": "Your details are confirmed too, so we can look at your records whenever you're ready.",
                 "hi": "आपकी जानकारी की पुष्टि भी हो गई है, इसलिए जब आप चाहें हम रिकॉर्ड देख सकते हैं।"},
     "id_thanks": {"en": "Thank you{name}.", "hi": "धन्यवाद{name}।"},
@@ -470,12 +479,23 @@ def team_name(lang: str, assigned_to: str) -> str:
         return assigned_to
     first = re.split(r" / | \+ ", assigned_to or "hospital team")[0].strip()
     plain = _TEAM_PLAIN.get(first.lower(), first)
-    return plain if plain[:3].isupper() else plain[:1].lower() + plain[1:]
+    plain = plain if plain[:3].isupper() else plain[:1].lower() + plain[1:]
+    # "passed this to the billing" -> "the billing team"
+    return plain if not self_service.on_request() or re.search(r"\b(team|desk|nurse|doctor|consultant|counsellor|navigator|coordinator|executive|manager)\b", plain) else plain + " team"
+
+
+T.update(self_service.TEXT)
+T.update(brief.TEXT)
 
 
 def say(lang: str, key: str, **kw) -> str:
     """Render a template lazily. Unknown language falls back to English; a missing placeholder never crashes."""
-    entry = T[key]
+    entry = T[key] if key in T else T["here_" + key]
+    if self_service.on_request():
+        entry = T.get("here_" + key, entry)
+        if isinstance(kw.get("ack"), self_service.NoRequest):       # no request was opened: promise nothing
+            entry = T.get("self_" + key, entry)
+        kw.setdefault("name", brief.NAME.get())
     text = entry.get("hi" if lang == "Hindi" else "en") or entry["en"]
     try:
         return text.format(**kw)

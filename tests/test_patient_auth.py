@@ -515,6 +515,7 @@ class Configuration(unittest.TestCase):
         self.assertTrue(any("ASKNONE_OTP_MODE=demo" in p for p in settings.validate_startup({**self.PROD, "ASKNONE_OTP_MODE": "demo"})))
         self.assertTrue(any("ASKNONE_OTP_MODE=demo" in p
                             for p in settings.validate_startup({**self.PROD, "ASKNONE_OTP_MODE": "development"})))
+        self.assertTrue(any("RELATIVE_ID_CHECK=off" in p for p in settings.validate_startup({**self.PROD, "ASKNONE_RELATIVE_ID_CHECK": "off"})))
         self.assertTrue(any("IDENTITY_MODE=demo" in p for p in settings.validate_startup({**self.PROD, "ASKNONE_IDENTITY_MODE": "demo"})))
         self.assertTrue(any("APP_SURFACE=all" in p for p in settings.validate_startup({**self.PROD, "ASKNONE_APP_SURFACE": "all"})))
         self.assertTrue(any("OUTBOX" in p for p in settings.validate_startup({**self.PROD, "ASKNONE_DEV_OTP_OUTBOX": "x.jsonl"})))

@@ -1,8 +1,10 @@
 """'Contact the hospital' front-door widget: the first thing a visitor sees, before choosing a patient record."""
+import re
+
 import streamlit as st
 import streamlit.components.v1 as components
 
-from asknone_hospital import visitor
+from asknone_hospital import self_service, visitor
 from asknone_hospital.memory import llm_enabled
 from . import components as c, feedback
 
@@ -11,13 +13,15 @@ QUICK = [("Directions", "How do I get to the hospital?"), ("Book an appointment"
          ("Billing question", "I have a question about my bill"), ("Talk to someone", "I want to talk to a person")]
 OPENING = ("Hello, I'm the hospital's AI assistant. How can I help you today? I can help with directions and with reaching the right person. "
            "Please don't share personal or medical details here.")
+OPENING_SELF_SERVICE = ("Hello, I'm the hospital's AI assistant. Tell me what's troubling you and I'll tell you which doctor to see. I can also help with prices, visiting hours "
+                        "and directions. Please don't share names, numbers or records here.")
 
 
-def render(compact: bool = False, split: bool = False) -> None:
+def render(compact: bool = False, split: bool = False, on_sign_in=None) -> None:
     """compact=True is the small floating-widget version (no card, wrapped pills, short heading).
     split=True (the website's glass panel) draws into the signed-in chat's containers: greeting + messages scroll in "an-msgs",
     the composer is pinned in "an-composer", so a new visitor gets the same window (and the Service Journey beside it)."""
-    chat = st.session_state.setdefault(KEY, [{"role": "assistant", "content": OPENING}])
+    chat = st.session_state.setdefault(KEY, [{"role": "assistant", "content": OPENING_SELF_SERVICE if self_service.on_request() else OPENING}])
     box = (st.container(key="an-msgs") if split else st.container(key="visitor-compact") if compact
            else st.container(border=True, key="visitor_widget"))
     with box:
@@ -50,6 +54,9 @@ def render(compact: bool = False, split: bool = False) -> None:
                     st.markdown(anchor + c.msg_meta("patient" if m["role"] == "user" else "ai", "You" if m["role"] == "user" else "AskNone", None),
                                 unsafe_allow_html=True)
                 st.write(m["content"])
+        # the open chat covers the page's own Sign in button on an iPad, so the reply that asks for it brings one
+        if on_sign_in and len(chat) > 1 and re.search(r"\bsign in\b|साइन इन", chat[-1]["content"], re.I) and st.button("Sign in", key="visitor_sign_in"):
+            on_sign_in()
     with st.container(key="an-composer") if split else box:
         typed = st.chat_input("Ask the hospital a question…", key="visitor_input")
         text = pending or typed

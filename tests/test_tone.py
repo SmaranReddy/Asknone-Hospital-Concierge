@@ -13,6 +13,7 @@ from tests.helpers import Base
 
 # Plausible values for every placeholder used by the templates.
 DUMMY = {
+    "date": "14 March 2022", "problem": "a sinus problem", "medicines": "a nasal spray for 8 weeks",
     'alert': "I've alerted our team. ",
     "price": "₹600", "first": "₹800", "fu": "₹500", "lo": "₹900", "hi": "₹2,000", "lines": "**ECG:** ₹600",
     "name": "Asha", "team": "billing team", "note": "Your scan is booked for today.", "ack": "", "emergency": "",
@@ -27,7 +28,7 @@ DUMMY = {
     "ctx": "", "directions": "The main entrance is on Level 1.", "stay": "", "prep": "", "text": "Level 1, main block.",
     "topic": "booking request", "info": "", "what": "food or diet", "n": "2", "s": "s", "state": "with the billing team",
     "group": "", "new": "Thursday", "old": "Monday", "field": "date", "ref": "H-1", "ref_part": "", "owner": "", "due": "",
-    "medicine": "Atorvastatin 20 mg", "instructions": "1 tablet at night after dinner.", "tail": "This is what your doctor recorded.",
+    "days": " (Mon, Tue)", "patient": "Raymon", "medicine": "Atorvastatin 20 mg", "instructions": "1 tablet at night after dinner.", "tail": "This is what your doctor recorded.",
 }
 
 BANNED = [

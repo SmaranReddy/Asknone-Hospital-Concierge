@@ -1,6 +1,7 @@
 """The hosted demonstration (ADR-019): startup guard, clock and reset, access gate, control panel, worker. Fixture data only, no network
 beyond localhost."""
 import contextlib
+import html
 import importlib.util
 import json
 import os
@@ -71,7 +72,7 @@ class Demo(unittest.TestCase):
         return {"ASKNONE_ENV": "development", "ASKNONE_PUBLIC_DEMO": "1", "ASKNONE_DB_PATH": str(live), "ASKNONE_DEMO_GOLDEN_DB": str(cls.golden),
                 "ASKNONE_HOSPITAL_CONFIG": str(manifests.path_for(DEMO)), "ASKNONE_SYNTHETIC_SOURCE_DB": str(cls.source), "ASKNONE_DEMO_SOURCE_FILE": str(cls.supplied),
                 "ASKNONE_WORKER_HEARTBEAT": str(Path(live).with_name("beat.json")), "ASKNONE_APP_SURFACE": "all", "ASKNONE_STAFF_AUTH": "demo",
-                "ASKNONE_DEMO_OTP_CONSOLE": "0", "ASKNONE_DEMO": "0", "ASKNONE_USE_LLM": "0", "ASKNONE_AUTH_SECRET": "a" * 40,
+                "ASKNONE_DEMO_OTP_CONSOLE": "0", "ASKNONE_DEMO": "0", "ASKNONE_HANDOFF": "on_request", "ASKNONE_RELATIVE_ID_CHECK": "off", "ASKNONE_USE_LLM": "0", "ASKNONE_AUTH_SECRET": "a" * 40,
                 "ASKNONE_DEMO_GATE_SECRET": "g" * 40, "ASKNONE_NO_DOTENV": "1"}
 
     def setUp(self):
@@ -95,7 +96,7 @@ class StartupGuard(Demo):
 
     def test_every_unsafe_setting_is_refused(self):
         for key, value in (("ASKNONE_DEMO_OTP_CONSOLE", "1"), ("ASKNONE_DEV_OTP_OUTBOX", "x.jsonl"), ("ASKNONE_DEMO_PICKER", "1"),
-                           ("ASKNONE_CHAT_FIRST", "1"), ("ASKNONE_MIMIC_DB_PATH", "m.db"), ("ASKNONE_DEMO", "1"), ("ASKNONE_STAFF_AUTH", "off"),
+                           ("ASKNONE_CHAT_FIRST", "1"), ("ASKNONE_MIMIC_DB_PATH", "m.db"), ("ASKNONE_DEMO", "1"), ("ASKNONE_HANDOFF", ""), ("ASKNONE_RELATIVE_ID_CHECK", ""), ("ASKNONE_STAFF_AUTH", "off"),
                            ("ASKNONE_AUTH_SECRET", ""), ("ASKNONE_DEMO_GATE_SECRET", "short"), ("ASKNONE_DEMO_GATE_SECRET", "a" * 40),
                            ("ASKNONE_USE_LLM", "1"), ("ASKNONE_SYNTHETIC_SOURCE_DB", "missing.sqlite"), ("ASKNONE_HOSPITAL_CONFIG", ""),
                            ("ASKNONE_DB_PATH", str(public_demo.REPO_DB)), ("ASKNONE_ENV", "production")):
@@ -443,36 +444,89 @@ class App(Demo):
 
     @staticmethod
     def text(at):
-        return " ".join(str(e.value) for e in [*at.markdown, *at.error, *at.subheader, *at.sidebar.markdown])
+        return " ".join([str(e.value) for e in [*at.markdown, *at.error, *at.subheader, *at.sidebar.markdown]] + [e.proto.body for e in at.get("html")])
 
     def test_nothing_renders_without_an_access_account(self):
         at = self.app(None)
         self.assertFalse(at.exception)
         self.assertEqual((len(at.button), len(at.text_input), len(at.sidebar.markdown)), (0, 0, 0))
         self.assertIn("sign in to the demonstration", self.text(at))
-        self.assertNotIn("One point of contact", self.text(self.app(None, view="landing")))
+        self.assertNotIn("MAA", self.text(self.app(None, view="landing")))
 
-    def test_everybody_starts_on_the_asknone_front_page(self):
-        for access, controls in ((OPERATOR, 1), (GUEST, 0)):
+    def test_everybody_starts_on_the_hospital_page_as_imroze(self):
+        for access in (OPERATOR, GUEST):
             at = self.app(access)
             self.assertFalse(at.exception, [e.value for e in at.exception])
             self.assertEqual(at.session_state["view"], "landing")
-            self.assertIn("One point of contact for every patient", self.text(at))
-            self.assertIn("SYNTHETIC DATA", self.text(at))
-            self.assertEqual((len(at.sidebar.radio), len(at.text_input)), (0, 0))                   # no console, no form in the way
-            keys = [b.key for b in at.button]
-            self.assertIn("widget_open_btn", keys)
-            self.assertIn("sign_in", keys)
-            self.assertEqual(keys.count("open_demo_control"), controls)                             # the presenter's way in, never a guest's
-            self.assertNotIn("auth_token", at.session_state)
+            text = self.text(at)
+            self.assertIn("Welcome to <em>MAA E.N.T.</em>", text)
+            self.assertIn("not the official MAA E.N.T. website", text)                              # always says what it is
+            self.assertNotRegex(text, r"(?i)synthetic|fictional|PT-\d|One point of contact")
+            self.assertEqual([b.key for b in at.button], ["dpw_toggle"])                             # no sign-in, no picker, no presenter's button
+            store = self.control().store
+            with store.connect(False) as con:
+                who = {r[0] for r in con.execute("SELECT patient_id FROM auth_sessions WHERE ended_at IS NULL")}
+            self.assertEqual(who, {public_demo.SITE_PATIENT})
+            self.assertEqual(store.get_patient(public_demo.SITE_PATIENT)["name"], "Imroze")
 
-    def test_the_front_page_opens_the_panel_and_a_refresh_keeps_it(self):
-        with mock.patch.object(demo_access, "current", return_value=OPERATOR):
-            at = self.app(OPERATOR)
-            at.button(key="open_demo_control").click().run()
-            self.assertIn("Demo control panel", self.text(at))
-            self.assertEqual(at.query_params["view"], ["app"])                                       # what the browser reloads
-        self.assertIn("Demo control panel", self.text(self.app(OPERATOR, view="app")))
+    def chat(self, at):
+        return next(e.proto.body for e in at.get("html") if "dpw-log" in e.proto.body and "<style>" not in e.proto.body)
+
+    def say(self, at, text):
+        at.text_input(key="dpw_input").set_value(text)
+        next(b for b in at.button if b.label == "Send").click().run()
+        self.assertFalse(at.exception, [e.value for e in at.exception])
+        return html.unescape(self.chat(at))
+
+    def test_the_chat_starts_from_the_old_visit_and_books(self):
+        with mock.patch.object(demo_access, "current", return_value=GUEST):
+            at = self.app(GUEST)
+            at.button(key="dpw_toggle").click().run()
+            self.assertIn("Welcome back, Imroze, you last visited Dr. Sameer Joshi on 14 March 2022 for a sinus problem", self.chat(at))
+            self.assertRegex(self.say(at, "same problem"), r"still troubling you, Imroze.*Dr\. Sameer Joshi \(ENT\).*shall I book it")
+            self.assertIn("You're booked, Imroze", self.say(at, "yes"))
+            at.button(key="dpw_transcript").click().run()
+            self.assertEqual(self.chat(at).count("same problem"), 2)                                   # one chat all along: the question and the answer
+            again = self.app(GUEST)                                                                    # another opening is another visit: nothing of the last chat is shown
+            again.button(key="dpw_toggle").click().run()
+            again.button(key="dpw_transcript").click().run()
+            self.assertIn("Welcome back, Imroze", self.chat(again))
+            self.assertNotIn("booked", self.chat(again))
+            at.run()
+            self.assertIn("You're booked", html.unescape(self.chat(at)))                               # and the first screen keeps its own chat
+
+    def test_a_reset_or_an_ended_session_signs_imroze_in_again(self):
+        with mock.patch.object(demo_access, "current", return_value=GUEST):
+            at = self.app(GUEST)
+            first = at.session_state["auth_token"]
+            self.control().patient_auth.logout(first)
+            at.run()
+            self.assertNotEqual(at.session_state["auth_token"], first)
+            public_demo.reset()                                                                       # removes the patient too
+            at.button(key="dpw_toggle").click().run()
+            self.assertFalse(at.exception, [e.value for e in at.exception])
+            self.assertIn("Welcome back, Imroze", self.chat(at))
+
+    def test_signing_in_without_a_code_is_only_for_that_patient_and_only_here(self):
+        c = self.control()
+        other = c.patient_token("PT-1004")
+        token = c.patient_auth.site_sign_in(other)                                                    # another patient's session is never kept
+        self.assertEqual(c.patient_auth.authenticate(token).patient_id, public_demo.SITE_PATIENT)
+        self.assertEqual(c.patient_auth.site_sign_in(token), token)
+        for env in ({"ASKNONE_PUBLIC_DEMO": ""}, {"ASKNONE_OTP_MODE": "hospital"}):
+            with mock.patch.dict(os.environ, env), self.assertRaises(PermissionError):
+                c.patient_auth.site_sign_in(None)
+
+    def test_the_embedded_visitor_chat_keeps_its_label_and_signs_nobody_in(self):
+        at = self.app(GUEST, widget="1")
+        self.assertFalse(at.exception, [e.value for e in at.exception])
+        self.assertIn("SYNTHETIC DATA", self.text(at))
+        self.assertNotIn("auth_token", at.session_state)
+
+    def test_the_presenters_link_opens_the_panel(self):
+        at = self.app(OPERATOR, view="app")
+        self.assertIn("Demo control panel", self.text(at))
+        self.assertNotIn("auth_token", at.session_state)                                              # nobody is signed in there by itself
 
     def test_a_link_never_gives_a_guest_more(self):
         for view in ("app", "select", "landing", "anything"):
@@ -504,11 +558,11 @@ class App(Demo):
         g = self.app(GUEST)
         self.assertFalse(g.exception)
         self.assertNotIn("Demo control panel", self.text(g))
-        self.assertIn("SYNTHETIC DATA", self.text(g))
         self.assertNotIn("open_demo_control", [b.key for b in g.button])
         with mock.patch.object(demo_access, "current", return_value=GUEST):
             g.session_state["view"], g.session_state["nav"] = "app", "🎬 Demo control"            # planted
             g.run()
+        self.assertFalse(g.exception, [e.value for e in g.exception])
         self.assertNotIn("Demo control panel", self.text(g))
 
     def test_start_step_and_open_the_patient_view(self):
@@ -550,6 +604,12 @@ class PatientsPage(Demo):
             for part in ("High blood pressure", "Grass pollen", "Fixtamol 10 MG Oral Tablet", "70.13 kg", "Accountable team"):
                 self.assertIn(part, text)
             self.assertIn("synthetic Synthea record", " ".join(x.value for x in at.caption))
+            public_demo.site_patient(c.store)                                                          # the front page's patient has no hospital record
+            at.button(key="patients_back").click().run()
+            at.text_input(key="patients_query").set_value("imroze").run()
+            at.button(key="patient_open_PT-2001").click().run()
+            self.assertFalse(at.exception, [e.value for e in at.exception])
+            self.assertIn("age not recorded", App.text(at))
 
 
 class Access(unittest.TestCase):

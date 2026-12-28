@@ -2,7 +2,7 @@
 
 Still forwarded in demo mode: emergencies and worsening, clinical questions, symptoms and consent, an explicit request for a person,
 complaints and distress, discounts and ambulance requests, an unverified family member, unsupported languages, and two messages in a
-row that nobody understood. With the flag unset this module does nothing.
+row that nobody understood. With the flag unset only `small_talk()` is used: a thank-you or a goodbye needs no hospital data.
 
 `answer()` returns (status, reply), or None to let the normal rules handle the message. Topics are tried in order, first match wins.
 Patterns cover English, Hindi and Hinglish; they were widened from the failures printed by `python -m simulation.run --show all`.
@@ -10,7 +10,8 @@ Patterns cover English, Hindi and Hinglish; they were widened from the failures 
 import os
 import re
 
-from . import llm_router, nlu, ports, scheduling, tariff
+from . import brief, llm_router, nlu, ports, scheduling, self_service, tariff
+from .replies import say
 from .constants import BILL_DISPUTE_PATTERN
 from .demo_data import HOSPITAL, PATIENT
 from .replies import say
@@ -53,12 +54,12 @@ GENERAL_FIRST = [
                   r"दस्तावेज़|दस्तावेज|काग़ज़|कागज|क्या (लाना|लाऊं|लाऊँ)|क्या ले ?(कर|के)|खाली पेट|documents?.{0,15}(kya|kaun)|kya (lana|laana|le k)|le (kar|ke) aa|khali pet"),
     ("food", r"diabetic (diet|food|meals?)|diet (food|menu|available)|canteen|cafeteria|\bfood\b|\bmeals?\b|lunch|dinner|breakfast|snacks|tiffin|\bcoffee\b|\bchai\b|\btea\b|खाना|भोजन|कैंटीन|चाय|khaana|khana (milta|milega|kahan|la)|ghar ka khana"),
     ("visiting", r"coming to see (me|him|her|us)|\b(son|daughter|child|children|kid|kids|wife|husband|father|mother|brother|sister|parents?|family|relatives?|friends?)\b.{0,30}\b(visit|come (and )?see|come to see)\b|\bvisit me\b|\bcome (and )?see me\b|(bachch?[ea]|kids?).{0,25}\b(mil|visit)|visit(ing|or)s?\b|visit (hours|time|timing)|\bcan (i|we) visit\b|(kids?|children).{0,30}(allowed|visit)|विज़िटिंग|विजिटिंग|रात.{0,15}रुक|attendant|overnight|stay (with|the night)|(wife|husband|family|son|daughter|relative|mother|father)s? .{0,15}stay (with|here|over|in the)|"
-                 r"मिलने (का|के|आ)|परिचारक|रात (में|को)? ?रुक|साथ (रह|रुक)|milne|raat (ko|mein|me) ruk|saath ruk"),
+                 r"मिलने (का|के|आ)|परिचारक|रात (में|को)? ?रुक|साथ (रह|रुक)|milne|raat (ko|mein|me) (koi )?rukh?|saath ruk"),
     ("accommodation", r"accommodation|relatives? .{0,12}stay|stay facility|(facility|place) for famil|\bhotels?\b|guest ?house|lodge|lodging|dharamshala|place to stay|where (can|do|should|to) .{0,20}stay|(room|stay)s? (nearby|near)|"
                       r"ठहरने|ठहर|रुकने की|कहाँ रुक|कहां रुक|होटल|धर्मशाला|गेस्ट हाउस|rukne|thehar|kahan ruk"),
     ("payment_help", r"\bafford\b|too expensive|can'?t pay|cannot pay|unable to pay|financial (help|assistance|aid|support|difficulty)|\bloan\b|पैसे नहीं|खर्च नहीं उठा|महंगा|आर्थिक|paise nahi|mehnga"),
     ("payment", r"\b(upi|gpay|google pay|phonepe|paytm|net ?banking|emi|instal+ments?|receipt|invoice|refund|demand draft|cheque)\b|(credit|debit) ?card|\bcash\b(?!less)|pay(ment)? (by|with|using|through|online|method|option|mode)s?|"
-                r"(accept|take)s? (cards?|upi)|(how|where) (do|can|should|to)( i| we)? pay|\b(can|could) (i|we) pay\b|billing counter|card payment|बिलिंग काउंटर|भुगतान|पेमेंट|रसीद|किस्त|नकद|कैश(?!लेस)|कार्ड से|पैसे (कहाँ|कैसे|कहां)|"
+                r"(accept|take)s? (cards?|upi)|(क्रेडिट|डेबिट) ?कार्ड|(how|where) (do|can|should|to)( i| we)? pay|\b(can|could) (i|we) pay\b|billing counter|card payment|बिलिंग काउंटर|भुगतान|पेमेंट|रसीद|किस्त|नकद|कैश(?!लेस)|कार्ड से|पैसे (कहाँ|कैसे|कहां)|"
                 r"payment (kaise|kahan|kar)|paise (kaise|kahan)|card (chalta|se|lete)|upi (se|chalta)|receipt (mil|chahiye)"),
     ("insurers", r"\b(accept|take|tie.?up|empanel\w*|work with)\b.{0,40}\b(insurance|insurer|policy|health|star|hdfc|icici|bajaj|cghs|echs|ayushman|tpa|mediclaim)\b|which (insurance|insurers|tpas?|companies)|"
                  r"(insurance|ayushman|cghs|echs|tpa) .{0,15}(accepted|supported)|\bis (star|hdfc|icici|bajaj|ayushman|cghs|echs)\b.{0,20}(accepted|covered here|ok)|कौन (सा|सी|से) (बीमा|इंश्योरेंस)|(बीमा|इंश्योरेंस|आयुष्मान).{0,15}(लेते|स्वीकार|चलता|मान्य)|"
@@ -66,7 +67,7 @@ GENERAL_FIRST = [
 ]
 RECORD = [
     ("followup", r"follow.?up|come back .{0,25}(check|week|days)|check.?up after|after (the |my )?discharge|check.?ins?\b|recovery (plan|visit)|next (review|check.?up)|फॉलो.?अप|डिस्चार्ज के बाद|follow up|discharge ke baad"),
-    ("insurance", r"insur\w*|cashless|\bclaim\b|pre.?auth\w*|pre.?approval|\btpa\b|mediclaim|\bpolicy\b|\bcover(ed|age|s)?\b|ayushman|cghs|(?<!doctor )approved|बीमा|इंश्योरेंस|कैशलेस|क्लेम|मंज़ूरी|मंजूरी|bima\b|manzoori|(?<!doctor )approval"),
+    ("insurance", r"insur\w*|cashless|\bclaim\b|pre.?auth\w*|pre.?approval|\btpa\b|mediclaim|\bpolicy\b|\bcover(ed|age|s)?\b|ayushman|cghs|(?<!doctor )approved|बीमा|पॉलिसी|इंश्योरेंस|कैशलेस|क्लेम|मंज़ूरी|मंजूरी|bima\b|manzoori|(?<!doctor )approval"),
     ("discharge", r"discharg\w*|take .{0,20}home|\bgo(ing)? home\b|leave the hospital|डिस्चार्ज|छुट्टी|घर (कब|जा सक)|chh?utti|ghar kab"),
     ("report", r"how long .{0,30}(report|result)|(report|results?|scan|mri|\bct\b|x-?ray|ultrasound|pathology|blood test|lab|test|रिपोर्ट|जांच|जाँच|टेस्ट).{0,40}(ready|when|status|get|collect|come|came|uploaded|aaya|available|pending|download|received|done|where|कब|आई|आय[ाी]|मिले|मिलेगी|तैयार|kab|milegi|milega|tayy?ar|aayi)|"
                r"(ready|when|status|get|collect|where|kab|कब).{0,40}(report|results?|scan|रिपोर्ट)"),
@@ -80,7 +81,7 @@ RECORD = [
 ]
 GENERAL_LAST = [
     ("doctors", r"(which|what) (days?|time)\b.{0,40}\b(doctor|dr|specialist|\w+ologist)\b|(\w+ology|orthopaedics|paediatrics|\bent)\b.{0,15}\b(open|timings?|hours)\b|(opd|doctors?|dr\.?|specialist|consultant|\w+(ologist|iatrician)|surgeon|डॉक्टर|ओपीडी|विशेषज्ञ).{0,45}(timings?|time|hours|schedule|days?|available|availability|sits?\b|open|free|on (mon|tues|wednes|thurs|fri|satur|sun)day|कब|समय|टाइम|उपलब्ध|दिन|बैठ|kab|baith\w*|milte)|"
-                r"when (does|do|is|are|can i (see|meet)).{0,30}(doctor|dr\b|specialist|opd|\w+(ologist|iatrician))|who (is|are) (the |your )?.{0,25}(doctor|specialist|surgeon|\w+(ologist|iatrician))|which doctors?\b|list of doctors|\bis (dr\.?|doctor) \w+|"
+                r"when (does|do|is|are|can i (see|meet)).{0,30}(doctor|dr\b|specialist|opd|\w+(ologist|iatrician))|who (is|are) (the |your )?.{0,25}(doctor|specialist|surgeon|\w+(ologist|iatrician))|which doctors?\b|list of doctors|डॉ\.? .{0,25}(उपलब्ध|कब|मिल|बैठ)|\bis (dr\.?|doctor) \w+|"
                 r"do you have (an? )?.{0,20}(doctor|specialist|\w+(ologist|iatrician)|department)|कौन.{0,20}(डॉक्टर|विशेषज्ञ)|डॉक्टर कौन|kaun.{0,15}(doctor|specialist)|doctor kaun"),
     ("hours", r"(hospital|opd|clinic|you).{0,15}(timings?|hours|open|close[sd]?)\b|open (on )?(sunday|saturday|today|now)|(opening|working) hours|opd (timing|time)|अस्पताल.{0,15}(समय|खुल|बंद)|kab (khulta|band)|kitne baje"),
     ("pharmacy", r"pharmacy|medical (store|shop)|chemist|\bmedicines? (counter|delivery|shop)|फार्मेसी|दवाई? की दुकान|dawai? ki dukaa?n"),
@@ -148,12 +149,25 @@ def _first(table, t):
     return next((name for name, pat in table if re.search(pat, t)), None)
 
 
+_TALK_LEAD = r"(?:(?:ok|okay|no|great|and|so|well|oh)[ ,]+)*"
+_TALK_TAIL = r"(?:[ ,]+(?:today|doing|now|for now|for me|with|i need(?:ed)?|then|thanks|thank you|asknone))*[\s.!?👍🙏😊]*"
+
+
+def small_talk(text: str):
+    """The small-talk topic when that is ALL the message says, else None ("take care of my mother" is not a goodbye)."""
+    if nlu.is_thanks(text):
+        return "thanks"
+    t = nlu.normalize(text)
+    return next((name for name, pat in SMALLTALK if name != "thanks" and re.fullmatch(f"{_TALK_LEAD}(?:{pat}){_TALK_TAIL}", t)), None)
+
+
 def _smalltalk(turn, key):
     return "SMALLTALK", _text(turn.lang, SMALLTALK_TEXT[key])
 
 
 def _info(turn, topic):
-    return "HOSPITAL_INFO", _text(turn.lang, HOSPITAL[topic])
+    text = _text(turn.lang, HOSPITAL[topic])
+    return "HOSPITAL_INFO", brief.info(text, turn.t) if self_service.on_request() else text
 
 
 def _doctor_days(doctor_id: str, now) -> str:
@@ -163,13 +177,43 @@ def _doctor_days(doctor_id: str, now) -> str:
     return ", ".join(DAYS[d] + {"all": "", "am": " morning", "pm": " afternoon"}[s] for d, s in sorted(opd.items()))
 
 
+_HINDI_NAMES = {"राव": "rao", "अय्यर": "iyer", "शाह": "shah", "मेनन": "menon", "बोस": "bose", "कुलकर्णी": "kulkarni", "खान": "khan", "नायर": "nair", "देसाई": "desai",
+                "वर्मा": "verma", "जोशी": "joshi", "रेड्डी": "reddy", "पिल्लई": "pillai", "नारायण": "narayan", "भट": "bhat"}
+
+
 def _named_doctors(t: str) -> list:
+    if re.search("डॉ", t):
+        t += "".join(f" {en}" for hi, en in _HINDI_NAMES.items() if re.search(rf"(^|\s){hi}(\s|$)", t))
     return [d for d in scheduling.DOCTORS if any(len(part) > 2 and re.search(rf"\b{part}\b", t) for part in d[1].lower().replace("dr. ", "").replace(" (demo)", "").split())]
+
+
+def _doctors_brief(turn, docs) -> str:
+    """One doctor and their next free time, offered for booking; or which departments there are."""
+    if not docs:
+        if re.search(r"\b(which|what|list|all) (doctors?|departments?|specialists?)", turn.t):
+            return say(turn.lang, "doctors_list", name=", ".join(scheduling.SPECIALTIES))
+        return say(turn.lang, "doctors_which")
+    ids = {d[0] for d in docs}
+    slot = min((s for s in turn.store.find_free_slots(docs[0][2], turn.now) if s["doctor_id"] in ids), key=lambda s: s["start_at"], default=None)
+    turn.ctx_updates["specialty"] = docs[0][2]
+    if slot is None:
+        return say(turn.lang, "see_department", dept=docs[0][2])
+    if turn.verified and not turn.awaits_check:
+        turn.ctx_updates.update(offered_slot=slot["id"], offered_alts=[], offered_type="opd", topic="booking")
+    else:
+        turn.ctx_updates["booking_offer"] = True
+        if turn.awaits_check:                # "not then" and "yes" are answered about this time, and it is kept through the identity check
+            turn.ctx_updates["shown_slot"] = {"id": slot["id"], "rules": None, "ask": "अपॉइंटमेंट बुक करें" if turn.lang == "Hindi" else "book an appointment"}
+    opd = scheduling.OPD_DAYS.get(slot["doctor_id"])
+    days = f" ({brief.days(opd)})" if opd else ""
+    return say(turn.lang, "doctors_free", doctor=slot["doctor"].replace(" (demo)", ""), dept=slot["specialty"], when=scheduling.fmt_when(slot), days=days)
 
 
 def _doctors(turn):
     dept = turn.slots.get("specialty") or _doctor_department(turn.t)
     docs = _named_doctors(turn.t) or [d for d in scheduling.DOCTORS if d[2] == dept]
+    if self_service.on_request():
+        return "DOCTOR_SCHEDULE", _doctors_brief(turn, docs)
     if not docs:
         names = ", ".join(scheduling.SPECIALTIES)
         return "DOCTOR_SCHEDULE", f"{_text(turn.lang, HOSPITAL['hours'])}\n\nWe have doctors in {names}. Tell me the department and I'll give you the doctor's days and next free time."
@@ -177,12 +221,13 @@ def _doctors(turn):
     lines = []
     for did, name, spec in docs[:3]:
         nxt = next((s for s in sorted(free, key=lambda s: s["start_at"]) if s["doctor_id"] == did), None)
-        line = f"{name.replace(' (demo)', '')} ({spec}) sees patients {_doctor_days(did, turn.now)}."
+        hindi = turn.lang == "Hindi"
+        line = f"{name.replace(' (demo)', '')} ({spec})" + (f": {_doctor_days(did, turn.now)}।" if hindi else f" sees patients {_doctor_days(did, turn.now)}.")
         if nxt:
-            line += f" Next free time: {scheduling.fmt_when(nxt)}."
+            line += f" अगला खाली समय: {scheduling.fmt_when(nxt)}।" if hindi else f" Next free time: {scheduling.fmt_when(nxt)}."
         lines.append(line)
     turn.ctx_updates["specialty"] = docs[0][2]
-    return "DOCTOR_SCHEDULE", "\n\n".join(lines) + "\n\nTo book, just say \"book an appointment\"."
+    return "DOCTOR_SCHEDULE", "\n\n".join(lines) + ("\n\nकहें तो मैं समय बुक कर सकता हूँ।" if turn.lang == "Hindi" else "\n\nTo book, just say \"book an appointment\".")
 
 
 def _my_appointment(turn):
@@ -190,6 +235,9 @@ def _my_appointment(turn):
     if ports.domain_status(p, "visit") != ports.AVAILABLE:
         return None              # never answer a visit question from a domain this hospital cannot provide (core states and routes)
     bookings = turn.store.patient_bookings(p["id"], turn.now)
+    if self_service.on_request() and len(bookings) == 1:
+        b = bookings[0]
+        return "APPOINTMENT_STATUS", say(turn.lang, "my_booked", doctor=b["doctor"].replace(" (demo)", ""), specialty=b["specialty"], when=scheduling.fmt_when(b))
     if bookings:
         lines = "\n".join(f"- {b['doctor'].replace(' (demo)', '')} ({b['specialty']}), {scheduling.fmt_when(b)}" for b in bookings)
         return "APPOINTMENT_STATUS", f"Your upcoming appointments:\n{lines}"
@@ -197,6 +245,11 @@ def _my_appointment(turn):
     when = p.get("visit_date")
     if when and when.split(",")[0] not in status:
         status += f" ({when})"
+    if self_service.on_request():
+        turn.ctx_updates["booking_offer"] = True
+        if not p.get("appointment_status"):
+            return "APPOINTMENT_STATUS", say(turn.lang, "my_none")
+        return "APPOINTMENT_STATUS", say(turn.lang, "my_visit", status=status, specialty=p["specialty"])
     return "APPOINTMENT_STATUS", (f"Your current visit: {status}, {p['specialty']}. "
                                   "You have no other appointment booked. Say \"book an appointment\" if you'd like one.")
 
@@ -320,11 +373,39 @@ def hospital_info(t: str):
     topic = _first(GENERAL_FIRST, t) or _first(GENERAL_LAST, t)
     if topic not in HOSPITAL:
         return None
-    return HOSPITAL[topic][1 if re.search(r"[\u0900-\u097f]", t) else 0]
+    text = HOSPITAL[topic][1 if re.search(r"[\u0900-\u097f]", t) else 0]
+    return brief.info(text, t) if self_service.on_request() else text
 
 
 def all_hospital_facts() -> list:
     return [english for english, _hindi in HOSPITAL.values()]
+
+
+def facts_on(hospital) -> bool:
+    """May the invented hospital-wide facts be used? In demo mode, or with self-service on, and then only for a hospital marked as a demo."""
+    return enabled() or (self_service.on_request() and hospital.approval.get("status") == "demo")
+
+
+def hospital_answer(turn, intent: str):
+    """Self-service (ADR-022): hospital-wide questions only (visiting, food, parking, pharmacy, doctors' days). Never a patient's record: this
+    module's invented patient details do not belong to the hosted demo's patients."""
+    t = turn.t
+    if enabled() or not facts_on(turn.store.hospital) or intent in KEEP or intent in ("status_check", "history", "memory_note") \
+            or (intent == "appointment" and re.search(f"{WANTS_VISIT}|{MY_APPT}", t)) \
+            or re.search(STAFF_ONLY, t) or re.search(NEEDS_PERSON, t):
+        return None
+    if re.search(GREETING_ONLY, t):
+        return None
+    topic = _first(GENERAL_FIRST, t)
+    if intent == "insurance" and topic != "insurers":
+        return None
+    if topic is None and not (_first(RECORD, t) or re.search(BILL, t) or re.search(PRICE_WORDS, t)):
+        topic = _first(GENERAL_LAST, t) or {k: v for k, v in BY_INTENT.items() if v not in RECORD_TOPICS}.get(intent)
+    if topic == "doctors":
+        return None if intent == "doctor_availability" and _named_doctors(t) and turn.slots.get("date_phrase") else _doctors(turn)
+    if topic == "insurers":
+        return "INSURANCE_STATUS", _text(turn.lang, HOSPITAL["insurers"])
+    return _info(turn, topic) if topic in HOSPITAL else None
 
 
 def answer(turn, intent: str, verified: bool):

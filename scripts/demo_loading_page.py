@@ -7,7 +7,7 @@ no data and decides nothing. It changes only the Streamlit copy inside the image
 import sys
 from pathlib import Path
 
-READY = ".an-landing, .an-brandbar, .st-key-model-widget, [data-testid=stAlert], [data-testid=stException], [role=dialog]"
+READY = ".mh-page, .an-landing, .an-brandbar, .st-key-model-widget, [data-testid=stAlert], [data-testid=stException], [role=dialog]"
 HEAD = """<style>
 html.an-boot, html.an-boot body { background:#f7faf8; }
 html.an-boot #root { opacity:0; }

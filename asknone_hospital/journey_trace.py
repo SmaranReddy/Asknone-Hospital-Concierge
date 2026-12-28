@@ -14,6 +14,9 @@ RULES = [
     (("GREETING", "LANGUAGE_SET", "UNSUPPORTED_LANGUAGE"), "Welcome", []),
     (("PRIVACY_BLOCKED", "PROMPT_INJECTION_BLOCKED", "IDENTITY_VERIFICATION", "IDENTITY_CHECK", "IDENTITY_CONFIRMED"), "Privacy Check", [(SYSTEM, "Verify Requester")]),
     (("URGENT", "DETERIORATION", "SYMPTOM", "DISTRESS", "MISSED_MEDICINE"), "Safety Escalation", [(SYSTEM, "Raise Urgent Handoff")]),
+    (("DOCTOR_SUGGESTED",), "Find the Right Doctor", [(SYSTEM, "Doctor Schedule Lookup")]),      # self-service (ADR-022): nobody was alerted
+    (("SUPPORT_OFFERED",), "Support", []),
+    (("OPEN_ANSWER",), "Conversation", []),        # Claude's own words (ADR-024): no record was read
     (("APPOINTMENT_BOOKED",), "Book Appointment", [RECORD, (SYSTEM, "Doctor Schedule Lookup"), (SYSTEM, "Book Slot")]),
     (("APPOINTMENT_CANCEL",), "Book Appointment", [RECORD, (SYSTEM, "Cancel Slot")]),
     (("APPOINTMENT_STATUS",), "Appointment Status", [RECORD]),

@@ -12,13 +12,19 @@ import json
 import os
 from typing import Iterable, Optional
 
-from . import llm_client
+from . import llm_client, self_service
 from .memory import FAST_MODEL, llm_enabled
 
 PROMPT = ("You route messages from a hospital patient or family member to ONE category. Reply with a JSON object "
           '{{"intent": "<category>"}} and nothing else. Categories: {intents}. If the message does not clearly fit '
           'one, or is a medical question, use "clinical_question". If unsure, use "general_coordination". '
           "Do not answer the message.\n\nMessage:\n{text}")
+# With self-service on, an unplaced message is answered by llm_writer.answer: only health messages may be called clinical here.
+SELF_SERVICE_PROMPT = (
+    "You route messages from a hospital patient or family member to ONE category. Reply with a JSON object "
+    '{{"intent": "<category>"}} and nothing else. Categories: {intents}. Use "clinical_question" or "symptom_report" only for a message about '
+    "somebody's health, an injury, a medicine or a test result. For small talk, general knowledge, or anything that does not clearly fit one "
+    'category, use "general_coordination". Do not answer the message.\n\nMessage:\n{text}')
 
 
 def _invalid(site: str):
@@ -36,7 +42,7 @@ def classify_fallback(text: str, allowed: Iterable[str]) -> Optional[str]:
     try:
         msg = llm_client.call("llm_router.classify_fallback", 10.0,
             model=FAST_MODEL(), max_tokens=60, thinking={"type": "disabled"},
-            messages=[{"role": "user", "content": PROMPT.format(intents=", ".join(allowed), text=text[:1000])}])
+            messages=[{"role": "user", "content": (SELF_SERVICE_PROMPT if self_service.on_request() else PROMPT).format(intents=", ".join(allowed), text=text[:1000])}])
         if msg is None:
             return None
         raw = llm_client.text_of(msg)

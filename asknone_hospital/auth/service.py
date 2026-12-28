@@ -244,10 +244,23 @@ class PatientAuth:
             return None
         return self._issue_session(patient_id, "patient", challenge_ref="demo-picker")
 
+    def site_sign_in(self, token) -> str:
+        """HOSTED DEMO ONLY: the front page is always signed in as its one fabricated patient, with no code (ADR-023). Returns `token` while it
+        is a live session of that patient, else a new one. The caller has already checked the access account; nobody else can be named here."""
+        from .. import public_demo
+        from . import settings
+        if not public_demo.requested() or not settings.is_demo():
+            raise PermissionError("only the hosted demo signs a patient in without a code")
+        p = self.authenticate(token, touch=False)
+        if p and (p.kind, p.patient_id) == ("patient", public_demo.SITE_PATIENT):
+            return token
+        return self._issue_session(public_demo.site_patient(self.store), "patient", challenge_ref="demo-front-page")
+
     def authenticate(self, token, touch: bool = True) -> Optional[Principal]:
         """The principal for a live session, or None. touch=True counts this as user activity (extends the idle window)."""
         if not token or not isinstance(token, str) or len(token) > 200:
             return None
+        from . import settings
         th = self._token_hash(token)
         now = self.now()
         with self.store.connect() as con:
@@ -277,7 +290,7 @@ class PatientAuth:
                             (_iso(now), _iso(min(now + self.idle, _dt(s["absolute_expires_at"]))), th))
         if s["kind"] == "attendant":
             return Principal("attendant", s["patient_id"], s["session_ref"], frozenset(deleg["permissions"]), deleg["id"],
-                             deleg["attendant_name"], bool(s["identity_confirmed_at"]), s["after_message"])
+                             deleg["attendant_name"], bool(s["identity_confirmed_at"]) or not settings.relative_id_check(), s["after_message"])
         # The signed-in patient's own session is proof enough: no member ID / date of birth check in the chat (ADR-018, reversed 22 Dec 2026).
         return Principal("patient", s["patient_id"], s["session_ref"], PATIENT_PERMISSIONS, confirmed=True,
                          after_message=s["after_message"])

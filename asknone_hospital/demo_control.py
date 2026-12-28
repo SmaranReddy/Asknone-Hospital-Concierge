@@ -161,18 +161,11 @@ def _emergency(r, res):
     return "The fixed emergency instruction went out at once, although a person owns the chat. " + detail
 
 
-def _confirm_identity(r):
-    """Type the member ID and the date of birth on the patient's own record, as a relative would (ADR-018)."""
-    known = r.c.patient_auth.resolver.identifiers(r.patient_id)
-    _need(known, "this patient has no member ID and date of birth on record")
-    r.family().send_message(r.conversation_id, " ".join(known))
-    _need(r.family().requester_verified(), "the details were not accepted")
-    return "Both details match the record, so this relative may now see it. Until then AskNone showed nothing about the patient."
-
-
-def _asks_who(r, res):
-    _need(res and str(res.get("status")).startswith("IDENTITY") and not r.family().requester_verified(), f"unexpected result: {res and res.get('status')}")
-    return "Signed in with their own number, as a relative the hospital has verified. AskNone still asks for the patient's member ID and date of birth first."
+def _no_id_asked(status, note):
+    def check(r, res):
+        _need(res and res.get("status") == status and not res.get("handoff_id") and r.family().requester_verified(), f"unexpected result: {res and res.get('status')}")
+        return note
+    return check
 
 
 def _supervisor_finds(r):
@@ -231,8 +224,8 @@ SCENARIOS = {
         "patient_id": "PT-1004",
         "steps": [
             (FAMILY, "Asks: “What is my insurance status?”", _say("What is my insurance status?", _answered)),
-            (FAMILY, "Writes: “Insurance company rejected the claim, please follow up with the TPA”",
-             _say("Insurance company rejected the claim, please follow up with the TPA",
+            (FAMILY, "Writes: “Insurance company rejected the claim. I want to talk to someone about it”",
+             _say("Insurance company rejected the claim. I want to talk to someone about it",
                   _opens("main", "insurance_escalation", "TPA & pre-authorisation desk"))),
             (STAFF, "The on-duty insurance coordinator accepts the request", _accept("main")),
             (STAFF, "Replies to the family", _reply("main", "I have your claim open and have read the conversation. I am checking the rejection reason with the TPA now.")),
@@ -250,10 +243,10 @@ SCENARIOS = {
         "summary": "The verified wife of an admitted patient asks for an update. The ward and the consultant share one request and she never repeats herself.",
         "patient_id": "PT-1003", "phone": "+12025550111",
         "steps": [
-            (FAMILY, "Asks: “Can the doctor give us a family update?”", _say("Can the doctor give us a family update?", _asks_who)),
-            (FAMILY, "Gives the patient's member ID and date of birth", _confirm_identity),
-            (FAMILY, "Asks again: “Can the doctor give us a family update?”",
-             _say("Can the doctor give us a family update?", _opens("main", "family_update_request"))),
+            (FAMILY, "Asks: “Can the doctor give us a family update?”", _say("Can the doctor give us a family update?", _no_id_asked("FAMILY_UPDATE_HELP", "She signed in with her own number, as a relative the hospital has verified, so AskNone answers at once. It says honestly that the doctor has not posted an update."))),
+            (FAMILY, "Asks: “What is the bill so far?”", _say("What is the bill so far?", _no_id_asked("BILLING_INFORMATION", "Answered from the synthetic billing record. No staff time was used."))),
+            (FAMILY, "Writes: “I want to talk to someone about the family update”",
+             _say("I want to talk to someone about the family update", _opens("main", "family_update_request"))),
             (STAFF, "The ward nurse on duty accepts the request", _accept("main")),
             (STAFF, "Replies to the family", _reply("main", "I have read your message. I am asking the consultant when they can speak to you, and I will come back to you here.")),
             (STAFF, "Hands the request to the treating consultant", _reassign("main", "Treating consultant", "The family asks for an update from the doctor.")),
@@ -269,8 +262,8 @@ SCENARIOS = {
         "summary": "A patient is waiting to go home. One owner sees what is outstanding: the doctor's approval, the final bill and the insurance claim.",
         "patient_id": "PT-1008",
         "steps": [
-            (FAMILY, "Asks: “What is the status of the discharge?”",
-             _say("What is the status of the discharge?", _opens("main", "discharge_coordination", "Discharge coordination"))),
+            (FAMILY, "Writes: “What is the status of the discharge? I want to talk to someone about it”",
+             _say("What is the status of the discharge? I want to talk to someone about it", _opens("main", "discharge_coordination", "Discharge coordination"))),
             (STAFF, "The discharge coordinator accepts and sees what is outstanding", _accept("main")),
             (STAFF, "Replies to the family", _reply("main", "I am looking after your discharge. The doctor's approval and the final bill are still open. I am following up both.")),
             (STAFF, "The doctor reviews and approves the discharge summary", _approve_summary),

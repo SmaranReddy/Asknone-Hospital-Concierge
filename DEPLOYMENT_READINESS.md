@@ -23,6 +23,8 @@
 
 **ARM64 claim scenario in the browser: not completed end to end.** The test browser crashed after 6 of its checks, twice (WebKit, then Chromium). The PC had 1 to 2 GB of memory free. The same scenario completed on the Intel/AMD stack, and a separate 3-minute run with three tabs, also on Intel/AMD, showed steady memory. Low memory on the PC is the likely cause, not a proven one. Run this scenario first on the real server.
 
+**26 Dec 2026, native ARM64 (Apple Silicon Mac, Docker through Colima), with the Synthea-backed patients:** this scenario and the other four completed in a desktop-size browser through the control panel, Claude off. `down`/`up` and reset passed. It is not a cloud server. Details: `IMPLEMENTATION_STATUS.md`.
+
 **25 Dec 2026, Cloudflare Quick Tunnel from the owner's PC:** the same browser checks passed through a public HTTPS address, tested from that PC. See `DEPLOYMENT.md` §7.
 
 ## Not tested

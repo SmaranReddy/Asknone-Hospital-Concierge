@@ -50,7 +50,7 @@ class Schedule(unittest.TestCase):
 
     def test_new_doctors_follow_their_opd_days(self):
         ent, derm, paed, gyn = (self.days(d) for d in ("DR-ENT-1", "DR-DERM-1", "DR-PAED-1", "DR-GYNA-1"))
-        self.assertEqual([i for i, s in ent.items() if s], [0, 2, 4, 5])
+        self.assertEqual([i for i, s in ent.items() if s], [0, 1, 2, 3, 4, 5])
         self.assertEqual([i for i, s in gyn.items() if s], [1, 3, 5])
         self.assertEqual([i for i, s in paed.items() if s], [0, 1, 2, 3, 4, 5])
         self.assertTrue(all(s["start_at"][11:13] >= "14" for i in range(5) for s in derm[i]))      # weekday afternoons only

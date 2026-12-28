@@ -658,7 +658,7 @@ def render(store, patient, ensure_conversation, send, go_fullscreen, sign_out, s
                                          simple=True, plain=True)
                 else:       # same "concierge" wrapper as above, so the theme's glass chat rules style the visitor too
                     with st.container(key="concierge") if split_chat else st.container():
-                        visitor_widget.render(compact=True, split=split_chat)
+                        visitor_widget.render(compact=True, split=split_chat, on_sign_in=sign_in)
         # keep the newest message in view (only the message list scrolls; the composer stays put). A new visitor's intro is taller
         # than a phone's message list, so it starts at the greeting: the scroller is installed once that chat has begun.
         if split_chat and (patient or len(st.session_state.get(visitor_widget.KEY, [])) > 1):

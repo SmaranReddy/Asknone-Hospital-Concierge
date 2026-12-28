@@ -478,7 +478,7 @@ class Store:
                 self.audit(patient_id, cid, None, "system", "conversation.context_carried", {"from": prev["id"], "keys": sorted(carry)})
         return cid
 
-    def conversation_to_open(self, patient_id: str, role: str = "patient", speaker_name: Optional[str] = None) -> str:
+    def conversation_to_open(self, patient_id: str, role: str = "patient", speaker_name: Optional[str] = None, reuse_empty: bool = True) -> str:
         """Conversation to show when a patient (re)opens the chat: a FRESH, empty one, so earlier messages are not displayed.
 
         Earlier conversations stay stored (staff handoff transcripts, audit, the "continue previous conversation" option and the
@@ -494,7 +494,7 @@ class Store:
         if row:
             return row["id"]
         latest = self.get_latest_conversation(patient_id)
-        if latest and not self.list_messages(latest["id"]):    # reuse an empty one, so reloads do not pile up empty rows
+        if reuse_empty and latest and not self.list_messages(latest["id"]):    # reuse an empty one, so reloads do not pile up empty rows
             return latest["id"]
         return self.new_conversation_with_context(patient_id, role, speaker_name)
 
@@ -638,11 +638,13 @@ class Store:
                         (role, (speaker_name or "").strip() or None, self._ts(), conversation_id))
 
     # ------------------------------------------------------------------ messages
-    def append_message(self, conversation_id: str, sender: str, body: str, role: Optional[str] = None) -> bool:
-        """Append a message. An 'assistant' (AI) message is refused while a human owns the conversation."""
+    def append_message(self, conversation_id: str, sender: str, body: str, role: Optional[str] = None, only_first: bool = False) -> bool:
+        """Append a message. An 'assistant' (AI) message is refused while a human owns the conversation. only_first: refused when the chat already has one."""
         if sender not in {"patient", "assistant", "human", "system"}:
             raise ValueError("Invalid sender")
         with self.connect() as con:
+            if only_first and con.execute("SELECT 1 FROM messages WHERE conversation_id=? LIMIT 1", (conversation_id,)).fetchone():
+                return False
             return self._append(con, conversation_id, sender, body, role)
 
     def _append(self, con, conversation_id, sender, body, role=None) -> bool:

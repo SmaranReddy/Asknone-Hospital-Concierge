@@ -113,3 +113,28 @@ def specialist_range() -> tuple:
 
 
 assert set(SPECIALTIES) <= set(CONSULT), "every department with doctors needs a consultation fee"
+
+
+def quote_text(lang: str, q: dict) -> str:
+    """The reply for what `lookup` found: listed prices, always with the not-a-quote line."""
+    from . import self_service
+    from .replies import say
+    m, lines = money, []
+    if self_service.on_request():
+        if q["generic_opd"]:
+            lo, hi = specialist_range()
+            return say(lang, "price_visit_range", first=m(q["consult"][1]), lo=m(lo), hi=m(hi))
+        items = [f"{n}: {m(p)}" for n, p in q["items"]]
+        if q["consult"]:
+            items.append(say(lang, "price_visit", dept=q["consult"][0], first=m(q["consult"][1]), fu=m(q["consult"][2])))
+        return say(lang, "price_brief_which" if q.get("overview") else "price_brief", items="; ".join(items))
+    lines += [say(lang, "price_item", name=n, price=m(p)) for n, p in q["items"]]
+    if q["consult"]:
+        d, first, fu = q["consult"]
+        lines.append(say(lang, "price_consult", dept=d, first=m(first), fu=m(fu)))
+    if q["generic_opd"]:
+        lo, hi = specialist_range()
+        lines.append(say(lang, "price_opd_more", lo=m(lo), hi=m(hi)))
+    if q.get("overview"):
+        lines.append(say(lang, "price_which"))
+    return say(lang, "price_info", lines="\n\n".join(lines), boundary=say(lang, "price_boundary"))

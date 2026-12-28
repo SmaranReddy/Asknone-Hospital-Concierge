@@ -115,8 +115,45 @@ LANG_REQUEST_NAMES = {"hindi": "Hindi", "हिंदी": "Hindi", "हिन�
                       "french": "French", "spanish": "Spanish", "arabic": "Arabic", "german": "German", "chinese": "Chinese"}
 
 
+# Misspelt words that change where a message goes: danger signs, symptoms and "appointment". A word is corrected only when it is one slip away
+# (a letter missing, added, swapped or wrong), starts with the same letter, and is not itself a word people use. Short words are listed by hand.
+_SPELL = ("headache", "stomach", "breathe", "breathing", "breathless", "bleeding", "vomiting", "unconscious", "swelling", "collapsed", "seizure", "swallowed",
+          "overdose", "dizziness", "diarrhoea", "diarrhea", "migraine", "fainted", "unresponsive", "constipation", "palpitations", "infection", "shoulder",
+          "appointment", "suicide", "paralysed", "convulsion", "throat", "tablets", "medicine")
+_SPELL_EXACT = {"visitng": "visiting", "visting": "visiting", "chset": "chest", "cheast": "chest", "chesst": "chest", "chesy": "chest", "ches": "chest", "cehst": "chest", "pian": "pain", "apin": "pain", "paim": "pain", "painn": "pain", "pein": "pain",
+                "fevr": "fever", "feaver": "fever", "fver": "fever", "feever": "fever", "fevar": "fever", "fevor": "fever", "couhg": "cough", "cuogh": "cough", "coughh": "cough", "coff": "cough",
+                "breth": "breath", "breathh": "breath", "braeth": "breath", "breeth": "breath", "brethe": "breathe", "brething": "breathing", "haert": "heart", "strok": "stroke", "storke": "stroke",
+                "blod": "blood", "bloood": "blood", "dizy": "dizzy", "dizzi": "dizzy", "rassh": "rash", "sevre": "severe", "sever": "severe", "seveer": "severe", "headach": "headache", "hedache": "headache", "headace": "headache", "hedake": "headache",
+                "stomache": "stomach", "stomac": "stomach", "vomitting": "vomiting", "vommiting": "vomiting", "appointmet": "appointment", "apointment": "appointment", "appoinment": "appointment", "appintment": "appointment", "apoinment": "appointment"}
+_SPELL_NOT = {"breath", "breathy", "overdone", "shelling", "palpitation", "diarrheal", "breather", "breathes", "breathed", "swallower", "swallows", "spelling", "smelling", "dwelling", "selling", "bleating", "breeding", "blending", "appointments", "appointed", "painted", "feinted", "tablet",
+              "medicines", "infections", "inflection", "injection", "shoulders", "headaches", "stomachs", "seizures", "overdosed", "overuse", "migraines", "threat", "breathable", "collapse", "collapses", "swallow", "overdoses",
+              "convulsions", "infecting", "reflection", "heartache", "medicinal", "breathing's", "shouldered", "boulder", "smoulder", "suicides", "paralyses", "paralysis", "faints", "tables", "throats"}
+
+
+def _one_slip(a: str, b: str) -> bool:
+    """True when a and b differ by one insertion, deletion, substitution or swap of neighbours."""
+    if abs(len(a) - len(b)) > 1 or a[0] != b[0]:
+        return False
+    i = next((i for i, (x, y) in enumerate(zip(a, b)) if x != y), min(len(a), len(b)))
+    return a[i + 1:] == b[i + 1:] or a[i + 1:] == b[i:] or a[i:] == b[i + 1:] or (a[i:i + 2] == b[i:i + 2][::-1] and a[i + 2:] == b[i + 2:])
+
+
+def _fix_word(m) -> str:
+    w = m.group(0)
+    if w in _SPELL_EXACT:
+        return _SPELL_EXACT[w]
+    if len(w) < 6 or w in _SPELL or w in _SPELL_NOT:
+        return w
+    return next((s for s in _SPELL if _one_slip(w, s)), w)
+
+
+# "stomach ace": the slip is itself a word, so it is read as "ache" only right after a body part.
+_ACHE = re.compile(r"\b(stomach|head|tooth|back|ear|belly|tummy|body|neck|knee|leg|muscle)[ -]?(ace|ake|ach|eche|aks|akes|aces|acke)\b")
+
+
 def normalize(text: str) -> str:
-    return _COMPOUND.sub(r"\1 \2", re.sub(r"\s+", " ", (text or "").strip().lower()))
+    t = re.sub(r"[a-z]{4,}", _fix_word, re.sub(r"\s+", " ", (text or "").strip().lower()))
+    return _COMPOUND.sub(r"\1 \2", _ACHE.sub(r"\1 ache", t))
 
 
 # ----------------------------------------------------------------------------- safety
@@ -284,6 +321,22 @@ def has_symptom_text(t: str) -> bool:
     return any(re.search(p, cleaned) for p in INTENT_PATTERNS["symptom_report"])
 
 
+_THANKS = r"(?:many thanks|thanks|thank ?(?:you|u)|thx|tysm|ty|(?:i |we )?(?:really )?appreciate (?:it|this|that|your help)|(?:बहुत )?(?:बहुत )?(?:धन्यवाद|शुक्रिया)|(?:bahut )?(?:dhanya?va+d|shukriya))"
+_THANKS_ONLY = re.compile(
+    r"(?:(?:ok(?:ay)?|great|perfect|good|super|lovely|wonderful|awesome|alright|cool|fine|oh|and|yes)[ ,.!]+)*" + _THANKS +
+    r"(?:[ ,]+(?:so much|very much|a lot|a ton|again|then|doctor|doc|sir|madam|ma'?am|team|everyone|all|dear|asknone|bye|goodbye))*"
+    r"(?: for (?P<why>[^?.,;!]{1,80}))?[\s.!🙏😊👍]*")
+_THANKS_BUT = re.compile(r"\b(nothing|but|can|could|would|will|please|need|want|book|change|cancel|move|reschedule|instead|another|when|what|where|how|why|if|not|no|"
+                         r"never|still|wrong|late|delay\w*|wait\w*|ruin\w*|wast\w*|ignor\w*|los(?:t|ing))\b|n't\b")
+
+
+def is_thanks(text: str) -> bool:
+    """The whole message is a thank-you ("thanks a lot", "thank you for booking the appointment"): it asks for nothing and agrees to nothing.
+    Anything that also carries a request, a refusal or a grievance is left to the normal rules."""
+    m = _THANKS_ONLY.fullmatch(normalize(text))
+    return bool(m) and not _THANKS_BUT.search(m.group("why") or "")
+
+
 def classify_intent(text: str) -> str:
     t = normalize(text)
     # Safety routing must take precedence over generic topic classification.
@@ -303,6 +356,8 @@ def classify_intent(text: str) -> str:
         return "discharge_instructions"
     if has_weak_clinical_text(t):
         return "clinical_question"
+    if is_thanks(t) and not has_symptom_text(t):
+        return "general_coordination"    # "thank you for booking" is not a booking request; the agent answers it as small talk
     for intent, patterns in INTENT_PATTERNS.items():
         if intent == "symptom_report":
             if has_symptom_text(t):
@@ -601,7 +656,7 @@ def wants_repeat(t: str) -> bool:
     t = normalize(t).strip(" .!?")
     if not t or len(t.split()) > 6:
         return False
-    return bool(re.search(r"\b(repeat|again|once more|yes|yeah|yep|yup|sure|please do|go ahead)\b|दोबारा|फिर से|हाँ|हां", t))
+    return bool(re.search(r"\b(repeat|again|once more|yes|yeah|yep|yup|sure|please do|go ahead)\b|दोबारा|फिर से|(?<!\S)(?:हाँ|हां)", t))
 
 
 _ADVICE_Q = re.compile(r"\?|^\s*(what|which|should|can|could|is|are|do|does|how|why|will|would|kya)\b|\b(should (i|we|she|he|they)|what (should|can|do)|is it (safe|serious|normal|ok)|tell me)\b"

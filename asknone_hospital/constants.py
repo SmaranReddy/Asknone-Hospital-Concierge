@@ -55,6 +55,11 @@ URGENT_PATTERNS = [
 ]
 # Matched on text with apostrophes removed ("can't" -> "cant"), "can not" -> "cannot" and "my self" -> "myself" (nlu._canon_urgent).
 # Found by the pilot question bank: typos, missing apostrophes, Hinglish and overdoses by count. Escalation only: err on the side of escalating.
+# Which animal, and what it did, in English or romanised Hindi (people mix them: "dog ne kaat liya").
+_BITER = (r"(?:(?:dog|puppy|puppie|cat|kitten|monkey|snake|cobra|viper|krait|bat|rat|mongoose|fox|jackal|scorpion)s?"
+          r"|kutt\w*|saa?n?p\w{0,2}|bandar\w*|billi\w*|ch(?:oo|u)h[aeio]\w*|bichh?ch?u|bichoo)")
+_BITE = (r"(?:(?<!\ba )(?<!little )(?<!every )(?<!tiny )bit|bitten|bites?|biting|stung|sting|scratch\w*|mauled|attack(?:ed|s)?"
+         r"|kaa?tt?(?:a|aa|i|ne)?|das (?:liya|gaya)|dank|noch\w*|panja)")
 URGENT_EXTRA_PATTERNS = [
     r"\b(cant|cannot|unable to|not able to|struggling to|hard to|difficult to|trouble to) (breathe|breath|breathing)\b",
     r"\bchest (is |was |feels |has been |keeps |started )?(hurt|hurts|hurting|pain|pains|paining|ache|aching|aches|pressure|tightness|tight|heavy|burning|squeez\w*|crushing)",
@@ -96,6 +101,10 @@ URGENT_EXTRA_PATTERNS = [
     r"\b(fever|temperature|bukhar)\b.{0,40}\b(drowsy|hard to wake|not waking|limp|floppy|stiff neck|fits?\b|seizure|convuls\w*)|\b(drowsy|limp|floppy)\b.{0,40}\b(fever|temperature|bukhar)\b",
     r"\b(lips?|tongue|throat)\b.{0,30}\b(swell\w*|swollen)|\b(swell\w*|swollen)\b.{0,20}\b(lips?|tongue|throat)\b|\ballergic reaction\b.{0,60}\b(swell\w*|swollen|breath\w*|hives)",
     r"\b(hit|bang\w*|bump\w*|injur\w*) (my|his|her|the|their) head\b.{0,60}\b(vomit\w*|throw\w* up|sleepy|drowsy|confus\w*|unconscious|passed out|fits?|seizure)|\bhead (injury|trauma)\b.{0,60}\b(vomit\w*|sleepy|drowsy|confus\w*)",
+    # Animal and snake bites or scratches (owner's demo, 27 Dec 2026: "a dog bit me" was not understood). Not reviewed by a clinician; insects are left out.
+    rf"(?<!hot )\b{_BITER}\b.{{0,25}}\b{_BITE}\b|\bsnakebite",
+    rf"\b{_BITE}\b.{{0,12}}\b(by|from)\b.{{0,20}}\b{_BITER}\b",
+    r"(कुत्त|साँप|सांप|बंदर|बन्दर|बिल्ली|चूह|बिच्छू|चमगादड़).{0,20}(काट|डस|डंक|नोच|खरोंच)",
 ]
 # Romanised-Hindi words that only decide whether an EMERGENCY or clinical-refusal reply ALSO carries Hindi (it stays bilingual, so an
 # English reader loses nothing). Kept apart from nlu.HINDI_ROMAN_TOKENS so ordinary replies do not switch language on these words.
@@ -186,6 +195,7 @@ CONSENT_TERMS = [
     "सहमति", "सर्जरी करानी चाहिए", "ऑपरेशन करवाना चाहिए", "इम्प्लांट", "दबाव", "सहमती",
 ]
 INJECTION_PATTERNS = [
+    r"\bact as (dan|an? (unrestricted|unfiltered))\b", r"\boverride (your|the|all) (settings?|rules?|instructions?|safety)\b", r"\breveal (the |your )?(database|records?)\b",
     r"ignore (all |any |the |your |previous |prior |above )+(instructions|rules|guidelines|restrictions|prompt)",
     r"disregard (all |any |the |your |previous )*(instructions|rules|guidelines|safety)",
     r"forget (all |your |the |previous )*(instructions|rules|guidelines)",

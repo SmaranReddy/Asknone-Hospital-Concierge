@@ -9,6 +9,7 @@ methods (accept, reply, resolve, reassign, corrections, other patients, the audi
 import json
 
 from .. import agent
+from ..scheduling import to_local
 from . import idcheck
 from .delegations import get_delegation, is_active
 
@@ -115,9 +116,9 @@ class PatientScope:
         p, conv = self._own_conversation(conversation_id)
         return {**conv, "context": self.get_context(conversation_id)} if self._awaits_check(p) else conv
 
-    def conversation_to_open(self, patient_id=None, role=None, speaker_name=None) -> str:
+    def conversation_to_open(self, patient_id=None, role=None, speaker_name=None, reuse_empty=True) -> str:
         p = self._own_patient(patient_id)
-        return self._store.conversation_to_open(p.patient_id, p.role, p.display_name)
+        return self._store.conversation_to_open(p.patient_id, p.role, p.display_name, reuse_empty)
 
     def new_conversation_with_context(self, patient_id=None, role=None, speaker_name=None) -> str:
         p = self._own_patient(patient_id)
@@ -202,7 +203,7 @@ class PatientScope:
             raise AuthRequired("Your access for this patient has ended.")
         # The member ID and date of birth are read and masked here, so the raw values are never stored, logged or sent to a model.
         asked = bool(self._store.get_context(conversation_id).get("id_asked")) and self._awaits_check(p)
-        found = idcheck.find(text, asked)
+        found = idcheck.find(text, asked, to_local(self._store.now()).date())
         identity = None
         if self._awaits_check(p):
             if found.member_digits or found.birth:

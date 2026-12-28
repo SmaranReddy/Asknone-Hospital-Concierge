@@ -18,7 +18,7 @@ from asknone_hospital.storage import Store
 from asknone_hospital.staff import runtime as staff_runtime
 from asknone_hospital.staff.scope import StaffAuthRequired, StaffForbidden, StaffScope
 from asknone_hospital.mimic import link as mimic_link
-from ui import components, concierge, config_admin, demo_control as demo_panel, insights_dashboard, ops_dashboard, patients as patients_view, prescriptions_admin, roster_admin, landing, mimic_view, patient_login, staff_login, visitor_widget
+from ui import components, concierge, config_admin, demo_control as demo_panel, insights_dashboard, ops_dashboard, patients as patients_view, prescriptions_admin, roster_admin, landing, mimic_view, patient_login, site, staff_login, visitor_widget
 from ui.theme import inject_css
 
 PUBLIC_DEMO = public_demo.requested()                      # the hosted synthetic demonstration (ADR-019)
@@ -98,9 +98,10 @@ if store.clock.simulated:
     from asknone_hospital.scheduling import to_local as _to_local
     _sim = store.now()
     _sim_text = f"simulated time {_to_local(_sim):%d %b %Y %H:%M} IST, real time {_to_local(datetime.now(timezone.utc)):%d %b %Y %H:%M} IST"
-if PUBLIC_DEMO:
+# Every hosted page carries the demo label except the hospital page, which has its own demonstration note (ui/site.py).
+if PUBLIC_DEMO and (st.session_state.get("view", DEMO_START) != "landing" or st.query_params.get("widget")):
     demo_panel.ribbon(store.hospital.hospital_name, _sim_text, st.session_state.get("view", DEMO_START) != "app")
-elif store.clock.simulated:
+elif store.clock.simulated and not PUBLIC_DEMO:
     st.warning(f"**SIMULATION TIME: {_to_local(_sim):%d %b %Y %H:%M} IST ({_sim:%H:%M} UTC)** · real time "
                f"{datetime.now(timezone.utc):%d %b %Y %H:%M} UTC. Synthetic demonstration: data freshness, SLAs and the roster are judged "
                "on the simulated clock. Never hospital data.", icon="⏱")
@@ -164,6 +165,12 @@ def clear_patient_state():
         st.session_state.pop(k, None)
     patient_login.clear_login_state()
 
+
+# Hosted demo: the front page is the hospital's website with its chat already signed in as one fabricated patient (ADR-023).
+SITE = PUBLIC_DEMO and not EMBED and st.session_state.get("view", DEMO_START) == "landing"
+SIGNED_IN_VIEW = "app" if PUBLIC_DEMO else "landing"          # where any other patient goes after signing in with a code
+if SITE and auth:
+    st.session_state["auth_token"] = auth.site_sign_in(st.session_state.get("auth_token"))
 
 _token = st.session_state.get("auth_token")
 _touch = not st.session_state.pop("_poll_rerun", False)      # a live-update poll is not user activity: it must not extend the session
@@ -265,7 +272,7 @@ def ensure_conversation(*_ignored):
 def signed_in(token):
     clear_patient_state()
     st.session_state["auth_token"] = token
-    set_view("landing")
+    set_view(SIGNED_IN_VIEW)
     st.rerun()
 
 
@@ -367,12 +374,16 @@ elif "view" not in st.session_state:
     st.session_state["view"] = "select"      # a reload is a new session: always start at sign-in
     st.query_params.clear()
 if st.session_state["view"] == "select" and principal is not None:
-    st.session_state["view"] = "landing"
+    st.session_state["view"] = SIGNED_IN_VIEW
 
 if st.session_state["view"] == "select":
     patient_login.render(auth, auth_error, signed_in, continue_as_visitor,
                          on_staff=(lambda: (set_view("app"), st.rerun())) if SURFACE == "all" else None,
                          on_control=open_demo_control if access is not None and access.operator else None)
+    st.stop()
+if st.session_state["view"] == "landing" and SITE and scope:
+    st.session_state["conversation_id"] = site.render(scope, patient, patient_send, store.now())
+    start_live_updates(st.session_state["conversation_id"])
     st.stop()
 if st.session_state["view"] == "landing":
     landing.render(scope, patient, ensure_conversation, patient_send, lambda: (set_view("app"), st.rerun()), sign_out,

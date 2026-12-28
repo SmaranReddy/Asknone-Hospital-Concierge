@@ -17,6 +17,8 @@ AskNone is a patient/family **coordination and communication** assistant. It ans
 
 ## What it does instead
 
+With `ASKNONE_HANDOFF=on_request` (hosted demo only, ADR-022) the rows below that hand a question to a person change: AskNone names the department that sees the symptom and offers a booking, or offers to pass the matter on, and a request opens only after a yes. Danger signs are unchanged: the emergency instruction and the urgent request come at once. The symptom list is not clinically reviewed. A symptom that is not a danger sign no longer gets "if it gets severe, go to Emergency" (owner's request, 27 Dec 2026): put it back before real use. With Claude on as well, a message no rule understood gets Claude's own short, checked answer (ADR-024); a medical one never does. Animal and snake bites are danger signs in every setting (not reviewed by a clinician).
+
 | Situation | Behaviour |
 |---|---|
 | Danger sign (chest pain, breathing difficulty, stroke signs, heavy bleeding, unconsciousness, seizure, self-harm, …; English, Hindi, romanised Hindi) | **Immediately** tells the person to contact the hospital emergency team / local emergency services and not to wait for chat; opens an URGENT handoff to the emergency team. Also done while a human owns the conversation (as a `system` notice, not from the AI or the staff member). |

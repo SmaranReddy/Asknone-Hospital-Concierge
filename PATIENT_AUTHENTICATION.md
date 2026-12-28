@@ -84,7 +84,7 @@ all stop the app from starting sign-in.
 
 ### Member ID and date of birth in the chat (ADR-018, `tests/test_identity_check.py`)
 
-Since 22 Dec 2026 a signed-in patient is never asked: their own session is enough. An attendant with `view_record` is asked for the patient's member ID and date of birth the first time a question needs the record. Until both match:
+Since 22 Dec 2026 a signed-in patient is never asked: their own session is enough. An attendant with `view_record` is asked for the patient's member ID and date of birth the first time a question needs the record, unless `ASKNONE_RELATIVE_ID_CHECK=off` (the hosted synthetic demo). Until both match:
 
 - `PatientScope` returns no record fields, memory, bookings, prescriptions, requests or earlier messages, and `requester_verified()` is false;
 - emergencies, symptoms, complaints, a person, hospital information and listed prices still work;
@@ -126,6 +126,7 @@ patient signed in. MIMIC keeps its own grants file (ADR-006). MIMIC test cases h
 |---|---|---|
 | `ASKNONE_ENV` | `development` | `production` turns on the refusals below |
 | `ASKNONE_OTP_MODE` | `demo` (dev) / *required* (prod) | `demo` or `provider` (`development` is accepted as an alias of `demo`) |
+| `ASKNONE_RELATIVE_ID_CHECK` | `on` | `on`, or `off` in the hosted synthetic demo: a relative is not asked for the member ID and date of birth (production refuses `off`) |
 | `ASKNONE_IDENTITY_MODE` | `demo` (dev) / *required* (prod) | `demo` or `hospital` |
 | `ASKNONE_APP_SURFACE` | `all` (dev) / `patient` (prod) | `all` = sign-in plus the unauthenticated staff sections; `patient` = sign-in only |
 | `ASKNONE_AUTH_SECRET` | random per process (dev) / *required* (prod) | HMAC key, 32+ characters |
@@ -174,3 +175,8 @@ The page says sign-in is unavailable and shows no form. Nothing pretends an SMS 
   extra latency would reveal registration. Provider sends must be queued (asynchronous), or response times padded, before
   production.
 - A patient with several numbers, shared family phones and number changes need hospital policy before production.
+
+## The hosted demo's front page (ADR-023)
+
+`PatientAuth.site_sign_in` opens a session **without a code** for one hard-coded, fabricated patient (Imroze, `PT-2001`). It refuses unless `ASKNONE_PUBLIC_DEMO=1` and demo mode are on, takes no patient ID, and never keeps
+another patient's session. It is audited as `auth.signed_in` with challenge `demo-front-page`. When the session ends, the page opens a new one, so the idle limit does not lock this page. Access to it is limited by the demo's access account only.

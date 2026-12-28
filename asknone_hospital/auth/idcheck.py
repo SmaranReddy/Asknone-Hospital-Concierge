@@ -21,6 +21,8 @@ _MEMBER = re.compile(r"\bAN[\s\-–]*\d{4}[\s\-–]*\d{4}\b", re.I)             
 _MEMBER_LOOSE = re.compile(r"\b(?:[a-z]{2,4}[\s\-–]?)?\d(?:[\s\-–]?\d){4,11}\b", re.I)                   # any ID-like number, only once we have asked
 MASKED_DATE = "••/••/••••"
 _HOLD = "\ue000"
+_WISH = "\ue001"                          # stands in for a day still to come while the ID is looked for
+_TIME_AFTER = re.compile(rf"(\s?\d{{1,2}})?\s?([ap]\.?m\b|{_MON}(?![a-z]))", re.I)      # "16 17 18 dec", "9 30 am": days and times, not an ID
 _FILLER = re.compile(r"•[•/\-\d]*|\b(sure|yes|yeah|yep|ok(ay)?|here|it'?s|its|it is|this is|the|my|is|and|id|member|number|no|dob|date of birth|date|birth|birthday|born( on)?|on|"
                      r"thanks?|thank you|please|you go|are|they|patient'?s|her|his|mum'?s|dad'?s)\b", re.I)
 
@@ -45,31 +47,39 @@ def _iso(day: str, month: str, year: str) -> str:
         return "invalid"
 
 
-def find(text: str, asked: bool) -> Found:
+def find(text: str, asked: bool, today: Optional[date] = None) -> Found:
     """asked: the chat has asked for the details. Until then only this hospital's own ID format counts, so a phone number, a policy number
-    or an appointment date in an ordinary message is left alone."""
+    or an appointment date in an ordinary message is left alone. today: the hospital's date, which can be behind the computer's (ADR-016)."""
+    today = today or date.today()
     out = text or ""
     member = birth = None
 
     def mask_member(m):
         nonlocal member
+        if m.re is _MEMBER_LOOSE and _TIME_AFTER.match(m.string, m.end()):
+            return m.group(0)
         digits = "".join(str(int(c)) for c in m.group(0) if c.isdigit())       # int() also reads Devanagari digits
         member = member or digits
         return f" {_HOLD}{chr(0xE100 + int(digits[-2:]))} "       # no digits yet: a date typed right after the ID must not run into the masked tail
 
     out = _MEMBER.sub(mask_member, out)
+    wishes = []
     if asked or member:
         for pattern, (d, m, y) in _DATES:
             def mask_date(hit):
                 nonlocal birth
+                if len(hit.group(y)) == 2 and _TIME_AFTER.match(hit.string, hit.end()):
+                    return hit.group(0)              # "wed 16 dec 9 30 am", "16 17 18 dec"
                 iso = _iso(hit.group(d), hit.group(m), hit.group(y))
-                if iso != "invalid" and iso > date.today().isoformat():
-                    return hit.group(0)              # a day still to come is an appointment wish, not a birth date
+                if iso != "invalid" and iso > today.isoformat():
+                    wishes.append(hit.group(0))      # a day still to come is an appointment wish, not a birth date and not an ID
+                    return _WISH
                 birth = birth or iso
                 return MASKED_DATE
             out = pattern.sub(mask_date, out)
     if asked and not member:
         out = _MEMBER_LOOSE.sub(mask_member, out)
+    out = re.sub(_WISH, lambda _m: wishes.pop(0), out)
     if member:
         out = re.sub(rf" {_HOLD}(.) ", lambda m: f"••••-••{ord(m.group(1)) - 0xE100:02d}", out)
     return Found(out, member, birth)

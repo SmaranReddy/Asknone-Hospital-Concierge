@@ -68,6 +68,11 @@ def identity_mode(env=None) -> str:
     return _choice(env, "ASKNONE_IDENTITY_MODE", IDENTITY_MODES, "" if is_production(env) else "demo", ALIASES)
 
 
+def relative_id_check(env=None) -> bool:
+    """Does the chat ask a signed-in relative for the patient's member ID and date of birth (ADR-018)? Off only in the synthetic demo."""
+    return _choice(env, "ASKNONE_RELATIVE_ID_CHECK", ("on", "off"), "on") == "on"
+
+
 def app_surface(env=None) -> str:
     return _choice(env, "ASKNONE_APP_SURFACE", SURFACES, "patient" if is_production(env) else "all")
 
@@ -132,7 +137,7 @@ def validate_startup(env=None) -> list:
     except StartupError:
         serves_patients = True
     if serves_patients:                       # patient sign-in settings matter only where patients sign in
-        checks += [otp_mode, identity_mode, session_idle_minutes, session_absolute_hours]
+        checks += [otp_mode, identity_mode, relative_id_check, session_idle_minutes, session_absolute_hours]
     for check in checks:
         try:
             check(env)
@@ -160,6 +165,8 @@ def validate_startup(env=None) -> list:
                 problems.append("production refuses ASKNONE_OTP_MODE=demo: codes would not be delivered by an approved SMS provider")
             if identity_mode(env) != "hospital":
                 problems.append("production refuses ASKNONE_IDENTITY_MODE=demo: the fabricated demo accounts are not hospital-verified")
+            if not relative_id_check(env):
+                problems.append("production refuses ASKNONE_RELATIVE_ID_CHECK=off: a relative's session alone would open a real patient's record")
             if staff_auth_mode(env) != "off":
                 problems.append("production refuses staff sign-in on the patient surface: the staff surface is a separate deployment, "
                                 "so the identity-provider client and its secret never reach the patient-facing process")

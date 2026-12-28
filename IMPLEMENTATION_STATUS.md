@@ -11,12 +11,65 @@ The single source of truth for what exists. **Update it in the same change that 
 
 Last verified: **18 Dec 2026** (see the first dated entry below); earlier: **11 Dec 2026** on branch `integration/asknone-prototype` (merge of `feat/phase-1-api-contract` and `aahil/ui-ai-booking`), by reading the code and running the suite: `python -m unittest discover -s tests` → **Ran 462 tests, OK**. Also run on 11 Dec: app start + `/_stcore/health` = `ok`; real-Chrome `tests/browser/browser_smoke.py` **PASSED** and `tests/browser/live_update_smoke.py` **PASSED** (two browser sessions, reload) against scratch DBs; restart persistence checked; one launch configured only through `.env`. **Not** run: a live Anthropic API call (no credentials on the dev machine), a Docker build (daemon not running), `openapi/check_contract.py` (PyYAML not installed; contract unchanged).
 
+**28 Dec 2026, rich scripted chat, branch `aahil/ent-hospital-chat` (ADR-027), hosted demo only, off by default:**
+- **Simulated:** with `ASKNONE_SITE_CHAT=script` the front page's chat shows cards (patient, time slots, confirmation, medicines, insurance, bill, reports, FAQs) and answers from a fixed script. No Claude call, database record, real slot, document upload or speech recognition: the paperclip shares made-up documents and the microphone fills in the next line. Staff in it are simulated too.
+- **Symptom to doctor:** a problem in the message goes straight to one of 13 fictional specialists (`site_script.CARE`, `site_answers._CARE`) without the old visit; what an ENT hospital does not treat goes to the general physician. Which doctor sees what is **not reviewed by a clinician**.
+- **Everyday questions off the script** (`ui/site_answers.py`): fees, parking, visitors, insurers, food, other departments, relatives, medical questions, complaints, small talk and simple Hindi (answered in English). Hospital facts are the demo's invented ones, not MAA ENT's. Extra ear, nose and throat danger signs (stuck objects, cannot swallow, sudden hearing loss, nose bleeding) only add the emergency message; **no clinician has reviewed them**. With the 798 practice messages, 88 are not understood (579 before).
+- **Tested:** `tests/test_site_script.py`, and every presenter line on the real page (`public_demo_smoke.py script`). Not tested on a real iPad.
+
+**28 Dec 2026, simulated hospital journeys, branch `aahil/ent-hospital-chat` (ADR-026), hosted demo only:**
+- **Simulated:** after a booking on the front page the chat plays a medicine visit, or a surgery with insurance or self-payment, discharge and check-ups. Findings, medicines, payments and approvals are invented text in `sim_journey.py`; nothing is charged, and no record is written. Only insurance approval involves a person, and demo staff play that person unless a real one takes the request first.
+- **Tested:** `tests/test_sim_journey.py`; the journeys on the real page in Chromium. Not tested on a real iPad or in Safari. Not reviewed by a clinician.
+
+**28 Dec 2026, simulated returning patient, branch `aahil/ent-hospital-chat` (ADR-025), hosted demo only:**
+- **Simulated:** the front page's chat opens from one fictional 2022 visit held in code (`public_demo.SITE_VISIT`), with no identity check, and continues from "same problem" or "something new". Questions about that visit are answered from it. Every session has its own chat.
+- **Tested:** `tests/test_returning_patient.py`; five conversations on the real page with Claude on, in Chromium. Not tested on a real iPad or in Safari.
+- **Not built:** storing visits, importing old files, a doctor's history page.
+
+**27 Dec 2026, open questions and bites, branch `aahil/ent-hospital-chat` (ADR-024):**
+- With self-service and Claude on, a message no rule understood gets Claude's own short answer (`llm_writer.answer`), checked before it is shown. Medical messages, bookings, records and danger signs stay with the rules. Tested against a mock model, and with about 40 live messages on a copy of the demo database.
+- Animal and snake bites are danger signs everywhere. Not reviewed by a clinician.
+- An open question uses three to five model calls, so the hosted demo's per-minute limit is 60 (was 20). The daily limit is unchanged.
+
+**27 Dec 2026, hospital front page (ADR-023), hosted demo only:**
+- **Implemented:** `ui/site.py` replaces the AskNone front page with a hospital website laid out like maaent.com and the AskNone chat at the bottom right, signed in as the fabricated patient Imroze (`PT-2001`). One conversation, kept across reloads. Presenter's panel: `?view=app`.
+- **Not copied:** the hospital's logo, photos, videos and text. The video tiles and most links are placeholders.
+- **Unchanged:** the assistant, its replies and its rules. The front page of other installations (`ui/landing.py`).
+- **Checked in a browser:** `public_demo_smoke.py` parts guest, scenario, gate and patients, in Chromium only.
+- **Not tested:** a physical iPad, Safari's engine (the installed WebKit does not run with this Playwright), and the parts layout, stories and emergency after the script's shared steps changed.
+
 **26 Dec 2026, handover of `feat/cloud-hospital-demo`. What is left:**
 - Get the patient dataset (not in Git) and create `deploy/.env` from `deploy/.env.example`: `DEPLOYMENT.md`, "The patient dataset" and the install steps.
 - The owner's running demo still has the old patients. The switch (`DEPLOYMENT.md` §6b) waits for a new, capped Anthropic key in the owner's `deploy/.env`.
 - After the switch: check sign-in, patients, one full scenario and Claude in the browser, and the new version through the tunnel.
-- Never tested: a physical iPad, another person's computer, a rented server, ARM64 with this data.
+- Never tested: a physical iPad, a rented server. (Another person's computer and ARM64 with this data: done, see the next entry.)
 - Before the dataset may be published: confirm the LOINC and CVX terms (`DEMO_DATA_PROVENANCE.md` §3).
+
+**26 Dec 2026 (latest), staff requests only when asked for, branch `aahil/ent-hospital-chat` (ADR-022):**
+- **Built:** `ASKNONE_HANDOFF=on_request`, set in `deploy/compose.yaml` and required by the public-demo guard; off everywhere else. A symptom gets the right department and a free time instead of a nurse callback. Other topics are answered, or a person is offered.
+- **Measured** with the 579 practice messages, hosted settings, Claude off: 234 requests before, 61 now (45 danger signs, 16 explicit wishes for a person). Not understood: 156 before, 12 now, all nonsense or off-topic text.
+- **Short, personal replies** (`brief.py`): one or two sentences, with the first name and the complaint in their words. Before, 358 of the 579 practice replies were longer; now only the 45 emergencies are.
+- **Relatives:** the hosted demo no longer asks them for the member ID and date of birth (`ASKNONE_RELATIVE_ID_CHECK=off`, ADR-018). Where the check is on, the doctor and a free time are named first.
+- **Changing the time:** "no wed is not possible" got "I didn't catch that" before the ID check, and could get Wednesday again after it. Both now offer another day.
+- **Dates and the ID check:** a wish like "18 Dec 2026" could count as a wrong date of birth, because the computer's clock is ahead of the demo's. It now uses the hospital's date. Dates such as "18-12-2026" were also read as a member ID.
+- **Wrong bookings stopped:** with a time on offer, "ओपीडी कहाँ है" (where is the OPD) counted as a yes, and "ok book cardiology" booked the doctor on offer. Neither books now.
+- **Front page (visitor chat):** it now names the doctor and their days, gives listed prices, and says to sign in for booking or a record, instead of the same front-desk sentence for nearly everything. It cannot book, because nobody is signed in.
+- **Also changed for every hospital:** misspelt danger signs, symptoms and "appointment" are now understood ("chset pain" raises the emergency). Two demo scenarios now have the family ask for a person, and so does the insurance one.
+- **Verified:** `tests/test_self_service.py` (52 symptom messages, 26 emergencies, offer and yes, no false claim that staff were told); 5,244 replies checked for record details before the identity check and about other patients, none found; short live conversations with Claude on, synthetic text only.
+- **Not done:** no clinician has reviewed the symptom list, no native speaker the Hindi. Follow-up and bill jobs still open requests by themselves.
+
+**26 Dec 2026 (later still), thank-yous and small talk, branch `aahil/ent-hospital-chat`:**
+- **Fixed** (found by hand in the hosted demo, Claude off): after a booking, "thank you" got "I didn't catch that", and "thank you for booking the appointment" offered another slot. Small talk was answered only with `ASKNONE_DEMO=1`, which the hosted demo turns off. It now works in every mode, and for front-page visitors (`nlu.is_thanks`, `demo.small_talk`).
+- **Fixed:** "thank you" in reply to "Shall I book it?" booked the slot. It now asks again and keeps the offer. "ok thanks" and "yes thank you" still book.
+- **Verified:** `tests/test_small_talk.py` (10 tests); full suite 1,213 with only the Claude-reachable failure described in the next entry; `simulation.run` results unchanged by category.
+
+**26 Dec 2026 (later), first run on another person's computer, commit `f849f89`, no code changed:**
+- **Setup:** Apple Silicon Mac, Docker through Colima (4 CPUs, 4 GB), native ARM64 image, the received dataset (digest `4e806149052fd594`), `http://localhost:28080`, Claude off.
+- **Tests:** 1,203 run directly on macOS, 1 failure: `tests.test_demo_polish.MoreModelFailures.test_a_patient_turn_still_gets_the_template_when_the_model_is_unavailable`. It fails only where the computer can reach Claude, and passes with the network blocked. Not fixed.
+- **Dataset:** `validate --hospital hospital-cloud-demo` passes 23/23 source and 10/10 staffing checks but exits 1, because the raw Synthea folder is not on a computer that received the finished file ("at least one patient: 0 patients"). The demo does not need that folder.
+- **Verified in the browser (desktop size):** presenter sign-in; all five scenarios to the end through the control panel (11, 11, 11, 7 and 6 steps, clicked by a script); the emergency message while a person owns the chat; the supervisor's list of 20 patients and one patient's conditions; a guest cannot reach the control panel.
+- **Verified from the command line:** a wrong password and a changed cookie are refused; data survives `down` and `up`; reset returns to the baseline; ports listen on this computer only.
+- **Not verified:** Claude on, Safari, a physical iPad, the tunnel, a rented server, a visitor's one-time code, free typing in the chat. `tests/browser/public_demo_smoke.py` was not run (no Playwright).
 
 **25 Dec 2026 (later), Synthea-backed patients in the hosted demo (ADR-021), same branch, not yet switched on in the running demo:**
 - **Implemented, synthetic only.** 20 patients who are Synthea people, with curated histories; a staff **Patients** section (search, boards, profile, handoff history); five scenarios (claim, worried family, going home, nobody picked it up, danger signs); workload by person and team handoffs on Operations; checked, repeatable dataset installation with no fallback.

@@ -1,7 +1,8 @@
 r"""iPad checks of the hosted demo (ADR-019) in WebKit, Safari's engine, with touch, through the real HTTPS proxy and gate.
 
-    py -3.10 tests\browser\public_demo_smoke.py <https url> <passwords.json> <screenshot dir> scenario|guest|layout|patients|stories|gate|emergency [chromium]
+    py -3.10 tests\browser\public_demo_smoke.py <https url> <passwords.json> <screenshot dir> scenario|guest|layout|patients|stories|gate|emergency|script [chromium]
 
+"script" is for a site started with ASKNONE_SITE_CHAT=script (ADR-027); "guest" is for the ordinary chat.
 Default engine: WebKit at iPad sizes. "chromium" as the last argument runs the part at a desktop size instead.
 passwords.json: {"presenter": "...", "visitor": "..."} for an operator and a guest access account. scenario, stories, patients and layout share the one
 run of the panel, so run those one after another; guest and gate can run beside them. Then emergency by itself (it resets the hospital at the end). Emulation only: it is not a physical iPad (no real Safari toolbar, keyboard, tab suspension or keychain). Prints one line per check.
@@ -48,13 +49,13 @@ def enter(page, user):
     page.get_by_label("Username").fill(user)
     page.get_by_label("Password").fill(PASSWORDS[user])
     page.get_by_role("button", name="Sign in").tap()
-    page.get_by_text("DEMO · SYNTHETIC DATA").first.wait_for(timeout=60000)
+    page.get_by_text("Welcome to MAA E.N.T.").first.wait_for(timeout=60000)
     settle(page)
 
 
 def open_panel(page):
-    """Presenter: from the front page to the control panel."""
-    page.locator(".st-key-open_demo_control button").tap()
+    """Presenter: from the front page to the control panel, by its address."""
+    page.goto(URL + "/?view=app")
     page.get_by_text("Demo control panel").first.wait_for()
     settle(page)
 
@@ -93,9 +94,9 @@ def scenario(browser):
     page.get_by_role("button", name="Sign in").tap()
     check("a wrong password is refused", page.get_by_role("alert").inner_text() == "That username or password is not right.")
     enter(page, "presenter")
-    check("the presenter lands on the AskNone front page", page.get_by_text("One point of contact for every patient").is_visible())
+    check("the presenter lands on the hospital page", page.get_by_text("not the official MAA E.N.T. website").count() == 1)
     open_panel(page)
-    check("one tap opens the control panel", page.get_by_text("Demo control panel").first.is_visible())
+    check("its address opens the control panel", page.get_by_text("Demo control panel").first.is_visible())
     check("the worker is reported as running", page.get_by_test_id("stMetric").filter(has_text="Background worker").inner_text().endswith("Running"))
     shot(page, "02-panel")
     page.locator(".st-key-demo_start button").tap()
@@ -146,65 +147,100 @@ def guest(browser):
     ctx = device(browser, "portrait")
     page = ctx.new_page()
     enter(page, "visitor")
-    check("a guest lands on the AskNone front page, with no way to the control panel", page.get_by_text("One point of contact for every patient").is_visible()
-          and not page.locator(".st-key-open_demo_control").count())
+    check("the page names no other patient and has no sign-in", not re.search(r"synthetic|PT-\d|Demo control|Sign in", page.locator("body").inner_text()))
     page.goto(URL + "/?view=app")
-    page.get_by_text("One point of contact for every patient").wait_for()
-    check("a link to the panel gives a guest the front page", not page.get_by_text("Demo control panel").count())
-    page.locator(".st-key-sign_in button").tap()
-    page.get_by_text("Sign in to AskNone").first.wait_for()
+    page.get_by_text("Welcome to MAA E.N.T.").first.wait_for(timeout=60000)
+    check("a link to the panel gives a guest the hospital page", not page.get_by_text("Demo control panel").count())
     settle(page)
-    shot(page, "10-guest-signin")
-    page.get_by_label("Mobile number").fill("+1 202 555 0108")
-    page.get_by_role("button", name="Send code").tap()
-    page.get_by_label("6-digit code").wait_for()
-    check("no code is shown on the patient screen", not re.search(r"(?<!\d)\d{6}(?!\d)", page.locator("body").inner_text()))
-    ops = device(browser)
-    panel = ops.new_page()
-    enter(panel, "presenter")
-    open_panel(panel)
-    settle(panel, 1500)
-    codes = panel.locator("[data-testid=stExpander]").filter(has_text="One-time codes")
-    for _ in range(3):                                             # a tap while the page still redraws can miss
-        if codes.locator("details").get_attribute("open") is None:
-            codes.locator("summary").tap()
-            settle(panel, 1500)
-    with sync_ready(panel) as code:
-        page.get_by_label("6-digit code").fill(code)
-    page.get_by_role("button", name="Verify and sign in").tap()
-    page.get_by_text("signed in as").first.wait_for(timeout=30000)
-    check("the guest signs in with a code read from the presenter's panel", True)
-    settle(page)
-    shot(page, "11-landing")
-    check("landing page has no sideways scroll", overflow(page) <= 1, f"{overflow(page)} px")
-    box = page.get_by_test_id("stChatInputTextArea").first
-    if not box.is_visible():
-        page.get_by_role("button", name=re.compile("AI agent|Talk|Chat|Ask", re.I)).first.tap()
+    shot(page, "10-guest-page")
+    check("the page has no sideways scroll", overflow(page) <= 1, f"{overflow(page)} px")
+    page.locator(".st-key-dpw-launch button").tap()
+    log = page.locator(".dpw-log")
+    log.get_by_text("you last visited Dr. Sameer Joshi on 14 March 2022").wait_for()
+    check("the chat starts from the old visit", True)
+    shot(page, "11-guest-chat")
+    page.locator(".st-key-dpw-chip button").tap()
+    log.get_by_text("Is it for the same problem").wait_for()
+    box = page.locator(".st-key-dpw-form input")
+    check("typing does not zoom the page on an iPad", float(box.evaluate("e => parseFloat(getComputedStyle(e).fontSize)")) >= 16)
+    for text, reply in (("something new", "What's been troubling you"), ("I have ear pain", "shall I book it"), ("yes", "You're booked, Imroze")):
+        box.fill(text)
+        page.get_by_role("button", name="Send").tap()
+        log.get_by_text(reply).wait_for()
         settle(page)
-    box.fill("How much is my bill so far?")
-    box.press("Enter")
-    page.get_by_text(re.compile("357,200")).first.wait_for(timeout=30000)
-    check("a typed question is answered from the synthetic billing feed", True)
-    shot(page, "12-guest-chat")
+    check("a typed message books an appointment", True)
+    page.reload()
+    page.locator(".st-key-dpw-launch button").tap()
+    log.get_by_text("Welcome back, Imroze").wait_for()
+    page.get_by_role("button", name="Transcript").tap()
+    settle(page)
+    check("a reload is a new visit: nothing of the last chat is shown", log.locator(".dpw-m").count() == 1)
+    shot(page, "12-guest-transcript")
     page.goto(URL + "/__gate/logout")
     check("signing out closes the demo", page.get_by_label("Password").is_visible())
     page.goto(URL)
     check("and the address is closed again", page.get_by_label("Password").is_visible())
 
 
-class sync_ready:
-    """The newest code in the presenter's panel. Rows are matched by phone number: other parts ask for codes too."""
+def script(browser):
+    """Every line of the presenter's script on the real page, then the controls around it."""
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+    from tests.site_script_lines import SCRIPTS
+    page = device(browser, "portrait").new_page()
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    enter(page, "visitor")
+    log, box = page.locator(".log"), page.locator(".field input")
 
-    def __init__(self, page):
-        self.page = page
+    def say(line, want):
+        before = log.locator(".m").count()
+        box.fill(line)
+        page.get_by_role("button", name="Send").tap()
+        try:
+            page.wait_for_function("([n, w]) => { const r = [...document.querySelectorAll('*')].find(e => e.shadowRoot?.querySelector('.log')).shadowRoot;"
+                                   " return !r.querySelector('.wait') && [...r.querySelectorAll('.log .m')].slice(n).map(e => e.innerText).join(' ').includes(w) }", arg=[before, want.replace("**", "")], timeout=12000)
+            return True
+        except Exception:
+            print("   no answer to", line, "|", log.locator(".m").last.inner_text()[:120])
+            return False
 
-    def __enter__(self):
-        row = self.page.locator("[data-testid=stExpander]").filter(has_text="One-time codes").locator("table").first.locator("tr").filter(has_text="5550108")
-        row.wait_for(timeout=20000)
-        return row.locator("td").nth(1).inner_text().strip()
-
-    def __exit__(self, *a):
-        return False
+    for n, (title, lines) in enumerate(SCRIPTS):
+        page.get_by_role("button", name="Chat with AskNone").tap()
+        log.get_by_text("I'm your MAA ENT assistant").wait_for()
+        check(f"script: {title}", all([say(line, want) for line, want in lines]))
+        shot(page, f"script-{n}")
+        page.get_by_role("button", name="End the chat").tap()
+    page.get_by_role("button", name="Chat with AskNone").tap()
+    page.wait_for_timeout(1200)
+    check("ending the chat starts a fresh one", log.locator(".m").count() == 1)
+    page.get_by_role("button", name="Speak your message").tap()
+    page.wait_for_timeout(1900)
+    check("the simulated microphone fills in the next line", box.input_value() == "I want to book a follow-up for my sinus problem")
+    page.get_by_role("button", name="Send").tap()
+    page.get_by_role("button", name="Confirm & Proceed").tap()
+    page.get_by_role("button", name="It's the same problem").tap()
+    page.get_by_role("button", name="4:30 PM").tap()
+    log.get_by_text("You're booked, Imroze").wait_for()
+    page.wait_for_timeout(500)
+    count = log.locator(".m").count()
+    page.get_by_role("button", name="Minimise the chat").tap()
+    page.get_by_role("button", name="Chat with AskNone").tap()
+    check("minimising keeps the chat, and nothing is shown twice", log.locator(".m").count() == count == 9, log.locator(".m").count())
+    page.get_by_role("button", name="Attach a document").tap()
+    page.get_by_role("button", name="Old report").tap()
+    log.get_by_text("I've got your old report").wait_for()
+    check("typing does not zoom the page on an iPad", float(box.evaluate("e => parseFloat(getComputedStyle(e).fontSize)")) >= 16)
+    page.get_by_role("button", name="Check Reports").tap()
+    for name in ("Sinus CT scan", "Nasal endoscopy", "Sinus CT scan"):              # the list stays usable after one was opened
+        before = log.get_by_text("can take you through what it says").count()
+        page.get_by_role("button", name=name).tap()
+        expect(log.get_by_text("can take you through what it says")).to_have_count(before + 1)
+    check("every report can be opened from the same list", True)
+    page.set_viewport_size({"width": 390, "height": 740})
+    page.wait_for_timeout(400)
+    check("on a phone the chat fills the screen, with no sideways scroll", page.locator(".panel").bounding_box()["width"] == 390 and overflow(page) <= 1 and log.evaluate("e => e.scrollWidth - e.clientWidth") <= 1)
+    shot(page, "script-phone")
+    check("no script errors", not errors, errors[:2])
 
 
 def layout(browser):
@@ -276,17 +312,17 @@ def patients(browser):
     page.locator(".st-key-demo_as_supervisor button").tap()
     page.get_by_text("Hospital staff console").first.wait_for()
     page.locator("[data-testid=stSidebar]").get_by_text("👥 Patients", exact=True).tap()
-    page.get_by_text("20 of 20 patients").wait_for()
+    page.get_by_text("21 of 21 patients").wait_for()
     settle(page)
     box = page.locator(".st-key-patients_query input")
     box.wait_for()                                                 # Streamlit loads this input on first use
     box.fill("waelchi")
     box.press("Enter")
-    page.get_by_text("1 of 20 patients").wait_for()
+    page.get_by_text("1 of 21 patients").wait_for()
     check("a patient is found by name", page.get_by_text("Minh Waelchi").count() > 0)
     box.fill("")
     box.press("Enter")
-    page.get_by_text("20 of 20 patients").wait_for()
+    page.get_by_text("21 of 21 patients").wait_for()
     shot(page, "60-patients")
     for view, text in (("Admissions", "Bed reserved in Ward"), ("Discharges", "Discharge summary: (approved|waiting|not started)")):
         page.locator(".st-key-patients_view").get_by_text(view, exact=True).tap()
@@ -297,7 +333,7 @@ def patients(browser):
     settle(page)
     page.get_by_label("Search by name, patient ID or department").fill("waelchi")
     page.get_by_label("Search by name, patient ID or department").press("Enter")
-    page.get_by_text("1 of 20 patients").wait_for()
+    page.get_by_text("1 of 21 patients").wait_for()
     page.locator(".st-key-patient_open_PT-1001 button").tap()
     page.get_by_role("heading", name="Minh Waelchi").wait_for()
     settle(page)
@@ -328,9 +364,9 @@ def gate(browser):
     enter(page, "presenter")
     chat = ctx.new_page()
     chat.goto(URL)
-    chat.get_by_text("DEMO · SYNTHETIC DATA").first.wait_for(timeout=60000)
+    chat.get_by_text("Welcome to MAA E.N.T.").first.wait_for(timeout=60000)
     settle(chat)
-    check("the visitor chat is behind the gate too", chat.get_by_text("DEMO · SYNTHETIC DATA").count() == 1)
+    check("the hospital page is behind the gate too", chat.locator(".st-key-dpw-launch button").count() == 1)
     ctx2 = browser.new_context(ignore_https_errors=LOCAL)
     statuses = [ctx2.request.get(URL + p).status for p in ("/_stcore/host-config", "/static/index.html", "/app/static/hero.mp4", "/?view=app")]
     check("no page, asset or endpoint opens without an account", all(s in (200, 401) for s in statuses) and "Password" in ctx2.request.get(URL + "/", headers={"Accept": "text/html"}).text()
@@ -368,7 +404,7 @@ def emergency(browser):
 with sync_playwright() as p:
     b = (p.chromium if DESKTOP else p.webkit).launch()
     try:
-        {"scenario": scenario, "guest": guest, "layout": layout, "patients": patients, "stories": stories, "gate": gate, "emergency": emergency}[PART](b)
+        {"scenario": scenario, "guest": guest, "layout": layout, "patients": patients, "stories": stories, "gate": gate, "emergency": emergency, "script": script}[PART](b)
     except Exception as exc:
         check("ran to the end", False, f"{exc.__class__.__name__}: {str(exc)[:500]}")
         for i, c in enumerate(b.contexts):

@@ -28,7 +28,9 @@ x-demo-env: &demo-env
   ASKNONE_OTP_MODE: demo
   ASKNONE_IDENTITY_MODE: demo
   ASKNONE_DEMO_OTP_CONSOLE: "0"         # one-time codes appear only in the presenter's panel, never in the logs
-  ASKNONE_DEMO: "0"                     # no invented hospital answers
+  ASKNONE_DEMO: "0"                     # no invented patient answers
+  ASKNONE_HANDOFF: on_request           # a staff request opens only for danger signs or when somebody asks for a person (ADR-022)
+  ASKNONE_RELATIVE_ID_CHECK: "off"      # a signed-in relative is not asked for the member ID and date of birth; synthetic patients only (ADR-018)
 
 x-data: &data-src "demo-data:/data"
 
@@ -58,10 +60,11 @@ services:
       ASKNONE_AUTH_SECRET: ${ASKNONE_AUTH_SECRET:?}
       ASKNONE_DEMO_GATE_SECRET: ${ASKNONE_DEMO_GATE_SECRET:?}
       ASKNONE_SESSION_IDLE_MINUTES: "60"
+      ASKNONE_SITE_CHAT: ${ASKNONE_SITE_CHAT:-live}     # script: the rich scripted chat, no model (ADR-027)
       ASKNONE_USE_LLM: ${ASKNONE_USE_LLM:-0}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       ASKNONE_LLM_DAILY_CALLS: ${ASKNONE_LLM_DAILY_CALLS:-400}
-      ASKNONE_LLM_MAX_PER_MINUTE: ${ASKNONE_LLM_MAX_PER_MINUTE:-20}
+      ASKNONE_LLM_MAX_PER_MINUTE: ${ASKNONE_LLM_MAX_PER_MINUTE:-60}
       ASKNONE_LLM_BUDGET_FILE: /data/llm_budget.json
     volumes: [*data-src]
     depends_on: { init: { condition: service_completed_successfully } }

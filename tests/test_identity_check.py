@@ -5,6 +5,7 @@ import json
 import os
 import re
 import sqlite3
+from datetime import date
 from unittest import mock
 
 from asknone_hospital import agent, llm_client, pilot_log
@@ -361,6 +362,32 @@ class NothingLeaks(Base):
             self.assertFalse([v for v in (*ID.values(), *DOB.values()) if v in where])
 
 
+class TurnedOff(Base):
+    """ASKNONE_RELATIVE_ID_CHECK=off (the synthetic demo): a relative's own sign-in is enough. Everything else about their access stays."""
+    def setUp(self):
+        super().setUp()
+        p = mock.patch.dict(os.environ, {"ASKNONE_RELATIVE_ID_CHECK": "off", "ASKNONE_HANDOFF": "on_request", "ASKNONE_DEMO": "0", "ASKNONE_USE_LLM": "0"})
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_a_relative_books_and_sees_the_record_without_being_asked(self):
+        s, conv = self.scope()
+        for text in ("hey i am having a stomach ace need an appointment", "no, another day", "yes", "What is my bill so far?", "What is my insurance status?", "when is my appointment"):
+            out = s.send_message(conv, text)
+            self.assertFalse(out["status"].startswith("IDENTITY"), (text, out["reply"]))
+            self.assertNotRegex(out["reply"], "member ID|date of birth")
+        self.assertEqual(len(self.store.patient_bookings(A)), 1)
+
+    def test_other_patients_and_chat_only_relatives_stay_locked_out(self):
+        s, conv = self.scope()
+        other = next(p["name"] for p in DEMO_PATIENTS if p["id"] != A)
+        self.assertIn(s.send_message(conv, f"what is {other}'s bill")["status"], ("OTHER_PATIENT", "PRIVACY_BLOCKED"))
+        chat_only = delegations.create_delegation(self.store, A, "+12025550177", "Chat Only (demo)", ("chat",), verified_by="Front desk (demo)", now=self.clock())
+        limited = PatientScope(self.auth, self.store, self.auth._issue_session(A, "attendant", chat_only))
+        self.assertFalse(limited.requester_verified())
+        self.assertNotIn("₹", limited.send_message(limited.conversation_to_open(), "What is the bill so far?")["reply"])
+
+
 class Reading(Base):
     def test_dates_and_ids_people_type(self):
         for text in ("14/03/1980", "14-3-1980", "14.03.80", "14 03 1980", "14 March 1980", "14th of march, 1980", "March 14th 1980", "1980-03-14", "14 Mar '80", "03/14/1980"):
@@ -375,6 +402,14 @@ class Reading(Base):
         for text in ("Book me for 14 March 2027", "My policy number is 88123456", "Call me on 9876543210", "the bill is 1,85,000"):
             self.assertEqual(idcheck.find(text, False).masked, text)
         self.assertEqual(idcheck.find("can I come on 14 March 2099?", True).masked, "can I come on 14 March 2099?")
+        # The demo's clock is behind the computer's: a day still to come there is a wish for an appointment, not a wrong date of birth.
+        for text in ("friday 18 dec 2026", "18/12/2026", "18/12", "friday 18 dec", "18-12-2026", "2026-12-18", "dec 18 2026", "18 12 2026", "18.12.2026", "friday 18-12-26", "wed 16 dec 9 30 am",
+                     "16 17 18 dec not possible", "18-12-2026 or 19-12-2026"):
+            found = idcheck.find(text, True, date(2026, 12, 15))
+            self.assertEqual((found.birth, found.member_digits, found.masked), (None, None, text), text)
+        mixed = idcheck.find("AN-4827-1936 14/03/1980 and friday 18-12-2026", True, date(2026, 12, 15))
+        self.assertEqual((mixed.member_digits, mixed.birth), ("48271936", "1980-03-14"))
+        self.assertIn("friday 18-12-2026", mixed.masked)
 
     def test_the_synthetic_birth_dates_match_the_recorded_ages(self):
         for p in DEMO_PATIENTS:

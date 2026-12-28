@@ -14,7 +14,7 @@ import os
 import re
 from typing import List
 
-from . import demo, nlu, tariff
+from . import brief, demo, nlu, scheduling, self_service, tariff
 from . import hospital_config
 from . import llm_client, pilot_log
 from .memory import llm_enabled
@@ -68,7 +68,7 @@ def _directions() -> str:
 
 def system_prompt() -> str:
     facts = [f.replace("{directions}", _directions()) for f in FACTS]
-    if demo.enabled():      # the mock hospital information replaces the "not loaded" line
+    if demo.facts_on(hospital_config.active()):      # the mock hospital information replaces the "not loaded" line
         # the mock hospital information carries its own directions: keep one address, not the manifest's as well
         facts = [f for f in facts if f != _directions() and not f.startswith(("Listed demo rates", "Not loaded"))] + [FACTS[2].split(" For any other price")[0]] + demo.all_hospital_facts()
     return tone_prompt() + "\n\n" + SCOPE.format(facts="\n".join(f"- {f}" for f in facts))
@@ -152,9 +152,13 @@ def reply_is_safe(reply: str) -> bool:
         and _emoji_ok(reply) and len(reply) < 1200 and not reply.lstrip().startswith(("{", "[", "```"))
 
 
+_TAG = re.compile(r"</?[A-Za-z_][\w:-]*(?:\s[^<>]*)?/?>")         # the model once ended a reply with "</reasoning_effort>" (live check, 27 Dec 2026)
+
+
 def _tidy(reply: str, user_text: str, flair: bool = False) -> str:
     """Mechanical tone cleanup. By default no emojis, and no exclamation marks unless the person used one. In a light moment (flair)
     the first exclamation mark and the first gentle emoji are kept, and nothing more."""
+    reply = _TAG.sub("", reply).strip()
     if flair:
         kept = next((e for e in _EMOJI.findall(reply) if e in GENTLE), "")
         reply = _EMOJI.sub("", reply)
@@ -167,12 +171,78 @@ def _tidy(reply: str, user_text: str, flair: bool = False) -> str:
     return _EMOJI.sub("", reply).strip()
 
 
+ON_RECORD = {"insurance", "cost", "afford", "waiting", "report_status", "icu_update", "plan_summary", "discharge", "discharge_instructions", "followup", "status_check", "prep",
+             "logistics_bed", "discharge_pharmacy", "memory_note", "history"}
+_YES = re.compile(r"(yes|yeah|ok|okay|sure|please|book it|haan|हाँ|हां|जी)( please| book it)?[.!]*")
+
+
+def _department(t: str):
+    return nlu.extract_slots(t).get("specialty") or demo._doctor_department(t) or (self_service.department_for(t) if self_service.describes_symptom(t) else None)
+
+
+def _desk(text: str, history: List[dict] = ()):
+    """Self-service (ADR-022): what the front page can finish by itself, as (status, reply), or None. Rules only, also with Claude on: it promises
+    nothing this page cannot do. No record is read, and nothing is booked or passed on."""
+    t, lang = nlu.normalize(text), "Hindi" if _hindi(text) else "English"
+    intent = nlu.classify_intent(text)
+    if re.search(r"\bsign(ing)? ?in\b|\blog ?in\b", t):
+        return "GENERAL_COORDINATION", say(lang, "desk_sign_in")
+    if intent == "human":
+        return "HUMAN", say(lang, "desk_person")
+    if intent == "complaint":
+        return "COMPLAINT", say(lang, "desk_complaint")
+    talk = demo.small_talk(t)
+    if talk == "can":
+        return "GENERAL_COORDINATION", say(lang, "desk_can")
+    changing = re.search(r"\b(cancel|reschedule|postpone|change|move)\b.{0,25}\b(appointment|booking|visit)\b|\bmy (next |upcoming )?(appointment|appt|visit|booking)\b", t)
+    if changing:
+        return "APPOINTMENT_STATUS", say(lang, "desk_record")
+    if (not re.search(tariff.OWN_BILL, t)) and (re.search(demo.PRICE_WORDS, t) or intent == "cost") and (q := tariff.lookup(t, nlu.extract_slots(t).get("specialty"))):
+        return "PRICE_INFORMATION", tariff.quote_text(lang, q)
+    dept = _department(t)
+    booking = intent in ("appointment", "doctor_availability", "doctor_info", "specialty_unclear", "followup_sched") or re.search(demo.WANTS_VISIT, t)
+    follows = _YES.fullmatch(t) or (len(t.split()) <= 4 and any(scheduling.parse_preference(text, None, scheduling_now()).values()))       # "yes", "friday": about the doctor just named
+    if not dept and follows and not talk:
+        dept = next((d for m in reversed(list(history)[-6:]) if m.get("role") == "user" and (d := _department(nlu.normalize(m["content"])))), None)
+    if dept and (booking or follows or len(t.split()) <= 4):
+        docs = (demo._named_doctors(t) or [d for d in scheduling.DOCTORS if d[2] == dept])[:3]
+        if docs:
+            names = (" और " if lang == "Hindi" else " or ").join(d[1].replace(" (demo)", "") for d in docs)
+            days = f", {brief.days(scheduling.OPD_DAYS[docs[0][0]])}" if len(docs) == 1 and docs[0][0] in scheduling.OPD_DAYS else ""
+            return "DOCTOR_SCHEDULE", say(lang, "desk_doctor", lines=f"{names} ({docs[0][2]}){days}" if lang == "Hindi" else f"You can see {names} ({docs[0][2]}){days}")
+    if re.search(r"\b(which|what|list|all)\b.{0,15}\b(doctors?|departments?|specialists?|specialit(y|ies))\b", t) and not self_service.describes_symptom(t):
+        return "DOCTOR_SCHEDULE", say(lang, "desk_departments", name=", ".join(scheduling.SPECIALTIES))
+    if demo.hospital_info(t) or talk:
+        return None                      # answered from the hospital's facts, or small talk
+    if booking or (follows and any("Sign in" in m.get("content", "") or "साइन इन" in m.get("content", "") for m in list(history)[-1:])):
+        return "APPOINTMENT", say(lang, "desk_book")
+    if len(t.split()) <= 3 and nlu.yes_no(text) == "no":
+        return "GENERAL_COORDINATION", say(lang, "person_declined")
+    if demo._first(demo.RECORD, t) == "admission" and not re.search(r"\bmy\b", t):
+        return "APPOINTMENT", say(lang, "desk_book")              # a doctor decides on admission: help them find one
+    if intent in ON_RECORD or demo._first(demo.RECORD, t):
+        return intent.upper(), say(lang, "desk_record")
+    if intent == "greeting":
+        return "GREETING", say(lang, "desk_hello")
+    return None
+
+
+def scheduling_now():
+    """Only to name weekdays for doctors with a changing day off: the demo's clock, which the page shows."""
+    from . import clock
+    return clock.now()
+
+
 def _fallback(text: str) -> str:
     t = nlu.normalize(text)
-    if demo.enabled() and (info := demo.hospital_info(t)):
+    if demo.facts_on(hospital_config.active()) and (info := demo.hospital_info(t)):
         return info
+    if talk := demo.small_talk(t):
+        return demo.SMALLTALK_TEXT[talk][_hindi(text)]
     if re.search(r"direction|where is|how (do|to) (i )?(get|reach|find)|address|location|entrance|opd|registration|पता|कहाँ", t):
         return _directions()
+    if self_service.on_request():
+        return say("Hindi" if _hindi(text) else "English", "desk_lost")
     return GENERIC
 
 
@@ -187,7 +257,7 @@ def _ask_claude(text: str, history: List[dict], flair: bool = False) -> str:
     msgs = [m for i, m in enumerate(msgs) if i == 0 or m["role"] != msgs[i - 1]["role"]]  # roles must alternate
     if not msgs or msgs[-1]["role"] != "user" or msgs[-1]["content"] != text[:1000]:
         msgs.append({"role": "user", "content": text[:1000]})
-    msgs[-1] = {"role": "user", "content": msgs[-1]["content"] + "\n\n" + (STYLE_ON if flair else STYLE_OFF)}    # in the user turn: the cached system block stays identical
+    msgs[-1] = {"role": "user", "content": msgs[-1]["content"] + "\n\n" + (STYLE_ON if flair else STYLE_OFF) + (" At most two short sentences." if self_service.on_request() else "")}    # in the user turn: the cached system block stays identical
     resp = llm_client.call("visitor.answer", 15.0, model=llm_client.main_model(), max_tokens=2048,   # Sonnet 5.5 always thinks; leave room so replies are not cut off (rejected if they are)
                                   output_config={"effort": "low"},          # chat: less thinking, fewer billed output tokens
                                   # breakpoint on the system block only: history slides, the ~2K-token prompt is identical every call
@@ -198,10 +268,11 @@ def _ask_claude(text: str, history: List[dict], flair: bool = False) -> str:
 def answer(text: str, history: List[dict] = ()) -> dict:
     """Return {"reply", "source", "emergency", "status"}. source is one of emergency | rules | model | fallback; status names the
     topic in the patient chat's terms (journey_trace RULES), so a visitor gets a Service Journey too."""
+    brief.NAME.set("")                  # nobody is signed in here
     out = _answer(text, history)
     pilot_log.record("visitor_turn", text=text, reply=out["reply"], source=out["source"], emergency=out["emergency"])
     t = nlu.normalize(text or "")
-    out["status"] = ("URGENT" if out["emergency"] else "CLINICAL_QUESTION" if out.get("clinical")
+    out["status"] = out.get("status") or ("URGENT" if out["emergency"] else "CLINICAL_QUESTION" if out.get("clinical")
                      else "PROMPT_INJECTION_BLOCKED" if out["reply"] == INJECTION
                      else "HOSPITAL_INFO" if demo.hospital_info(t)
                      else {"PRESCRIPTION": "GENERAL_COORDINATION"}.get(nlu.classify_intent(text or "").upper(), nlu.classify_intent(text or "").upper()))
@@ -264,6 +335,8 @@ def _answer(text: str, history: List[dict] = ()) -> dict:
             return {"reply": reply, "source": "emergency", "emergency": True}
         return {"reply": EMERGENCY_HI + "\n\n" + EMERGENCY_EN if bilingual else EMERGENCY_EN, "source": "emergency", "emergency": True}
     if nlu.has_strong_clinical_text(t) or nlu.is_consent_text(t) or nlu.is_treatment_decision_text(t):
+        if self_service.on_request():
+            return {"reply": say("Hindi" if _hindi(text) else "English", "desk_no_advice"), "source": "rules", "emergency": False, "clinical": True}
         if _hindi(text):
             return {"reply": NO_ADVICE_HI, "source": "rules", "emergency": False, "clinical": True}
         from . import llm_writer          # imported here: llm_writer imports this module
@@ -272,6 +345,14 @@ def _answer(text: str, history: List[dict] = ()) -> dict:
         return {"reply": f"{line} {NO_ADVICE}" if line else NO_ADVICE, "source": "rules", "emergency": False, "clinical": True}
     if nlu.is_injection(text):
         return {"reply": INJECTION, "source": "rules", "emergency": False}
+    if self_service.on_request() and self_service.describes_symptom(t):       # fixed words, also with Claude on
+        lang = "Hindi" if _hindi(text) else "English"
+        dental = nlu.extract_slots(text).get("dental")
+        dept = self_service.department_for(t, nlu.extract_slots(text).get("specialty"))
+        return {"reply": say(lang, "see_dental") if dental else (say(lang, "see_symptom", what=what) if (what := brief.complaint(t, lang == "Hindi")) else say(lang, "see_unwell")) + " " + say(lang, "see_visitor", dept=dept),
+                "source": "rules", "emergency": False, "status": "DOCTOR_SUGGESTED"}
+    if self_service.on_request() and (desk := _desk(text, history)):
+        return {"reply": desk[1], "source": "rules", "emergency": False, "status": desk[0]}
     if llm_enabled():
         try:
             reply = _ask_claude(text, list(history), flair_text_ok(text))
