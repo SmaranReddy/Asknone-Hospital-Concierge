@@ -11,7 +11,15 @@ The single source of truth for what exists. **Update it in the same change that 
 
 Last verified: **18 Dec 2026** (see the first dated entry below); earlier: **11 Dec 2026** on branch `integration/asknone-prototype` (merge of `feat/phase-1-api-contract` and `aahil/ui-ai-booking`), by reading the code and running the suite: `python -m unittest discover -s tests` → **Ran 462 tests, OK**. Also run on 11 Dec: app start + `/_stcore/health` = `ok`; real-Chrome `tests/browser/browser_smoke.py` **PASSED** and `tests/browser/live_update_smoke.py` **PASSED** (two browser sessions, reload) against scratch DBs; restart persistence checked; one launch configured only through `.env`. **Not** run: a live Anthropic API call (no credentials on the dev machine), a Docker build (daemon not running), `openapi/check_contract.py` (PyYAML not installed; contract unchanged).
 
-**29 Dec 2026, access approval and administration screens (ADR-023), same branch, uncommitted:**
+**29 Dec 2026 (later), patient desk, hospital website and MAA ENT demo (ADR-024), branch `feat/maa-ent-patient-management`:**
+- **Implemented, synthetic only, NOT deployed:** a hospital's own website with chat (book, move, cancel, reports, follow-up, doctors, questions, a person); staff dashboard (lookup, overview, appointments, registration, queue, requests, bills, reports, settings); migration 0003; repeatable seed for two hospitals; one-command launcher.
+- **Verified, locally:** complete suite, 1,928 tests, 0 failures, 0 skipped (1,351 plus 577 repeated on PostgreSQL 18.4). Real browser (`hospital_demo_smoke.py`), all passed: every part in Chromium at 1600x900; journey and chat with the patient at 390x844 and staff at 820x1180; all pages for overflow and labelling at 1600x900, 1366x768, 820x1180 and 390x844; journey, chat and pages also in WebKit. An unanswered request escalated on time in the running demo. Started from a fresh clone with its own packages, on the same computer.
+- **Not fully passed:** `admin_smoke.py` (administration screens, unchanged here) reached 11 of 15 at best on 29 Dec; the browser itself crashed before the four platform checks. Cause not found. `test_tenancy_admin_ui` passes.
+- **Simulated:** patient identity and codes (shown in the operator's window), all records, hours, bills, approved answers.
+- **Partial:** an attendant acting for a patient cannot pass the identity check on this website (no member IDs in its data); a patient whose name contains an everyday word can be misread by the older name check of the assistant.
+- **Missing:** file upload and voice in the chat, payments, writing clinical records, changing registration details, request limits on the public endpoints, real sign-in, hosting. Never tested: another computer, macOS, Linux, a physical tablet or phone.
+
+**29 Dec 2026, access approval and administration screens (ADR-023), same branch as below:**
 - **Implemented, synthetic only, NOT deployed:** patient access needs approval by a second verified person; platform administrators can be invited, approved, deactivated and reactivated in the application; administration screens (`admin_app.py`); migration 0002.
 - **Closed:** a Hospital Super Admin could read patient records through a second login of their own (four ways, reproduced before and refused after).
 - **Partial:** single sign-on works with the test provider only. With demo sign-in no patient access can be approved, on purpose.
@@ -19,7 +27,7 @@ Last verified: **18 Dec 2026** (see the first dated entry below); earlier: **11 
 - **`data/asknone_demo.db`:** a check of the new test guard opened it once, read-only, without a query; size and timestamps are unchanged. The guard now also refuses that form. One old test used to copy this file; it now builds its own.
 - **Missing:** `MULTI_TENANCY.md` §8.
 
-**28 Dec 2026, multi-tenant backend (ADR-022, `MULTI_TENANCY.md`), branch `feat/cloud-hospital-demo`, uncommitted:**
+**28 Dec 2026, multi-tenant backend (ADR-022, `MULTI_TENANCY.md`), commit `f11a946`:**
 - **Implemented, synthetic only, NOT deployed, refuses production.** One process and one PostgreSQL database for many hospitals: onboarding, first administrator, employees, departments, custom roles, configuration, audit, switching hospital, platform administration, approved access to one record, worker, import of existing databases.
 - **Verified, locally, on PostgreSQL 18.4:** 1,819 tests, 0 failures, 0 skipped: the 1,203 existing ones, 54 new ones for isolation, permissions, import and worker, and 562 existing coordination tests repeated on PostgreSQL. Hospital A, Hospital B and the hosted demo were imported and served by one running API process, with their scenarios.
 - **Found and fixed while testing:** the request summary showed bill figures to roles without that permission; a sign-out at one door ended the other door's session; imported role names clashed with the templates.

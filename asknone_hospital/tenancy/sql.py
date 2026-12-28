@@ -19,11 +19,12 @@ TABLES = frozenset({
     "patients", "patient_facts", "patient_placements", "care_team", "conversations", "messages", "handoffs", "audit_events", "clinical_content",
     "followups", "prep_items", "prescriptions", "doctors", "slots", "otp_challenges", "patient_delegations", "auth_sessions", "deployment_meta",
     "roster_shifts", "config_versions", "config_approvals", "config_activations", "staff_accounts", "access_requests", "access_grants",
-    "effective_placements"})
+    "effective_placements", "doctor_profiles", "patient_profiles", "appointments", "visits", "queue_tokens", "clinical_entries", "reports", "invoices",
+    "notification_reads"})
 SHARED = frozenset({"permissions"})                       # the same for every hospital, holds no hospital data
 SERIAL = frozenset({"messages", "audit_events", "clinical_content", "followups", "prescriptions", "slots", "patient_delegations", "roster_shifts",
-                    "config_approvals", "config_activations", "staff_placements", "access_grants"})
-KEYS = {"patient_facts": ("patient_id", "key"), "patient_placements": ("patient_id",)}                 # for INSERT OR REPLACE
+                    "config_approvals", "config_activations", "staff_placements", "access_grants", "queue_tokens"})
+KEYS = {"patient_facts": ("patient_id", "key"), "patient_placements": ("patient_id",), "notification_reads": ("staff_id",)}                 # for INSERT OR REPLACE
 _REF = re.compile(r"\b(?:FROM|JOIN)\s+([A-Za-z_][\w.]*)", re.I)
 _COMMA_JOIN = re.compile(r"\bFROM\s+[\w.]+(?:\s+(?:AS\s+)?\w+)?\s*,", re.I)
 _MARK = "\x02"                                            # stands for the tenant id in a cached translation

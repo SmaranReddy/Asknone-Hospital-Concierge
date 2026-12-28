@@ -4,6 +4,8 @@ How to put the AskNone demonstration on one **Oracle Cloud Always Free** server,
 
 **Status, 23 Dec 2026: built and tested locally. Not deployed.** No cloud account, server or address has been created.
 
+> **The MAA ENT hospital demo (ADR-024) is not hosted.** It runs on the presenter's laptop: `DEMO_RUNBOOK.md` Part A. Before it may face the internet it needs HTTPS, request limits and real sign-in (`MULTI_TENANCY.md` §8). This file is about the older Streamlit demo.
+
 ## 1. What runs
 
 ```

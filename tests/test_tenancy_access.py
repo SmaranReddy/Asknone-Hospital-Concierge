@@ -162,7 +162,7 @@ class Approval(Verified):
     def test_4_custom_and_changed_roles_do_not_go_round_approval(self):
         adm = self.admin[self.a][1]
         everything = [p["key"] for p in self.call(adm, "GET", "/hospital/permissions")]
-        self.assertEqual(len(everything), 32)
+        self.assertEqual(len(everything), 35)
         role = self.post(adm, "/hospital/roles", 201, name=f"All {self.n}", permissions=everything)["id"]
         staff_id, rid, token, _ = self.invite(role_ids=[role], reason=None)
         sensitive = {p["key"] for p in self.call(adm, "GET", "/hospital/permissions") if p["sensitive"]}

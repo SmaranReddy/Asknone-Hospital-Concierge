@@ -601,3 +601,25 @@ Record every significant technical decision here: what was decided, why, and wha
   - Access from before the change stays for synthetic hospitals, marked as not reviewed.
   - Going back to migration 0001 opens the hole again.
   - Limits and blockers: `MULTI_TENANCY.md` §4a and §8.
+
+## ADR-024: Hospital website, patient chat and patient desk as static pages on the multi-tenant API
+
+- **Status:** Accepted (2026-12-29, project owner's request). Built and tested locally, synthetic data only. Revises ADR-004: Streamlit is no longer the only frontend.
+- **Problem:** A hospital has to see its own branded website with a working chat, and a dense staff dashboard that follows two reference designs. Streamlit cannot be a public website, redraws the whole page, and has no per-hospital look.
+- **Options considered:**
+  - Streamlit again: does not reach the design or the responsiveness.
+  - React with a build: a second toolchain and many dependencies for about a dozen screens.
+  - **Plain HTML, CSS and JavaScript modules served by the existing API. Chosen.** One address, no cross-origin rules, no build, no new dependency.
+- **Decision:**
+  - The pages only call the API. Permissions, relationships and the hospital are decided there.
+  - Branding, texts and approved answers are configuration of the hospital, not code.
+  - Bookings go through one module, whoever makes them. A database trigger keeps the ledger, so the older assistant's bookings are in it as well.
+  - Finding a patient (front desk) and reading the record (care team) are separate. Where the reference design showed clinical details to reception, the permission rule wins.
+  - What a hospital system owns is read-only for the service, enforced by database grants.
+  - The demo runs on a private PostgreSQL that its launcher starts. Seeds and fixtures are in Git, databases never.
+- **Left out on purpose:** file upload and voice in the chat (nothing behind them), patient photos, payments, writing clinical records.
+- **Consequences:**
+  - Two frontends until the Streamlit demo moves.
+  - Three more sensitive permissions. No existing hospital's roles get them by themselves.
+  - Whoever sees the presenter's window sees the codes. Good for a demonstration only.
+  - Before hosting: request limits, real patient sign-in, a real identity provider.

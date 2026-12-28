@@ -122,8 +122,11 @@ class DemoRegistryResolver(PatientIdentityResolver):
             born = clinical_record.birth_date(self.store.hospital.hospital_id, patient_id)
         return (str(e["member_id"]), str(born)) if born else None
 
+    def _own(self, phone_e164: str) -> list:
+        return [e for e in self.entries if e["phone"] == phone_e164]
+
     def resolve(self, phone_e164: str, now=None) -> Resolution:
-        own = [e for e in self.entries if e["phone"] == phone_e164]
+        own = self._own(phone_e164)
         delegated = delegations.active_delegations_for_phone(self.store, phone_e164, now)
         if not own and not delegated:
             return Resolution("none")

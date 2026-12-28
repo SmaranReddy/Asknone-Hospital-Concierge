@@ -6,21 +6,23 @@ create its own roles, without a code change. No role gets a permission that is n
 """
 
 _REQUESTS = {"handoff.view_team", "handoff.create", "handoff.act", "patient.view_assigned"}
+_DESK = {"patient.lookup", "appointments.manage", "visits.manage"}
 
 TEMPLATES = {   # template key -> (role name, description, permissions)
-    "receptionist": ("Receptionist", "Front desk: registers patients and handles its own team's requests. No clinical, admission or bill details.",
-                     _REQUESTS | {"patient.register"}),
-    "doctor": ("Doctor", "Patients in care: clinical history, prescriptions and approval of clinical content. No administration.",
+    "receptionist": ("Receptionist", "Front desk: finds and registers patients, appointments, visits and the queue. No clinical, admission or bill details.",
+                     _REQUESTS | _DESK | {"patient.register"}),
+    "doctor": ("Doctor", "Patients in care: clinical history, prescriptions, appointments and approval of clinical content. No administration.",
                _REQUESTS | {"patient.view_placed", "patient.view_admissions", "clinical.view", "prescriptions.read", "prescriptions.write",
-                            "content.review"}),
+                            "content.review", "visits.manage", "appointments.manage"}),
     "nurse": ("Nurse", "Patients in care: clinical history and admission details, prescriptions read-only.",
-              _REQUESTS | {"patient.view_placed", "patient.view_admissions", "clinical.view", "prescriptions.read"}),
+              _REQUESTS | {"patient.view_placed", "patient.view_admissions", "clinical.view", "prescriptions.read", "visits.manage"}),
     "care_coordinator": ("Care Coordinator", "Follows families through the journey, including admission and bill status.",
-                         _REQUESTS | {"patient.view_placed", "patient.view_admissions", "patient.view_financial", "patient.register", "patient.place"}),
+                         _REQUESTS | {"patient.view_placed", "patient.view_admissions", "patient.view_financial", "patient.register", "patient.place",
+                                      "appointments.manage"}),
     "department_supervisor": ("Department Supervisor", "Sees and reassigns every request, manages the roster, views analytics.",
-                              _REQUESTS | {"handoff.view_all", "handoff.act_any_team", "handoff.reassign_any", "patient.view_placed",
+                              _REQUESTS | _DESK | {"handoff.view_all", "handoff.act_any_team", "handoff.reassign_any", "patient.view_placed",
                                            "patient.view_admissions", "patient.place", "roster.manage", "scheduler.run", "ops.view"}),
-    "billing": ("Billing Staff", "Bill and estimate questions of its own team.", _REQUESTS | {"patient.view_financial"}),
+    "billing": ("Billing Staff", "Bills of every patient, and bill and estimate questions of its own team.", _REQUESTS | {"patient.view_financial", "patient.lookup"}),
     "insurance": ("Insurance Staff", "Insurance questions of its own team, with admission details.",
                   _REQUESTS | {"patient.view_financial", "patient.view_admissions"}),
     "hospital_super_admin": ("Hospital Super Admin", "Employees, departments, roles, configuration, dashboards and audit of this hospital. "

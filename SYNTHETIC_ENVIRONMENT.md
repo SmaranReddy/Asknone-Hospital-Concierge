@@ -7,6 +7,8 @@ interfaces, rostered assignment, SLAs and escalation across two fictional hospit
 > This environment tests software behaviour against invented data. It does **not** validate real hospital workflows,
 > clinical content or any hospital's policy. That still requires hospital staff and a design partner.
 
+> The two hospitals of the patient-management demo (MAA ENT, Sunrise ENT) are separate, small, hand-written fixtures: `config/hospitals/README.md`.
+
 ## 1. Architecture
 
 ```

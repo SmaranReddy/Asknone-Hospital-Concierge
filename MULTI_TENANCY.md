@@ -72,7 +72,7 @@ Code asks for a permission, never for a role name. A role is a row the hospital 
 | Employees, departments, roles, configuration, audit and its export, elevation decisions | – | – | – | – | – | – | – | ✔ | – |
 | **Approve patient access (`grants.approve`)** 🔒 | – | – | – | – | – | – | – | – | ✔ |
 
-In the catalogue but in no template: `patient.view_all`, `events.simulate`. The catalogue has **32 permissions**: the 31 of migration 0001 and `grants.approve` of 0002. Every permission in the categories patients, clinical and requests, and `grants.approve`, is **sensitive** (🔒 in the screens): a role alone does not make it work, see §4a.
+In the catalogue but in no template: `patient.view_all`, `events.simulate`. The catalogue has **35 permissions**: the 31 of migration 0001, `grants.approve` of 0002 and the three of 0003 (§4d). Every permission in the categories patients, clinical and requests, and `grants.approve`, is **sensitive** (🔒 in the screens): a role alone does not make it work, see §4a.
 
 **Attributes:** hospital (always), site, department and ward (`staff_placements` against `patient_placements`), care team, the request's team or owner, and on-duty status (a role marked `on_duty_only` works only during a rostered shift).
 
@@ -154,12 +154,41 @@ A platform administrator is never an employee account, and the other way round. 
 | Employees: search, invite, roles, departments and wards, request approval, revoke, sign out, deactivate, reactivate | Platform administrators: list, request, approve, reject, sign out, deactivate, reactivate, activity |
 | Access requests: approve, reject, withdraw, history | Audit history |
 | Departments: sites, departments, wards, teams | |
-| Roles: templates, custom roles, all 32 permissions | |
+| Roles: templates, custom roles, all 35 permissions | |
 | Audit history and CSV export | |
 
 A new hospital: *create → invite administrator and access approver (two people) → both sign in → activate → the administrator adds departments and employees → the approver decides about patient access*.
 
 **Not in the screens:** configuration proposals, roster, elevations and platform settings. They exist in the API. A browser reload signs the person out of the screen.
+
+## 4d. Patient desk and hospital website (ADR-024)
+
+`web/` holds plain HTML, CSS and JavaScript modules without a build step or a dependency. The API serves them from the same address, with a strict content policy. The pages hold no data and decide nothing: every rule below is enforced by the API.
+
+| Part | Code |
+|---|---|
+| Website and patient chat, `/h/{hospital}` | `web/site.html`, `patient_site.py` |
+| Staff dashboard, `/staff` | `web/staff.html`, `desk.py` |
+| Booking, moving, cancelling: one place for desk, website and assistant | `bookings.py` |
+| Routes | `desk_api.py` |
+| Name, colours, texts, specialities, approved answers | `website` section of the hospital's manifest |
+| A synthetic patient's number or UHID → patient | `profiles.py` (demo sign-in only) |
+
+**Three new sensitive permissions** (approved per person, like every patient permission):
+
+| Permission | Recept. | Doctor | Nurse | Care coord. | Superv. | Billing |
+|---|---|---|---|---|---|---|
+| `patient.lookup`: find any patient; identity, contact, appointments, visit dates | ✔ | – | – | – | ✔ | ✔ |
+| `appointments.manage` | ✔ | own patients | – | patients in their care | ✔ | – |
+| `visits.manage`: register visits, run the queue | ✔ | own patients | own department | – | ✔ | – |
+
+- **Lookup is not access to the record.** Without `clinical.view` *and* a relationship, the answer has no diagnosis, allergy, medicine, report, note or procedure name. The screen says "restricted".
+- **`patient.lookup` with `patient.view_financial`** (billing) shows every patient's bills. A care coordinator has no lookup and sees the bills of patients in their care.
+- **A registered visit gives the visit's doctor access.** Cancelling it takes that access away. Nobody gets access from a visit they registered themselves, or by raising a request for their own team.
+- **Reports:** the patient sees released ones only, a doctor releases, and the database refuses every other change.
+- **Read-only for the service, by database grants:** clinical entries, bills, doctors' profiles, report texts.
+- **The website's public part** knows no patient. A UHID that does not exist gets the same answer as one that does.
+- **Chat order:** danger signs first (typed messages and the reason for a visit), then a person if one owns the chat, then a guided step, then the assistant of the core.
 
 ## 5. Endpoints
 
@@ -176,9 +205,15 @@ All under `/api/v1`; interactive reference at `/docs`. Bodies refuse unknown fie
 | Requests | `requests`, `requests/{id}`, `audit`, `accept`, `reply`, `return`, `resolve`, `reassign` |
 | Patients and attendants | `h/{hospital}/patient/...`: the hospital in the path only says where to look the session up |
 
-The screens of §4c use these endpoints.
+| Patient desk | `desk/hospital`, `desk/patients` (search, register, `{id}`), `desk/doctors`, `desk/availability`, `desk/slots`, `desk/appointments` (`{id}/move`, `cancel`, `no-show`), `desk/visits`, `desk/queue` (`{token}/status`), `desk/bills` (`{id}/file`), `desk/requests`, `desk/reports` (`{id}/file`, `release`), `desk/activity`, `desk/notifications` (`seen`) |
+| Website, no sign-in | `h/{hospital}/site`, `doctors`, `slots`, `ask` |
+| Signed-in patient, added | `h/{hospital}/patient/home`, `chat` (open, `{conversation}`), `appointments` (`{id}/move`, `cancel`), `followup-requests`, `reports/{id}/file` |
+
+The screens of §4c use the administration endpoints, the pages of §4d the desk, website and patient ones.
 
 ## 6. Run it
+
+The hospital demo needs one command, `scripts\hospital_demo.py` (`DEMO_RUNBOOK.md` Part A). The steps below are the manual way.
 
 Needs PostgreSQL 15 or later (tested on 18.4). From the repo root:
 
@@ -250,7 +285,7 @@ What changes on import:
 5. **Not deployed or operated:** no TLS setup, managed secrets, tested `pg_dump` restore, point-in-time recovery, monitoring or alerting.
 6. **No outside security review or penetration test,** and no legal review of shared storage, retention and deletion per hospital, or data residency.
 7. **Load is untested.** Writes of one hospital run one after another, as in SQLite. That is safe, but it limits a busy hospital.
-8. **No request rate limit** except on one-time codes.
+8. **No request rate limit** except on one-time codes. The website's public endpoints (`site`, `slots`, `ask`) need one before they face the internet.
 9. **Configuration approval** does not check that two accounts are two people (§4a).
 10. **A provider account can be claimed early:** if another hospital has already linked a person's provider account to a wrong login, the invitation is refused and the operator has to sort it out. Nobody gains access through this.
 11. **Test status is not a security review.** The rules above were tested by the people who wrote them.
@@ -271,6 +306,8 @@ Known smaller gap: if an employee is deactivated in the same instant as they acc
 | `tests/test_tenancy_isolation.py` | Row-level security with the application bypassed, the application with row-level security bypassed, grants, pool reuse, concurrency |
 | `tests/test_tenancy_rbac.py` | The security requirements through the HTTP API; each docstring has its number |
 | `tests/test_tenancy_demo.py` | Hospital A, Hospital B and the hosted demo in one database with their scenarios; worker; migrations; import; configuration |
+| `tests/test_patient_desk.py` | Patient desk, website, chat, demo seed, separation of the new tables, migration 0003 down and up |
+| `tests/browser/hospital_demo_smoke.py` | The same in a real browser: the whole journey, roles, two hospitals, four screen sizes, every button |
 | `tests/test_tenancy_parity.py` | 23 existing test modules, unchanged, on PostgreSQL. `NOT_APPLICABLE` lists what is left out, and why. A test that opens a SQLite store fails |
 
 | # | Requirement | Test |

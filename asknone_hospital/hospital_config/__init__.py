@@ -25,6 +25,8 @@ from datetime import datetime
 from pathlib import Path
 from types import MappingProxyType
 
+from . import website
+
 ROOT = Path(__file__).resolve().parent.parent.parent
 DEFAULT_MANIFEST = ROOT / "config" / "hospitals" / "demo-hospital" / "manifest.json"
 ENV_VAR = "ASKNONE_HOSPITAL_CONFIG"
@@ -119,6 +121,7 @@ class HospitalConfig:
         self.wait_escalation_minutes = raw["thresholds"]["wait_escalation_minutes"]
         self.bill_overrun_percent = raw["thresholds"]["bill_overrun_percent"]
         self.followup_days = tuple(raw["followup_days"])
+        self.website = self.raw.get("website")                       # None: this hospital has no website and patient desk (ADR-024)
         self.hospital_info = MappingProxyType(dict(raw["hospital_info"]))
         self.data_domains = MappingProxyType({name: DomainPolicy(name, d["adapter"], d["owner_team"], d.get("max_age_minutes"))
                                               for name, d in raw["data_domains"].items()})
@@ -229,8 +232,10 @@ def _route(problems, where, r, teams, safety_critical=False):
 def validate(raw) -> list:
     """Every reason this manifest must not be used. Empty list = valid."""
     p = []
-    if not _keys(p, "manifest", raw, _TOP_KEYS):
+    if not _keys(p, "manifest", raw, _TOP_KEYS, {"website"}):
         return p
+    if "website" in raw:
+        p += website.validate(raw["website"], _text, _keys)
     if raw["schema_version"] != SCHEMA_VERSION:
         p.append(f"schema_version must be {SCHEMA_VERSION}")
     if _keys(p, "hospital", raw["hospital"], {"id", "name"}):

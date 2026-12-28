@@ -22,10 +22,12 @@ from ..auth import runtime as patient_runtime, settings
 from ..auth.scope import AccessDenied, AuthRequired, PatientScope
 from ..staff.scope import StaffAuthRequired, StaffForbidden
 from ..staff.service import DemoStaffDelivery
+from . import desk_api
 from .db import BackendError, Database, PgStore, TenantUnavailable
 from .hospital_admin import Conflict, HospitalAdmin
 from .identity import Identity, NotSignedIn, SignInMismatch, TenantStaffAuth
 from .platform_admin import PlatformAdmin
+from .profiles import number_for, resolver_for
 from .scope import NotFound, TenantStaffScope
 from .sso import IdTokens, SsoError
 
@@ -709,7 +711,7 @@ def create_app(db: Database, identity: Identity) -> FastAPI:
         store = PgStore(db, hospital)
         with db.control() as con:
             live = con.execute("SELECT 1 FROM asknone.tenants WHERE id=%s AND status='ACTIVE'", (hospital,)).fetchone()
-        auth, why = patient_runtime.build(store) if live else (None, "not active")
+        auth, why = patient_runtime.build(store, resolver=resolver_for(store)) if live else (None, "not active")
         if auth is None:
             raise TenantUnavailable("Sign-in is not available at this hospital.")
         return store, auth
@@ -725,12 +727,12 @@ def create_app(db: Database, identity: Identity) -> FastAPI:
 
     @app.post(f"{door}/auth/code", status_code=202, tags=["patient chat"])
     def patient_code(body: PhoneRequest, at: Door):
-        out = at[1].request_code(body.phone)
+        out = at[1].request_code(number_for(at[0], body.phone))
         return {"status": out.status}
 
     @app.post(f"{door}/auth/verify", tags=["patient chat"])
     def patient_verify(body: PhoneCheck, at: Door):
-        out = at[1].verify_code(body.phone, body.code)
+        out = at[1].verify_code(number_for(at[0], body.phone), body.code)
         if not out.token:
             raise AuthRequired("That code is not valid.")
         return {"token": out.token}
@@ -758,6 +760,7 @@ def create_app(db: Database, identity: Identity) -> FastAPI:
         f.send_message(conversation, body.text)
         return f.list_messages(conversation)
 
+    desk_api.add_routes(app, v1, staff, family, HospitalId)
     return app
 
 

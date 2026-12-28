@@ -49,16 +49,17 @@ class TenantStaffScope(StaffScope):
         p = self.principal
         return [self._shape(p, h) for h in super().patient_requests(patient_id)]
 
-    def create_request(self, patient_id, handoff_type, note):
-        """A staff member raises a request for a patient they may open. Routing, priority and SLA come from the hospital's configuration."""
+    def create_request(self, patient_id, handoff_type, note, reached=False):
+        """A staff member raises a request for a patient they may open. Routing, priority and SLA come from the hospital's configuration.
+        `reached`: the patient desk has already checked that this person may see who the patient is (desk.py)."""
         p = self.require("handoff.create")
         if handoff_type not in CORE_HANDOFF_TYPES:
             raise ValueError("unknown request type")
         note = " ".join((note or "").split())
         if not note:
             raise ValueError("say what is needed")
-        patient = self._open(p, patient_id)
         store, hospital = self._store, self._store.hospital
+        patient = ports.governed_view(store.get_patient(patient_id), hospital, store.now()) if reached else self._open(p, patient_id)
         conv = store.get_latest_conversation(patient_id)
         conv_id = conv["id"] if conv else store.create_conversation(patient_id)
         _team, priority, _a, _r, reason, step = hospital.profile(handoff_type)

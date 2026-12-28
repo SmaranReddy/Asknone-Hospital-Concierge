@@ -164,6 +164,12 @@ class PgStore(Store):
         """The MOCK timetable, only for synthetic hospitals that were given the mock doctors. Other hospitals have no invented slots."""
         if not self.synthetic:
             return 0
+        from . import bookings
+        added = bookings.fill(self, now)                  # doctors with recorded hours (ADR-024): their own timetable, nothing invented
+        with self.connect(False) as con:
+            mock = {d["id"] for d in con.execute("SELECT id FROM doctors").fetchall()} & {x[0] for x in scheduling.DOCTORS}
+        if not mock:
+            return added
         with self.connect() as con:
             rows = [(d["id"], sl["start_at"], "booked" if sl["pre_booked"] else "free")
                     for d in con.execute("SELECT id FROM doctors").fetchall() if d["id"] in {x[0] for x in scheduling.DOCTORS}

@@ -6,6 +6,21 @@ A local, Streamlit-based prototype of AskNone as a patient/family coordination a
 
 > **Not a clinical system.** All patients, staff names, records, estimates, bills and timestamps are synthetic. Every hospital integration (HIS/EHR, insurer/TPA, schedules, billing, lab feed, WhatsApp/telephony, staff paging) is **simulated or absent**. Never enter real patient data.
 
+## Hospital demo: patient website, chat and staff dashboard
+
+The multi-tenant application for hospitals: a hospital's own website with a working chat, and the staff's patient desk. Synthetic data only (ADR-024).
+
+```powershell
+git checkout feat/maa-ent-patient-management
+py -m venv .venv
+.venv\Scripts\python -m pip install -r requirements-backend.txt
+.venv\Scripts\python scripts\hospital_demo.py --at 10:05
+```
+
+Needs Python 3.11+ and PostgreSQL 15+ installed (it starts a private server of its own). It creates the database, loads the synthetic data and prints the addresses and the demo accounts; one-time codes appear in the same window. **Set-up, accounts and script: [`DEMO_RUNBOOK.md`](DEMO_RUNBOOK.md) Part A.**
+
+The rest of this file describes the older Streamlit prototype.
+
 ## What it demonstrates
 
 AskNone's core promise: **one point of contact, information in the family's language, no repeated storytelling, the right accountable person brought in with full context, and follow-through until the loop is closed.**

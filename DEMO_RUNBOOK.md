@@ -1,5 +1,122 @@
 # Demo runbook
 
+Two demonstrations exist. **Part A** is the patient website, chat and staff dashboard of MAA ENT Hospitals, on a laptop. **Part B** is the older coordination demo on an iPad.
+
+# Part A: MAA ENT Hospitals (website, chat, staff dashboard)
+
+> **SYNTHETIC DEMO DATA — NOT REAL PATIENT RECORDS.** The patients, doctors, staff, hours, bills and questions-and-answers are invented. Nothing is connected to a hospital system. Never type a real person's name, number or details.
+
+## A1. Set up a laptop (once, about 10 minutes)
+
+Install [Python 3.11 or newer](https://www.python.org/downloads/), [Git](https://git-scm.com/downloads) and [PostgreSQL 15 or newer](https://www.postgresql.org/download/). The demo uses PostgreSQL's programs only: it starts a private server of its own and never touches an existing one. No database file has to be copied.
+
+```powershell
+git clone https://github.com/SmaranReddy/Asknone-Hospital-Concierge.git
+cd Asknone-Hospital-Concierge
+git checkout feat/maa-ent-patient-management
+py -m venv .venv
+.venv\Scripts\python -m pip install -r requirements-backend.txt
+```
+
+Already cloned: `git fetch`, `git checkout feat/maa-ent-patient-management`, `git pull`, then the `pip install` line again.
+
+macOS or Linux: `python3 -m venv .venv` and `.venv/bin/python` instead (written for it, not tested there).
+
+## A2. Start
+
+```powershell
+.venv\Scripts\python scripts\hospital_demo.py --at 10:05
+```
+
+This one command creates the database, runs the migrations, loads the synthetic data, starts the application and prints the addresses. Wait for the box that starts with "SYNTHETIC DEMO DATA".
+
+| | Address |
+|---|---|
+| Hospital website and chat | http://127.0.0.1:8800/h/maa-ent-hospitals |
+| Staff dashboard | http://127.0.0.1:8800/staff |
+| Second hospital | http://127.0.0.1:8800/h/sunrise-ent-clinic |
+
+| Command | Use it for |
+|---|---|
+| `--at 10:05` | **Presenting.** A new database whose clock starts at 10:05 today, so the clinic is open and the queue is full at any time of day |
+| no option | Real time. Keeps its data between starts |
+| `--fresh` | Real time, new empty start |
+| `--port 8900` | Port 8800 is taken |
+
+- **Start it again on the morning of the presentation.** "Today" is filled when the demo starts, for that day only. On a Sunday the clinics are closed.
+- Every `--at` is a new start: what was done before is not in it.
+- Ctrl+C stops everything. Data and generated passwords are in `%LOCALAPPDATA%\AskNone\hospital-demo`, outside the repository. Older databases stay there until that folder is deleted.
+- Use `127.0.0.1`, not `localhost`: on Windows it is noticeably faster.
+
+**Setting it up by hand** (own PostgreSQL server): `scripts\backend_db.py bootstrap`, then `upgrade` (`MULTI_TENANCY.md` §6), then `.venv\Scripts\python scripts\seed_hospital_demo.py`, then the API. The seed can run any number of times.
+
+## A3. Sign in
+
+There are no passwords. Type the login, press **Send code**, and read the 6-digit code **in the window where the demo runs**. A code works once. One person can ask for one code a minute and five an hour.
+
+| Staff login | Role | Shows |
+|---|---|---|
+| `doctor@maa-ent.example` | Doctor, Dr. Arvind S | The full patient overview of their own patients, reports, prescriptions, queue, booking |
+| `reception@maa-ent.example` | Receptionist | Every patient without clinical details; registration, appointments, queue |
+| `nurse@maa-ent.example` | Nurse | Clinical details of own department, prescriptions read-only, queue |
+| `billing@maa-ent.example` | Billing | Bills, no clinical details |
+| `supervisor@maa-ent.example` | Supervisor | All requests, activity figures |
+| `coordinator@maa-ent.example` | Care coordinator | Follow-up requests, patients in their care |
+| `admin@maa-ent.example` | Hospital administrator | Employees and settings, **no patient** |
+| `approver@maa-ent.example` | Access approver | Access requests, no patient |
+| `ear.doctor@…`, `throat.doctor@maa-ent.example` | Doctors | Their own patients only |
+| `frontdesk@`, `doctor@`, `admin@`, `approver@sunrise-ent.example` | Second hospital | Its own three patients |
+| `relief@asknone-demo.example` | Receptionist at both | Chooses a hospital after signing in |
+
+| Patient (website) | Sign in with |
+|---|---|
+| Mrs. Kavitha R, the main example | `+1 312 555 0101` or UHID `ENT0345678` |
+| 23 others | `+1 312 555 0102` … `0124` |
+
+## A4. The demonstration (10 to 12 minutes)
+
+Two browser windows side by side: the website, and the dashboard signed in as **reception**. Use two different browsers or a private window for a second staff role.
+
+| Step | Do | Say |
+|---|---|---|
+| 1 | Open the website. The chat is open and shows **Online** | "Online is the real state of the service." |
+| 2 | Type *"I want to book a follow-up for my sinus problem."* | |
+| 3 | Sign in as `ENT0345678`; read the code from the window | "Nobody sees a record before proving who they are." |
+| 4 | **Confirm & Proceed**, then **Nose & Sinus Care**, **Dr. Arvind S**, **today**, any time, **Confirm booking**. (Another day cannot become a visit in step 8) | "These are the doctor's real free times in the system." |
+| 5 | The chat shows the reference `APT-…` | |
+| 6 | Dashboard: bell, then **Appointments** | "The hospital has it at the same moment, marked as booked on the website." |
+| 7 | Search `ENT0345678`, open Mrs. Kavitha R | "Reception sees who she is, not her diagnosis." |
+| 8 | **Register Visit** → token; **Queue & Token** → Call, Start, Finish | "The patient gets a token, and the chat shows it." |
+| 9 | Sign in as **doctor**, open the same patient | The full overview: condition, allergies, medicines, timeline |
+| 10 | **Documents**: release the report that waits | "Only a doctor releases a report." |
+| 11 | Website: **Check Reports** | The report appears now, not before |
+| 12 | Website: type *"I'd like to talk to a person"*. Dashboard: sign in as **coordinator**, **Requests**, open Mrs. Kavitha R's, **Accept**, reply | "Accepting pauses the assistant. A person has the conversation." |
+| 13 | Still as coordinator: **Resolve**. The patient is asked whether it is solved | "Closed only when the family says so." |
+
+Also worth showing:
+- **Safety:** type *"I can't breathe"*. The emergency instruction comes first, also without signing in.
+- **Honesty:** ask *"Do you have a swimming pool?"* It says it has no approved answer.
+- **Separation:** at Sunrise ENT Clinic, `ENT0345678` is not found, and the same phone number is another person.
+
+## A5. If something goes wrong
+
+| You see | Do |
+|---|---|
+| "PostgreSQL 15 or newer was not found" | Install it, or set `ASKNONE_PG_BIN` to its `bin` folder |
+| "Port 8800 is in use" | Add `--port 8900` |
+| "This demo is already running in another window" | Use that window, or close it |
+| "Offline" in the chat | The demo window was closed. Start it again |
+| No code arrives | Wait a minute between codes; after five in an hour, use another account or start again with `--at` |
+| A page says the session has ended | Sign in again; 30 minutes without use end a session |
+
+## A6. Do not claim
+
+- That it is connected to a hospital system, sends SMS, or is in use. It is not.
+- That it is certified, clinically validated, or that any figure comes from MAA ENT. All are invented.
+- That sign-in is ready for production: codes on a screen are for demonstrations only.
+
+# Part B: the coordination demo on an iPad
+
 For the person presenting AskNone to a hospital from an iPad. No technical knowledge needed.
 
 You need: the web address, the **presenter** account, and the **visitor** account if someone else will try it.

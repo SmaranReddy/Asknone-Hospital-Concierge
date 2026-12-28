@@ -59,6 +59,7 @@ The schema is `backend_migrations/versions/0001_multi_tenant.py`; `MULTI_TENANCY
 - The coordination tables keep the columns of §1. `tenant_id` is part of every primary, unique and foreign key.
 - Added: `tenants`, `users`, `memberships`, `sites`, `departments`, `wards`, `staff_placements`, `patient_placements`, `care_team`, `roles`, `permissions`, `role_permissions`, `membership_roles`, `staff_sessions`, `login_codes`, `access_elevations`, `platform_settings`, `platform_audit`.
 - Migration `0002_access_approval.py` (ADR-023) adds `user_identities`, `used_logins`, `access_requests`, `access_grants`, `platform_admin_requests`, the view `effective_placements`, `permissions.sensitive`, `staff_sessions.person_key` and `login_key`, `users.approval_id`, and the two people on `access_elevations`. Triggers refuse unapproved grants and any change to audit rows.
+- Migration `0003_patient_desk.py` (ADR-024) adds `patient_profiles` (UHID, contact), `doctor_profiles` (hours), `appointments`, `visits`, `queue_tokens`, `clinical_entries`, `reports`, `invoices`, `notification_reads` and three permissions. All have forced row-level security. A trigger on `slots` writes the appointment ledger, so a booking by the assistant has a reference too. The service cannot write clinical entries, bills or report texts, and deletes nothing. Downgrade removes these tables with their data.
 - `staff_accounts` is a view over memberships, roles and placements.
 - Timestamps are still ISO text and compare byte by byte, because the core compares them as text.
 

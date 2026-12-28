@@ -76,6 +76,7 @@ class CrossTenant(Api):
 
     def test_every_route_needs_the_right_kind_of_session(self):
         open_ = {f"{V1}{door}/auth/{x}" for door in ("", "/platform") for x in ("code", "verify", "sso", "sso/preview")} | {f"{V1}/auth/methods"}
+        open_ |= {f"{V1}/h/{{hospital}}/{x}" for x in ("site", "doctors", "slots", "ask")}      # the hospital's public website: no patient (ADR-024)
         checked = 0
         for method, path in _paths(self.http.app):
             if path in open_ or path.endswith(("/patient/auth/code", "/patient/auth/verify")):
