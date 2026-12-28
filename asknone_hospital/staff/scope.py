@@ -287,12 +287,16 @@ class StaffScope:
         return out
 
     # ------------------------------------------------------------------ operational metrics (ADR-013)
+    def _adapter_health(self) -> dict:
+        from .. import metrics
+        return metrics.adapter_health()
+
     def ops_report(self, now=None, since=None) -> dict:
         """Outcome metrics for this hospital: counts, durations, teams and staff ids only (no patient text)."""
         from .. import metrics
         p = self.require("ops.view")
         report = metrics.operational(self._store, now, since)
-        report["adapter_health"] = metrics.adapter_health()
+        report["adapter_health"] = self._adapter_health()
         self._act(p, True, "ops.viewed_report")
         return report
 
@@ -304,21 +308,21 @@ class StaffScope:
     def insights(self, filters=None, now=None) -> dict:
         """Aggregated coordination analytics for THIS hospital (the database's bound tenant): counts, rates, durations, team and
         category names only. Read-only. Needs ops.view (supervisor, auditor); the read is audited once per window."""
-        from .. import insights, metrics
+        from .. import insights
         p = self.require("ops.view")
         now = now or self._store.now()
         f = insights.validate_filters(filters or insights.default_filters(now), self._store.hospital)
-        report = insights.cached_build(self._store, f, now, adapter_health=metrics.adapter_health())
+        report = insights.cached_build(self._store, f, now, adapter_health=self._adapter_health())
         self._audit_read(p, "staff.viewed_insights")
         return report
 
     def ask_insights(self, question: str, filters=None, now=None) -> dict:
         """Answer an administrator's question from the Insights aggregates (insights_ask). Read-only; Claude, when enabled, sees
         aggregates only. Audited without the question text (it is free text typed by a person)."""
-        from .. import insights_ask, metrics
+        from .. import insights_ask
         p = self.require("ops.view")
         names = [x["name"] for x in self._store.list_patients()]       # server-side only: to refuse questions naming a patient
-        res = insights_ask.answer(self._store, question, filters, now, patient_names=names, adapter_health=metrics.adapter_health())
+        res = insights_ask.answer(self._store, question, filters, now, patient_names=names, adapter_health=self._adapter_health())
         self._store.audit(None, None, None, p.label, "staff.asked_insights",
                           {"staff_id": p.staff_id, "session": p.session_ref, "topics": res["topics"], "source": res["source"],
                            "ai": res["ai"], "question_chars": len(question or "")})

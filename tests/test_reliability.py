@@ -118,12 +118,15 @@ class Migration(Base):
         Store(self.db)                                                # re-open (runs the normalisation)
         self.assertEqual(self.store.get_handoff(r["handoff_id"])["status"], "RETURNED_TO_AI")
 
-    def test_the_shipped_demo_database_opens_and_works(self):
-        shipped = ROOT / "data" / "asknone_demo.db"
-        if not shipped.exists():
-            self.skipTest("no shipped demo database")
-        copy = os.path.join(self.tmp.name, "shipped_copy.db")
-        shutil.copy(shipped, copy)
+    def test_an_older_demo_database_opens_and_works(self):
+        """On a copy the tester names (ASKNONE_TEST_DEMO_DB_COPY), else on a database with history made here. NEVER data/asknone_demo.db itself:
+        that file is preserved, and tests/__init__.py refuses to open it."""
+        copy = os.path.join(self.tmp.name, "older_copy.db")
+        source = os.environ.get("ASKNONE_TEST_DEMO_DB_COPY")
+        if not source:
+            self.human_request()
+            source = self.db
+        shutil.copy(source, copy)
         s = Store(copy)
         p = s.get_patient("PT-1001")
         conv = s.create_conversation("PT-1001")

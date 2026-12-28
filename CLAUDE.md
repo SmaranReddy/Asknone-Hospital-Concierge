@@ -62,17 +62,20 @@ There is **one Streamlit prototype process** (`app.py`, `ui/`) that calls the Py
 
 **Hosted demo** (ADR-019, 020, 021, `DEPLOYMENT.md`): `ASKNONE_PUBLIC_DEMO=1` runs `hospital-cloud-demo` on 20 Synthea-backed patients (`synthetic_env/cohort.json`, curated by `curate.py` into the read-only source; histories are staff-only through `StaffScope.clinical_record`, never the chat or Claude; the file is not in Git, the image or the package; **it goes to a rented server only after the owner confirms**; upload only what `scripts/pack_demo.py` packs; free hosting only) behind Caddy and a cookie gate (`scripts/demo_gate.py`); `public_demo.py` guards start-up, keeps the clock in the database and resets from a baseline; `demo_control.py` runs scenarios through the real services, operator accounts only. Past the gate everybody lands on the AskNone front page (`?view=app` reopens the operator's panel); `scripts/demo_loading_page.py` brands Streamlit's loading page in the image. Built and tested locally, also through a temporary Cloudflare Quick Tunnel (`DEPLOYMENT.md` §7); **not deployed**.
 
-1203 `unittest` tests exist.
+**Multi-tenant backend** (ADR-022, `MULTI_TENANCY.md`; local only, synthetic only, refuses production): `asknone_hospital/tenancy/` runs the same core for many hospitals on one PostgreSQL database. `PgStore` inherits `Store`; `sql.py` scopes every statement to one hospital and refuses SQL it does not know; row-level security enforces it again. Users have memberships; roles are rows, permissions a catalogue; `TenantStaffScope` adds relationship and field-level rules. **Access approval (ADR-023):** patient permissions (`permissions.sensitive`) do nothing until another verified person approves them; requester, approver and recipient must be three people proved by a claim in a validated ID token, so demo sign-in can never approve. Keep that one check in `TenantStaffAuth.authenticate`; never add another way to grant. Platform administrators have no database privilege on patient data (one record only through a hospital-approved elevation); adding one needs a second one. FastAPI in `tenancy/api.py`, jobs in `scripts/tenant_worker.py`, screens in `admin_app.py` (an HTTP client of the API without database access; never import it from `app.py`). The hospital always comes from the session, never from a request. The Streamlit demo stays on SQLite.
+
+1861 `unittest` tests exist (561 of them are existing tests repeated on PostgreSQL).
 
 **It does not have:**
-- an HTTP API;
+- the draft v1 HTTP contract (the multi-tenant backend has its own, smaller API);
+- a real identity provider or enforced MFA on the multi-tenant backend (single sign-on is tested with the test provider only);
 - production patient sign-in (no SMS provider and no hospital identity source exist; production refuses demo settings and fails closed);
 - a configured hospital identity provider (OIDC staff sign-in is built, but the issuer, client, subject claim and account bindings are hospital decisions; until they exist the production staff surface refuses to serve);
 - a durable job queue (`scripts/worker.py` runs the jobs on a timer; page renders still run SLA escalation too);
 - any real hospital integration (system events are simulated);
 - a production-ready LLM layer (Claude is optional, off by default, `anthropic` is pinned, request shapes are tested against the real SDK over a mock transport; `scripts/llm_smoke.py` passed 7/7 against the live API on 12 and 17 Dec 2026, with synthetic text only; the administrator demo runs with Claude on, see `discovery/ASKNONE_DEMO_SCRIPT.md`).
 
-The production backend in `BACKEND_ARCHITECTURE_AND_IMPLEMENTATION_PLAN.md` is a **proposal**: FastAPI, PostgreSQL, a Postgres job queue, SSE, adapters and Claude Sonnet. **None of it is built.**
+The production backend in `BACKEND_ARCHITECTURE_AND_IMPLEMENTATION_PLAN.md` is a **proposal**. Built from it so far: FastAPI and PostgreSQL with row-level security (ADR-022). Not built: the job queue, SSE, real adapters.
 
 ## 4. Non-negotiable boundaries
 
@@ -109,7 +112,7 @@ The production backend in `BACKEND_ARCHITECTURE_AND_IMPLEMENTATION_PLAN.md` is a
 - **Never fabricate status.** Nothing is called implemented, tested, integrated or compliant unless it is in code and was actually exercised. Report real test output, failures included. Update `IMPLEMENTATION_STATUS.md` when status changes.
 
 **Database and migrations**
-- Every schema change is a versioned, reversible migration (Alembic once the backend exists). Never edit a migration that has already been applied.
+- Every schema change is a versioned, reversible migration (Alembic, `backend_migrations/`). A new column in the SQLite `Store` needs one too: the parity tests and the import fail without it. New core SQL must pass `tenancy/sql.py`. Never edit a migration that has already been applied.
 - Back up before migrating, and never run destructive operations on `data/asknone_demo.db`.
 
 **API contracts**
@@ -132,7 +135,7 @@ The production backend in `BACKEND_ARCHITECTURE_AND_IMPLEMENTATION_PLAN.md` is a
 ```powershell
 .\run_demo.bat                                            # create .venv, install requirements, start the app
 .venv\Scripts\python -m streamlit run app.py              # http://localhost:8501  (health: /_stcore/health)
-.venv\Scripts\python -m unittest discover -s tests -v     # full suite: 1203 tests, ~8-18 min, no network (localhost only for the OIDC round-trip test)
+.venv\Scripts\python -m unittest discover -s tests -v     # full suite: 1861 tests, ~13-20 min in 3 parallel parts, longer in one process, no network (localhost only for the OIDC round-trip test)
 .venv\Scripts\python scripts\worker.py --once                # one scheduler tick (SLA, follow-ups, bill check) on ASKNONE_DB_PATH
 .venv\Scripts\python scripts\ops_report.py                  # outcome metrics as JSON (no patient text)
 # MIMIC import/validate scripts are QUARANTINED (ADR-015): they refuse to run
@@ -151,7 +154,10 @@ $env:ASKNONE_DB_PATH = "$PWD\scratch.db"                  # ALWAYS set before a 
 - Hosted demo locally: `DEPLOYMENT.md` §6, then `py -3.10 tests\browser\public_demo_smoke.py <https url> <passwords.json> <shots> scenario|guest|layout|patients|stories|gate|emergency` (WebKit; emergency last, it resets).
 - Demo sign-in: type a demo number (+1 202 555 0101 … 0108). The code is printed to the server console. The staff-side "🔑 Demo sign-in codes (operator)" panel shows it only when `ASKNONE_DEMO_OPERATOR_KEY` is set and typed in. The browser check needs the same key in its environment.
 - Demo staff sign-in: pick a demo staff account (e.g. ST-012 Harish Bhatt (demo), supervisor); the code is printed to the server console as `[AskNone DEMO STAFF CODE]`. Tests mint sessions with `tests/auth_helpers.mint_staff_token`.
-- There are no backend, Alembic or PostgreSQL commands yet. Add them here once they exist **and have been run**.
+- Multi-tenant backend (needs PostgreSQL 15+; `MULTI_TENANCY.md` §6): `pip install -r requirements-backend.txt`; `scripts\backend_db.py bootstrap | upgrade | create-platform-admin | bind-identity | import-sqlite | load-demo`; `python -m uvicorn asknone_hospital.tenancy.api:from_env --factory --port 8800`; `scripts\tenant_worker.py --once`; `python -m streamlit run admin_app.py --server.port 8510`.
+- Administration in a real browser: `.venv\Scripts\python tests\browser\admin_server.py --workdir <scratch dir outside the repo>` (temporary database, API, screens, test identity provider), then `py -3.10 tests\browser\admin_smoke.py http://localhost:8510 <workdir> <shots>` (15 checks).
+- Tests may never open `data/asknone_demo.db`: `tests/__init__.py` refuses it.
+- Its tests start a private temporary PostgreSQL and are **skipped without its programs** (`ASKNONE_PG_BIN`): zero skips are needed to claim isolation. `ASKNONE_PARITY=<module>[:<class>],...` runs part of the parity suite.
 
 ## 8. Prototype conventions (until superseded; record any change in `DATABASE_DESIGN.md`)
 
@@ -170,7 +176,8 @@ $env:ASKNONE_DB_PATH = "$PWD\scratch.db"                  # ALWAYS set before a 
 | `PLATFORM_EVOLUTION_PLAN.md` | How the architecture plan PDF (`AskNone_Architecture_Plan_Complete.pdf`) is being brought into this code: done, next, deferred |
 | `config/hospitals/README.md` | Hospital manifests: what they hold, how to onboard a hospital, what they cannot change |
 | `ARCHITECTURE.md` | Prototype architecture: pipeline, handoff state machine, memory model |
-| `ARCHITECTURE_DECISIONS.md` | ADRs: accepted decisions and open proposals (ADR-009 staff auth, 010 config registry, 011 data domains, 012 roster, 013 metrics/worker, 014 backend timing, 015 synthetic environment + MIMIC quarantine, 016 coordination clock and simulation time, 017 insights dashboard, 018 member ID check in the chat, 019 hosted demo, 020 its free hosting, 021 its Synthea-backed patients) |
+| `ARCHITECTURE_DECISIONS.md` | ADRs: accepted decisions and open proposals (ADR-009 staff auth, 010 config registry, 011 data domains, 012 roster, 013 metrics/worker, 014 backend timing, 015 synthetic environment + MIMIC quarantine, 016 coordination clock and simulation time, 017 insights dashboard, 018 member ID check in the chat, 019 hosted demo, 020 its free hosting, 021 its Synthea-backed patients, 022 multi-tenant backend, 023 access approval and administration screens) |
+| `MULTI_TENANCY.md` | Multi-tenant backend: design, role matrix, access approval, administration screens, endpoints, run, import and rollback, production blockers, tests |
 | `DEPLOYMENT.md`, `DEPLOYMENT_READINESS.md`, `DEMO_RUNBOOK.md`, `DEMO_DATA_PROVENANCE.md` | Hosted synthetic demo: install and operate, tested or not, presenting from an iPad, data origin and licence |
 | `DATABASE_DESIGN.md` | Current SQLite schema and the planned production schema direction |
 | `API_REFERENCE.md` | Current in-process interface, and the **draft v1** HTTP contract: behaviour, ownership state machine, SSE, auth matrix (not implemented) |

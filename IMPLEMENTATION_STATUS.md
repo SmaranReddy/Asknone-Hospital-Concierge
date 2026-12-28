@@ -11,6 +11,22 @@ The single source of truth for what exists. **Update it in the same change that 
 
 Last verified: **18 Dec 2026** (see the first dated entry below); earlier: **11 Dec 2026** on branch `integration/asknone-prototype` (merge of `feat/phase-1-api-contract` and `aahil/ui-ai-booking`), by reading the code and running the suite: `python -m unittest discover -s tests` → **Ran 462 tests, OK**. Also run on 11 Dec: app start + `/_stcore/health` = `ok`; real-Chrome `tests/browser/browser_smoke.py` **PASSED** and `tests/browser/live_update_smoke.py` **PASSED** (two browser sessions, reload) against scratch DBs; restart persistence checked; one launch configured only through `.env`. **Not** run: a live Anthropic API call (no credentials on the dev machine), a Docker build (daemon not running), `openapi/check_contract.py` (PyYAML not installed; contract unchanged).
 
+**29 Dec 2026, access approval and administration screens (ADR-023), same branch, uncommitted:**
+- **Implemented, synthetic only, NOT deployed:** patient access needs approval by a second verified person; platform administrators can be invited, approved, deactivated and reactivated in the application; administration screens (`admin_app.py`); migration 0002.
+- **Closed:** a Hospital Super Admin could read patient records through a second login of their own (four ways, reproduced before and refused after).
+- **Partial:** single sign-on works with the test provider only. With demo sign-in no patient access can be approved, on purpose.
+- **Verified, locally:** complete suite, 1,861 tests, 0 failures, 0 skipped (1,300 plus 561 repeated on PostgreSQL 18.4). Real browser: `admin_smoke.py` 15/15.
+- **`data/asknone_demo.db`:** a check of the new test guard opened it once, read-only, without a query; size and timestamps are unchanged. The guard now also refuses that form. One old test used to copy this file; it now builds its own.
+- **Missing:** `MULTI_TENANCY.md` §8.
+
+**28 Dec 2026, multi-tenant backend (ADR-022, `MULTI_TENANCY.md`), branch `feat/cloud-hospital-demo`, uncommitted:**
+- **Implemented, synthetic only, NOT deployed, refuses production.** One process and one PostgreSQL database for many hospitals: onboarding, first administrator, employees, departments, custom roles, configuration, audit, switching hospital, platform administration, approved access to one record, worker, import of existing databases.
+- **Verified, locally, on PostgreSQL 18.4:** 1,819 tests, 0 failures, 0 skipped: the 1,203 existing ones, 54 new ones for isolation, permissions, import and worker, and 562 existing coordination tests repeated on PostgreSQL. Hospital A, Hospital B and the hosted demo were imported and served by one running API process, with their scenarios.
+- **Found and fixed while testing:** the request summary showed bill figures to roles without that permission; a sign-out at one door ended the other door's session; imported role names clashed with the templates.
+- **Test side effect on `data/asknone_demo.db`, 28 Dec:** test runs opened this file twice. As at every start of the app, 16 overdue requests got a new due time and 16 audit rows, and staff accounts and the timetable were refreshed. Nothing was deleted; no earlier copy exists. `tests/__init__.py` now gives stray tests a temporary database instead.
+- **Demo code:** the Streamlit app still runs on SQLite. Small additions to existing code: feed health per hospital, a source folder for several hospitals.
+- **Missing (as of 28 Dec):** SSO, MFA, screens, deployment, load tests, outside security review (`MULTI_TENANCY.md` §8).
+
 **26 Dec 2026, handover of `feat/cloud-hospital-demo`. What is left:**
 - Get the patient dataset (not in Git) and create `deploy/.env` from `deploy/.env.example`: `DEPLOYMENT.md`, "The patient dataset" and the install steps.
 - The owner's running demo still has the old patients. The switch (`DEPLOYMENT.md` §6b) waits for a new, capped Anthropic key in the owner's `deploy/.env`.

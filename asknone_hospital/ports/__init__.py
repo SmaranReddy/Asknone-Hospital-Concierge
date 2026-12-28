@@ -127,6 +127,7 @@ def _owned(result: DomainResult, domain: str) -> bool:
 # Integration health, per (adapter, domain): how reads ended in THIS process (ADR-013). Counts only, never values; not
 # persisted (a multi-process deployment needs a metrics backend). "failed" = the adapter raised or returned an invalid result.
 HEALTH: dict = {}
+HEALTH_BY_HOSPITAL: dict = {}             # the same counts per hospital, for a process that serves several (ADR-022)
 _HEALTH_LOCK = threading.Lock()
 
 
@@ -139,6 +140,7 @@ def read_domain(policy, record: dict, now: Optional[datetime] = None, adapters=N
     outcome = "failed" if result.reason.startswith(("adapter error", "adapter returned", "adapter not available")) else result.status
     with _HEALTH_LOCK:
         HEALTH.setdefault((policy.adapter, policy.name), Counter())[outcome] += 1
+        HEALTH_BY_HOSPITAL.setdefault(hospital_id, {}).setdefault((policy.adapter, policy.name), Counter())[outcome] += 1
     return result
 
 

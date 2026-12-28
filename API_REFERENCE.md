@@ -1,7 +1,7 @@
 # API Reference
 
 > **Status: Draft v1 (`1.0.0-draft.1`). Not implemented. Pending frontend review and approval.**
-> No endpoint below exists in code. The frontend teammate has **not** reviewed this contract yet. The design decisions behind it are in ADR-003 (`ARCHITECTURE_DECISIONS.md`, Proposed). Decisions D2 (staff authentication), D4 (ownership), D8 (billing and insurance) and D11 (privacy) were applied on 9 Dec 2026. Remaining open decisions are in §15; the frontend review checklist is §17.
+> No endpoint of this draft exists in code (a separate multi-tenant backend does, see §1). The frontend teammate has **not** reviewed this contract yet. The design decisions behind it are in ADR-003 (`ARCHITECTURE_DECISIONS.md`, Proposed). Decisions D2 (staff authentication), D4 (ownership), D8 (billing and insurance) and D11 (privacy) were applied on 9 Dec 2026. Remaining open decisions are in §15; the frontend review checklist is §17.
 
 ## 0. Sources of truth
 
@@ -18,7 +18,9 @@
 
 ## 1. Current implementation: in-process interface only
 
-There is no HTTP API today. The Streamlit UI (`app.py`, `ui/`) calls Python functions in the same process.
+The Streamlit UI (`app.py`, `ui/`) calls Python functions in the same process.
+
+**Since 28 Dec 2026 a multi-tenant HTTP backend exists** (ADR-022, `asknone_hospital/tenancy/api.py`, local only). Its endpoints are listed in `MULTI_TENANCY.md` §5 and at `/docs`. Since 29 Dec 2026 it also has single sign-on, access requests and platform administrators (ADR-023). **Changed:** adding an employee returns an object with `staff_id` and `access_request`, saving roles or places returns `awaiting_approval`, and sensitive permissions do nothing until approved. It covers sign-in, platform and hospital administration, operations and requests, and it is **not** an implementation of the draft v1 contract below: no SSE, idempotency keys, `ETag` or RFC 9457 errors yet, and some paths differ.
 
 | Call | Purpose |
 |---|---|

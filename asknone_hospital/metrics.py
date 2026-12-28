@@ -105,10 +105,11 @@ def operational(store, now: Optional[datetime] = None, since: Optional[datetime]
     }
 
 
-def adapter_health() -> dict:
-    """Per adapter and domain: how reads ended since this process started (ports.HEALTH). Not persisted."""
+def adapter_health(hospital_id: Optional[str] = None) -> dict:
+    """Per adapter and domain: how reads ended since this process started (ports.HEALTH). Not persisted.
+    With a hospital id: that hospital's reads only (a process that serves several must never show one the counts of another)."""
     from . import ports
-    return {f"{a}/{d}": dict(c) for (a, d), c in sorted(ports.HEALTH.items())}
+    return {f"{a}/{d}": dict(c) for (a, d), c in sorted((ports.HEALTH_BY_HOSPITAL.get(hospital_id, {}) if hospital_id else ports.HEALTH).items())}
 
 
 def to_json(report: dict) -> str:

@@ -52,6 +52,9 @@ USERS = {
 }
 
 
+PERSONS = {}      # user key -> employee number: which human an account belongs to. Two accounts may share one.
+
+
 class Provider:
     def __init__(self, port: int, client_id: str, client_secret: str, redirect_uris):
         self.issuer = f"http://localhost:{port}"
@@ -78,6 +81,8 @@ class Provider:
         now = int(time.time())
         claims = {"iss": self.issuer, "sub": sub, "aud": self.client_id, "iat": now, "exp": now + 600, "auth_time": now,
                   "nonce": nonce, "email": f"{user_key}@staff.test.invalid", "name": _label}
+        if user_key in PERSONS:
+            claims["employee_number"] = PERSONS[user_key]
         key = self.key
         if bad == "expired":
             claims.update(iat=now - 7200, exp=now - 3600)

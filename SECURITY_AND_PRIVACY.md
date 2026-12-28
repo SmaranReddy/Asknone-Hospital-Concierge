@@ -116,3 +116,14 @@ The full gate is in the plan §G.12.
 - **Fail closed:** the app refuses to start on any setting outside the demo configuration, and on any database without the demo marker.
 - **Clinical histories (ADR-021):** synthetic, staff-only. `StaffScope.clinical_record` applies the same permission and team rule as the patient record and audits the read. The family chat and every module that can call Claude cannot reach it (static test).
 - **Limits:** cookies cannot be revoked one by one; failure counts are in memory; visitors can type anything, so tell them not to enter real details. Synthetic data only.
+
+## Multi-tenant backend (28 Dec 2026, ADR-022)
+
+Local only, synthetic data only. Details: `MULTI_TENANCY.md`.
+- **Isolation:** the session decides the hospital; the application and PostgreSQL row-level security each enforce it independently. Tests bypass one layer at a time.
+- **Least privilege:** the connection used for sign-in and platform administration has no database privilege on patient data. The application refuses to start on a superuser, an owner or a role that bypasses row-level security.
+- **Audit:** hospital events stay in the hospital's own log, which the application can add to but not change or delete. Platform actions have their own log. An elevation is written to both.
+- **Logs and errors:** a request for another hospital's object gets the same answer as one that does not exist. The worker reports errors by class name only.
+- **Two-person rule (29 Dec 2026, ADR-023):** patient permissions work only after a request by one verified person was approved by another, for a third. Demo sign-in verifies nobody, so it cannot approve. Same rule for platform administrators. `MULTI_TENANCY.md` §4a, §4b.
+- **Administration screens** hold no database credentials. The API token stays in the server-side session of the screen; the provider's ID token is in Streamlit's signed cookie.
+- **Not covered:** a stolen database password, a real identity provider, enforced MFA, encryption at rest, retention and deletion per hospital, request rate limits. See `MULTI_TENANCY.md` §8.

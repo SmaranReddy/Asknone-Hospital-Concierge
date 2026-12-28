@@ -53,7 +53,18 @@ Limitations of this schema:
 - Actors are free text.
 - Transcripts are copied into every handoff row.
 
-## 2. Production: planned, not implemented
+## 2. Multi-tenant PostgreSQL schema (ADR-022, built 28 Dec 2026, not in production)
+
+The schema is `backend_migrations/versions/0001_multi_tenant.py`; `MULTI_TENANCY.md` §2 and §3 explain it. In short:
+- The coordination tables keep the columns of §1. `tenant_id` is part of every primary, unique and foreign key.
+- Added: `tenants`, `users`, `memberships`, `sites`, `departments`, `wards`, `staff_placements`, `patient_placements`, `care_team`, `roles`, `permissions`, `role_permissions`, `membership_roles`, `staff_sessions`, `login_codes`, `access_elevations`, `platform_settings`, `platform_audit`.
+- Migration `0002_access_approval.py` (ADR-023) adds `user_identities`, `used_logins`, `access_requests`, `access_grants`, `platform_admin_requests`, the view `effective_placements`, `permissions.sensitive`, `staff_sessions.person_key` and `login_key`, `users.approval_id`, and the two people on `access_elevations`. Triggers refuse unapproved grants and any change to audit rows.
+- `staff_accounts` is a view over memberships, roles and placements.
+- Timestamps are still ISO text and compare byte by byte, because the core compares them as text.
+
+Commands: `scripts/backend_db.py bootstrap | upgrade | downgrade | create-platform-admin | bind-identity | import-sqlite | load-demo`.
+
+## 2b. Production: earlier proposal, not implemented
 
 The proposal is in `BACKEND_ARCHITECTURE_AND_IMPLEMENTATION_PLAN.md` §E: PostgreSQL, the ER overview, entity-by-entity decisions, DDL sketches for memory facts, issues and SLAs, RLS, and audit. It must be evaluated, and the decision recorded in `ARCHITECTURE_DECISIONS.md`, before it is adopted.
 
@@ -67,7 +78,7 @@ Conventions the proposal sets out (still to be confirmed):
 - Hospital data kept as minimal projections with `source_system`, `source_ref` and `fetched_at`.
 - Versioned, reversible Alembic migrations.
 
-When the production schema is built, replace this section with the real schema and the migration commands.
+What §2 took from it: the tenant on every table, row-level security, reversible Alembic migrations. Not taken yet: UUID keys, `timestamptz`, `version` columns.
 
 ## Synthetic hospital source (ADR-015): not the application database
 

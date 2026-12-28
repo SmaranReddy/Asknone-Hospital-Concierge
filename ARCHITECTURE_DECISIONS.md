@@ -367,7 +367,7 @@ Record every significant technical decision here: what was decided, why, and wha
 
 ## ADR-014: Production backend (revisits ADR-002): when, not whether
 
-- **Status:** Accepted as the direction, **build deferred** behind explicit triggers (2026-12-14). Supersedes ADR-002's "pending".
+- **Status:** Accepted as the direction, **build deferred** behind explicit triggers (2026-12-14). Supersedes ADR-002's "pending". **Option (c) was built on 2026-12-28 for multi-tenancy, see ADR-022.**
 - **Requirement:** ADR-002 proposed FastAPI, PostgreSQL, a Postgres job queue and SSE without evaluating them. We need to decide whether and when to build them, and how, without rewriting working, tested logic or running two diverging implementations.
 - **What changed since ADR-002:**
   - The platform model (manifest, ports, registry, roster, metrics) and both service boundaries (`PatientScope`, `StaffScope`) now exist as **framework-free Python**.
@@ -556,3 +556,48 @@ Record every significant technical decision here: what was decided, why, and wha
   - The dataset is not in Git, the image or the upload package. Whoever runs the demo builds it (same pinned Synthea release, same digest) or receives the file.
   - ADR-020 said no Synthea-derived file may go to a server. This decision covers the owner's PC, with or without the tunnel. **Copying the file to a rented server needs the owner's explicit confirmation first.**
   - The histories are American: names, vaccines and medicines follow Synthea's US model.
+
+## ADR-022: Multi-tenant backend: shared PostgreSQL, row-level security, hospital-level roles
+
+- **Status:** Accepted (2026-12-28, project owner's request). Built and tested locally with synthetic data. Not deployed; refuses production. Carries out ADR-014 option (c).
+- **Problem:** Hospital A and B were separate SQLite files with separate processes. Nothing could create a hospital, employees came from a JSON file, roles were fixed in code, and no layer could show that one hospital cannot read another. The owner asked for one backend that onboards and manages many hospitals with enforced isolation. That is the trigger ADR-014 waited for.
+- **Options considered:**
+  - (a) One database or schema per hospital: strong separation, but every migration, pool and backup multiplies, and one person working at two hospitals has no natural place.
+  - (b) A tenant column filtered only by the application: one forgotten filter is a leak.
+  - (c) **Shared tables with the tenant in every key, forced row-level security, and a second, independent filter in the application. Chosen.**
+  - For the core: rewriting the 1,100-line `Store` for PostgreSQL would create two versions of tested rules. **`PgStore` inherits it, and a strict translator adapts its SQL. Chosen.** It refuses any statement it does not know.
+- **Decision:**
+  - Three database roles: owner (migrations), app (hospital data, bound by row-level security), control (sign-in and registry, no privilege on patient data). Platform administrators work only through control.
+  - A user is separate from a membership. A session token belongs to one hospital; switching issues a new token. The hospital is never read from a request.
+  - Permissions are a fixed catalogue in the database. Roles are rows the hospital owns. Attributes (request, care team, site, department, ward, on duty) decide which patients.
+  - A platform administrator reaches one patient record only through an elevation that the hospital approves, limited in time and written to both audit logs.
+  - Writes of one hospital run one after another (advisory lock), because the core's rules were written and tested for that.
+  - The Streamlit demo stays on SQLite, unchanged, until the backend has real sign-in and screens. Import copies; it never moves.
+- **Consequences:**
+  - Two storage engines until the demo moves. The same tests run against both (`tests/test_tenancy_parity.py`).
+  - Row-level security trusts the hospital the application names. It does not protect against a stolen database password.
+  - Doctors now need a relationship to a patient to prescribe or review a draft. The prototype allowed any patient.
+  - One busy hospital is limited by its write lock. Load is not measured.
+  - Real sign-in (SSO, MFA) is the first production blocker. The full list is in `MULTI_TENANCY.md` §8.
+
+## ADR-023: Patient access needs a second, separately identified person; administration screens
+
+- **Status:** Accepted (2026-12-29, project owner's request). Built and tested locally, synthetic data only. Changes ADR-022: a role alone no longer opens patient data.
+- **Problem:** A Hospital Super Admin could invite a second login of their own and give it patient permissions. Reproduced in four ways. Platform administrators could only be disabled in the database, and there were no screens.
+- **Options considered:**
+  - (a) Two-person approval of role changes: every present and future way to change a role needs its own gate, and one forgotten gate is the hole again.
+  - (b) Approval by a second *account*, or a link by e-mail: the same person can own both.
+  - (c) **A ledger of approved permissions per person, checked in one place on every request, and proof from the identity provider that requester, approver and recipient are three people. Chosen.**
+  - Screens: a section in `app.py` (opens the demo database when it starts and ships with the hosted demo), a new frontend (against ADR-004), or **a second Streamlit app that only calls the API. Chosen.**
+- **Decision:**
+  - Roles stay freely editable. Sensitive permissions without a live approval do nothing.
+  - A verified person comes only from a claim in a validated ID token. Demo codes never give one, so approval fails closed in demo mode.
+  - The approver is a role of its own. The platform invites a hospital's first one only.
+  - Platform administrators: a second one approves adding and reactivating; ending access takes one person and is immediate.
+  - Database triggers repeat the rules for the service's own database roles. Audit rows cannot be changed.
+- **Consequences:**
+  - New employees and reactivated ones get no patient access in demo mode. The hosted SQLite demo is not affected.
+  - Every hospital needs at least three identified people before patient access works.
+  - Access from before the change stays for synthetic hospitals, marked as not reviewed.
+  - Going back to migration 0001 opens the hole again.
+  - Limits and blockers: `MULTI_TENANCY.md` §4a and §8.
