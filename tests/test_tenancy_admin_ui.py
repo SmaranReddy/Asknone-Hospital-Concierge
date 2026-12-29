@@ -158,6 +158,21 @@ class Screens(Base):
         self.assertIn("nothing was saved", self.said(at))
         self.assertEqual(set(next(r for r in self.call(admin, "GET", "/hospital/roles") if r["id"] == rid)["permissions"]), {"ops.view", "audit.view"})
 
+    def test_a_role_is_deleted_only_with_its_own_confirmation(self):
+        """Ticked for one role, then another one chosen and Delete pressed before the page has changed: both arrive in one run."""
+        admin = self.admin[self.a][1]
+        one, two = (self.call(admin, "POST", "/hospital/roles", 201, name=f"{n} {self.tag}", permissions=["ops.view"])["id"] for n in ("First", "Second"))
+        ids = lambda: {r["id"] for r in self.call(admin, "GET", "/hospital/roles")} & {one, two}
+        at = self.page(self.open(admin), "Roles")
+        self.ok(at.selectbox(key="role_pick").set_value(one).run())
+        self.ok(at.checkbox(key=f"role_sure_{one}").set_value(True).run())
+        at.selectbox(key="role_pick").set_value(two)
+        self.ok(at.button(key="role_delete").click().run())
+        self.assertEqual(ids(), {one, two})
+        self.ok(at.checkbox(key=f"role_sure_{two}").set_value(True).run())
+        self.click(at, "role_delete")
+        self.assertEqual(ids(), {one})
+
     def test_a_sent_form_is_empty_and_the_selection_stays(self):
         at = self.page(self.open(self.admin[self.a][1]), "Departments")
         self.field(at.text_input, "dept_name").set_value(f"Dermatology {self.tag}")

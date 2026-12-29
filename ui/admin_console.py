@@ -363,7 +363,7 @@ def roles(c, me):
                     lambda out: "Role saved." + (f" {len(out['employees_awaiting_approval'])} employee(s) now wait for approval; request it on the Employees page." if out["employees_awaiting_approval"] else ""), "role")
     if not r["employees"]:
         sure = st.checkbox(f"Yes, delete the role {plain(r['name'])}", key=f"role_sure_{i}")
-        if st.button("Delete this role", key="role_delete", disabled=not sure):
+        if st.button("Delete this role", key="role_delete", disabled=not sure) and sure:        # a click on the role chosen before can still arrive
             attempt(lambda: c.delete(f"/hospital/roles/{i}"), "Role deleted.")
 
 

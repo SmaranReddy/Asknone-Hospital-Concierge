@@ -4,7 +4,7 @@
 
 | Kind | Command | Result |
 |---|---|---|
-| Complete suite, PostgreSQL 18.4 | `python -m unittest discover -s tests`, split into 150 units, three at a time | **1,933 tests, 0 failures, 0 skipped** |
+| Complete suite, PostgreSQL 18.4 | `python -m unittest discover -s tests`, split into 150 units, three at a time | **1,934 tests, 0 failures, 0 skipped** |
 | Browser, Chromium, 1600x900 | `tests/browser/hospital_demo_smoke.py`, all parts | All passed |
 | Browser, Chromium, patient 390x844, staff 820x1180 | `ASKNONE_PATIENT_SIZE=mobile ASKNONE_STAFF_SIZE=tablet`, parts `journey chat` | 35/35 |
 | Browser, Chromium and WebKit, four sizes | part `layout` | 26/26 each (WebKit: run before the administration fixes, which do not touch these pages) |

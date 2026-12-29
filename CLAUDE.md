@@ -64,7 +64,7 @@ There is **one Streamlit prototype process** (`app.py`, `ui/`) that calls the Py
 
 **Multi-tenant backend** (ADR-022, `MULTI_TENANCY.md`; local only, synthetic only, refuses production): `asknone_hospital/tenancy/` runs the same core for many hospitals on one PostgreSQL database. `PgStore` inherits `Store`; `sql.py` scopes every statement to one hospital and refuses SQL it does not know; row-level security enforces it again. Users have memberships; roles are rows, permissions a catalogue; `TenantStaffScope` adds relationship and field-level rules. **Access approval (ADR-023):** patient permissions (`permissions.sensitive`) do nothing until another verified person approves them; requester, approver and recipient must be three people proved by a claim in a validated ID token, so demo sign-in can never approve. Keep that one check in `TenantStaffAuth.authenticate`; never add another way to grant. Platform administrators have no database privilege on patient data (one record only through a hospital-approved elevation); adding one needs a second one. FastAPI in `tenancy/api.py`, jobs in `scripts/tenant_worker.py`, screens in `admin_app.py` (an HTTP client of the API without database access; never import it from `app.py`). The hospital always comes from the session, never from a request. The Streamlit demo stays on SQLite. **Patient desk and hospital website (ADR-024, §4d there):** `web/` is static HTML/CSS/JS without a build, served by the API; it decides nothing, puts data on the page as text only, and names no hospital (static tests). `desk.py` (staff), `patient_site.py` (chat), `bookings.py` (the one place that books). `patient.lookup` finds a patient but never opens clinical details; clinical entries, bills and report texts are read-only for the service. Fixtures: `config/hospitals/{maa-ent-hospitals,sunrise-ent-clinic}`; presenting: `DEMO_RUNBOOK.md` Part A.
 
-1933 `unittest` tests exist (577 of them are existing tests repeated on PostgreSQL).
+1934 `unittest` tests exist (577 of them are existing tests repeated on PostgreSQL).
 
 **It does not have:**
 - the draft v1 HTTP contract (the multi-tenant backend has its own, smaller API);
@@ -135,7 +135,7 @@ The production backend in `BACKEND_ARCHITECTURE_AND_IMPLEMENTATION_PLAN.md` is a
 ```powershell
 .\run_demo.bat                                            # create .venv, install requirements, start the app
 .venv\Scripts\python -m streamlit run app.py              # http://localhost:8501  (health: /_stcore/health)
-.venv\Scripts\python -m unittest discover -s tests -v     # full suite: 1933 tests, ~8-20 min in 3 parallel parts, longer in one process, no network (localhost only for the OIDC round-trip test)
+.venv\Scripts\python -m unittest discover -s tests -v     # full suite: 1934 tests, ~8-20 min in 3 parallel parts, longer in one process, no network (localhost only for the OIDC round-trip test)
 .venv\Scripts\python scripts\worker.py --once                # one scheduler tick (SLA, follow-ups, bill check) on ASKNONE_DB_PATH
 .venv\Scripts\python scripts\ops_report.py                  # outcome metrics as JSON (no patient text)
 # MIMIC import/validate scripts are QUARANTINED (ADR-015): they refuse to run
