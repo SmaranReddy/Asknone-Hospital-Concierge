@@ -151,15 +151,20 @@ A platform administrator is never an employee account, and the other way round. 
 | Hospital | Platform |
 |---|---|
 | Overview: employees, waiting requests, access nobody requested yet, access from before approvals | Hospitals: list, create, first administrator and approver, activate, suspend, deactivate, configuration in use |
-| Employees: search, invite, roles, departments and wards, request approval, revoke, sign out, deactivate, reactivate | Platform administrators: list, request, approve, reject, sign out, deactivate, reactivate, activity |
-| Access requests: approve, reject, withdraw, history | Audit history |
-| Departments: sites, departments, wards, teams | |
-| Roles: templates, custom roles, all 35 permissions | |
-| Audit history and CSV export | |
+| Employees: search, filter by status, invite, roles, departments and wards, request approval, revoke, sign out, deactivate, reactivate | Platform administrators: list, request, approve, reject, withdraw, sign out, deactivate, reactivate, activity |
+| Access requests: approve, reject, withdraw, history | Audit history: search, filter by event |
+| Departments: add, rename, close and reopen sites, departments and wards; teams | |
+| Roles: templates, custom roles, all 35 permissions, comparison of all roles | |
+| Audit history (latest 1,000): search, filter by event; CSV export (up to 10,000) | |
 
 A new hospital: *create → invite administrator and access approver (two people) → both sign in → activate → the administrator adds departments and employees → the approver decides about patient access*.
 
-**Not in the screens:** configuration proposals, roster, elevations and platform settings. They exist in the API. A browser reload signs the person out of the screen.
+**Not in the screens:** configuration proposals, roster, elevations and platform settings. They exist in the API.
+
+- **Reload:** it signs the person out of the page, on purpose: the session token is kept nowhere in the browser, and one login at the provider opens one session. The page says so and offers *Sign in again*.
+- **Deactivating** an employee or a platform administrator and deleting a role need a tick as confirmation.
+- **For whoever changes these screens:** give every form field a key from `admin_console.fresh`. With a fixed key, the browser kept the unsent choice of an earlier opening, showed the new value and *sent the old one* (29 Dec 2026).
+- **On a phone** the menu covers part of the page until it is closed with «. Streamlit 1.54 offers no way to close it from code.
 
 ## 4d. Patient desk and hospital website (ADR-024)
 
@@ -232,7 +237,7 @@ $env:ASKNONE_SYNTHETIC_SOURCE_DIR = "$PWD\data\synthetic\sources"
 .venv\Scripts\python scripts\tenant_worker.py --interval 60
 # 5. Administration screens, http://localhost:8510
 $env:ASKNONE_BACKEND_URL = "http://127.0.0.1:8800"
-.venv\Scripts\python -m streamlit run admin_app.py --server.port 8510
+.venv\Scripts\python -m streamlit run admin_app.py --server.port 8510 --theme.base light --theme.primaryColor "#0b4db5"
 ```
 
 **See an approval succeed.** Demo sign-in cannot approve. This starts everything on a temporary database, with a test identity provider on this computer:
@@ -341,7 +346,7 @@ Known smaller gap: if an employee is deactivated in the same instant as they acc
 | The database without the application; audit rows cannot change | `DatabaseRefuses` |
 | Platform administrators, last one, two at once, first approver | `PlatformAdministrators`, `Operator` |
 
-`tests/test_tenancy_admin_ui.py` drives the screens against the real API. `tests/test_tenancy_demo.py` checks migration 0001 → 0002 → 0001 → 0002 with data. `tests/browser/admin_smoke.py` is a real-browser run with real single sign-on against the test provider: 15 of 15 checks on 29 Dec 2026.
+`tests/test_tenancy_admin_ui.py` drives the screens against the real API. `tests/test_tenancy_demo.py` checks migration 0001 → 0002 → 0001 → 0002 with data. `tests/browser/admin_workflows.py` runs every workflow of the screens, also at tablet and phone size. `tests/browser/admin_smoke.py` is a real-browser run with real single sign-on against the test provider: 15 of 15 checks on 29 Dec 2026.
 
 Last full run, 29 Dec 2026, on PostgreSQL 18.4: **1,861 tests, 0 failures, 0 skipped** (1,203 existing, 97 for this backend, 561 parity), in 3 parallel parts on unchanged code, 13 minutes. The complete run before it had 3 failures, all in test code: a comparison that relied on row order (2) and an outdated entry in the parity exclusion list (1).
 

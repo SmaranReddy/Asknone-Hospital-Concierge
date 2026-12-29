@@ -171,16 +171,21 @@ class Identity:
         return claims, user, person
 
     def preview_sso(self, id_token, kind="staff"):
-        """Whose account a login opens, before anything is opened (against login CSRF: the person confirms it is them)."""
+        """Whose account a login opens, before anything is opened (against login CSRF: the person confirms it is them). `used`: this login has opened a
+        session already, so it cannot open another; the person has to sign in at the provider again."""
         with self.db.control() as con:
-            _claims, user, _person = self._sso_user(con, id_token, kind)
-            return {"display_name": user["display_name"], "login": user["login"]}
+            claims, user, _person = self._sso_user(con, id_token, kind)
+            used = con.execute("SELECT 1 FROM asknone.used_logins WHERE login_key=%s", (self._login_key(claims),)).fetchone() is not None
+            return {"display_name": user["display_name"], "login": user["login"], "used": used}
+
+    def _login_key(self, claims):
+        return oidc_policy.login_key(claims["iss"], claims[self.sso.settings.subject_claim], claims["iat"], claims["nonce"])
 
     def sign_in_sso(self, id_token, kind="staff"):
         with self.db.control() as con:
             con.execute("SELECT pg_advisory_xact_lock(727005)")                # two first sign-ins of one person cannot both pass the check above
             claims, user, person = self._sso_user(con, id_token, kind)
-            key = oidc_policy.login_key(claims["iss"], claims[self.sso.settings.subject_claim], claims["iat"], claims["nonce"])
+            key = self._login_key(claims)
             if con.execute("INSERT INTO asknone.used_logins(login_key,user_id,used_at) VALUES(%s,%s,%s) ON CONFLICT DO NOTHING",
                            (key, user["id"], iso(self.now()))).rowcount != 1:
                 raise NotSignedIn("That sign-in has already been used. Please sign in again.")

@@ -21,6 +21,7 @@ import html
 import json
 import os
 import secrets
+import socket
 import sys
 import threading
 import time
@@ -176,10 +177,31 @@ def make_handler(p: Provider):
     return Handler
 
 
+class LoopbackServer(ThreadingHTTPServer):
+    """Answers on ::1 as well as 127.0.0.1, still only on this computer. The issuer is http://localhost:<port>, and Python on Windows tries ::1 first:
+    without an answer there every single request to the provider waited 2 seconds."""
+    twin = None
+
+    def serve_forever(self, poll_interval=0.5):
+        class V6(ThreadingHTTPServer):
+            address_family = socket.AF_INET6
+        try:
+            self.twin = V6(("::1", self.server_port), self.RequestHandlerClass)
+            threading.Thread(target=self.twin.serve_forever, daemon=True).start()
+        except OSError:                                   # a computer without IPv6 does not try it first either
+            self.twin = None
+        super().serve_forever(poll_interval)
+
+    def shutdown(self):
+        if self.twin:
+            self.twin.shutdown()
+            self.twin.server_close()
+        super().shutdown()
+
+
 def serve(port, client_id, client_secret, redirect_uris):
     p = Provider(port, client_id, client_secret, redirect_uris)
-    server = ThreadingHTTPServer(("127.0.0.1", port), make_handler(p))
-    return p, server
+    return p, LoopbackServer(("127.0.0.1", port), make_handler(p))
 
 
 def main(argv=None):

@@ -381,7 +381,9 @@ class FailsClosed(Verified):
         th.verified(self.sso, login, "P-TOK", subject=subject)
         good = th.id_token(subject, "P-TOK")
         self.assertIn("nurse", self.post(None, "/auth/sso/preview", id_token=good)["login"] + "nurse")
+        self.assertFalse(self.post(None, "/auth/sso/preview", id_token=good)["used"])
         self.assertEqual(self.post(None, "/auth/sso", id_token=good)["hospital_id"], self.a)
+        self.assertTrue(self.post(None, "/auth/sso/preview", id_token=good)["used"])                 # said before somebody tries in vain
         self.post(None, "/auth/sso", 401, id_token=good)
         import time
         rogue = RSAKey.generate_key(2048, parameters={"kid": "k1", "use": "sig", "alg": "RS256"})

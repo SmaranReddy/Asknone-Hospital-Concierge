@@ -219,7 +219,12 @@ class HospitalAdmin(Access):
             changes["team"] = team or None
         if not changes:
             raise ValueError("nothing to change")
+        parent = {"departments": "site_id", "wards": "department_id"}.get(kind)
         with self.store.connect() as con:
+            place = con.execute(f"SELECT * FROM {kind} WHERE id=?", (place_id,)).fetchone()
+            if place and "name" in changes and con.execute(f"SELECT 1 FROM {kind} WHERE name=? AND id<>?" + (f" AND {parent}=?" if parent else ""),
+                                                           (changes["name"], place_id, *([place[parent]] if parent else []))).fetchone():
+                raise Conflict("this name is already used here")
             if con.execute(f"UPDATE {kind} SET {','.join(f'{k}=?' for k in changes)} WHERE id=?", (*changes.values(), place_id)).rowcount != 1:
                 raise NotFound("no such place")
             self._audit(con, p, "structure.changed", kind=kind, id=place_id, changes=changes)

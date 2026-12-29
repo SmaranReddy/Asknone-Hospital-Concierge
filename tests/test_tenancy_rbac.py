@@ -203,6 +203,9 @@ class PlatformAdministration(Api):
         self.call(self.root, "POST", f"/platform/hospitals/{hid}/status", status="ACTIVE", reason="ready")
         site = self.call(admin, "GET", "/hospital/structure")["sites"][0]["id"]
         dept = self.call(admin, "POST", "/hospital/structure/departments", 201, name="Cardiology", parent_id=site, team="Patient relations")["id"]
+        other = self.call(admin, "POST", "/hospital/structure/departments", 201, name="Cardiology 2", parent_id=site)["id"]
+        self.assertIn("already used", str(self.call(admin, "PATCH", f"/hospital/structure/departments/{other}", 409, name="Cardiology")))
+        self.call(admin, "PATCH", f"/hospital/structure/departments/{other}", name="Cardiology 2", active=False)      # its own name is no conflict
         ward = self.call(admin, "POST", "/hospital/structure/wards", 201, name="Ward 3", parent_id=dept)["id"]
         role = self.call(admin, "POST", "/hospital/roles", 201, name="Front desk lead", permissions=["patient.register", "patient.view_assigned", "patient.place"])["id"]
         clerk_login = f"clerk-{self.tag}@new.example"

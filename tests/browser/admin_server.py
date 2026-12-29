@@ -2,6 +2,7 @@ r"""Local harness for the administration screens (ADR-023): a private PostgreSQL
 
     .venv\Scripts\python tests\browser\admin_server.py --workdir <scratch dir outside the repo> [--minutes 30]
     py -3.10 tests\browser\admin_smoke.py http://localhost:8510 <workdir> <screenshot dir>
+    py -3.10 tests\browser\admin_workflows.py http://localhost:8510 <screenshot dir> platform|hospital
 
 Everything is synthetic, local and thrown away at the end: Hospital A and Hospital B are loaded into a fresh temporary cluster, and people sign in
 at the TEST identity provider (tests/oidc_test_idp.py), which also says which human an account belongs to. This is the only way to see an
@@ -29,7 +30,8 @@ PEOPLE = {   # account at the test provider: (label, login at AskNone or None, e
     "root-three": ("Platform administrator three (not invited yet)", None, "AN-3"),
     "admin-a": ("Hospital A administrator", f"admin@{A}.example", "HA-1"), "approver-a": ("Hospital A access approver", f"approver@{A}.example", "HA-2"),
     "admin-a-second": ("SECOND account of Hospital A's administrator", None, "HA-1"), "doctor-a": ("New doctor of Hospital A (not invited yet)", None, "HA-3"),
-    "admin-b": ("Hospital B administrator", f"admin@{B}.example", "HB-1")}
+    "admin-b": ("Hospital B administrator", f"admin@{B}.example", "HB-1"),
+    **{f"spare-{i}": (f"Spare account {i} (not invited yet)", None, f"SP-{i}") for i in range(1, 6)}}      # for admin_workflows.py
 
 
 def wait(url):
@@ -82,7 +84,7 @@ def main():
         secrets_file.write_text(f'[auth]\nredirect_uri = "http://localhost:{APP}/oauth2callback"\ncookie_secret = "{secrets.token_urlsafe(32)}"\nclient_id = "asknone-test"\n'
                                 f'client_secret = "{client_secret}"\nserver_metadata_url = "{provider.issuer}/.well-known/openid-configuration"\nexpose_tokens = "id"\n', encoding="utf-8")
         for name, cmd, e in (("api", ["-m", "uvicorn", "asknone_hospital.tenancy.api:from_env", "--factory", "--port", str(API), "--log-level", "warning"], api_env),
-                             ("app", ["-m", "streamlit", "run", "admin_app.py", "--server.port", str(APP), "--server.headless", "true", "--secrets.files", str(secrets_file)],
+                             ("app", ["-m", "streamlit", "run", "admin_app.py", "--server.port", str(APP), "--server.headless", "true", "--theme.base", "light", "--theme.primaryColor", "#0b4db5", "--secrets.files", str(secrets_file)],
                               env | {"ASKNONE_BACKEND_URL": f"http://127.0.0.1:{API}"})):
             logs.append(open(work / f"{name}.log", "w", encoding="utf-8"))
             procs.append(subprocess.Popen([sys.executable, *cmd], cwd=ROOT, env=e, stdout=logs[-1], stderr=logs[-1]))

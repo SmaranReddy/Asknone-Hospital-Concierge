@@ -1,5 +1,6 @@
 """The administration screens, driven as a person would, against the real API and PostgreSQL (ADR-023). Synthetic people only."""
 import ast
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -37,6 +38,10 @@ class Screens(Base):
     def page(self, at, name):
         return self.ok(at.sidebar.radio(key="admin_page").set_value(name).run())
 
+    def field(self, kind, name):
+        """A field of a form as it is open now: every opening has keys of its own (admin_console.fresh)."""
+        return next(w for w in kind if (w.key or "").split("~")[0] == name)
+
     def click(self, at, key):
         return self.ok(at.button(key=key).click().run())
 
@@ -65,8 +70,10 @@ class Screens(Base):
         # the approver, on their own screen
         at = self.page(self.open(self.approver[self.a][1]), "Access requests")
         self.assertEqual([r for r in at.sidebar.radio(key="admin_page").options], ["Overview", "Access requests"])
-        self.assertTrue(at.button(key=f"approve_{rid}").disabled)
-        at.text_input(key=f"note_{rid}").set_value("checked").run()
+        self.click(at, f"approve_{rid}")                   # no note, no decision
+        self.assertIn("write a note first", self.said(at))
+        self.assertEqual(next(r["status"] for r in self.call(self.approver[self.a][1], "GET", "/hospital/access-requests") if r["id"] == rid), "PENDING")
+        at.text_input(key=f"note_{rid}").set_value("checked")
         self.click(at, f"approve_{rid}")
         self.assertIn("Decision recorded", self.said(at))
         self.assertIn("clinical.view", self.call(token, "GET", "/me")["permissions"])
@@ -99,8 +106,75 @@ class Screens(Base):
         at.text_input(key="end_reason").set_value("left the ward")
         self.click(at, "end_send")
         self.reads(token, 403)
+        at = self.open(self.admin[self.a][1])              # AppTest keeps elements of the page before a rerun
         self.page(at, "Audit history")
         self.assertIn("access.revoked", self.frames(at))
+
+    def test_nothing_chosen_for_one_person_or_hospital_is_left_for_the_next(self):
+        one, two = self.invite("nurse")[0], self.invite("nurse")[0]
+        at = self.page(self.open(self.admin[self.a][1]), "Employees")
+        self.ok(at.selectbox(key="emp_pick").set_value(one).run())
+        self.field(at.radio, "end_what").set_value("Deactivate the employee")
+        self.field(at.text_input, "end_reason").set_value("left the hospital")
+        self.click(at, "end_send")
+        self.assertIn("tick the box to confirm", self.said(at))
+        self.assertEqual(self.field(at.text_input, "end_reason").value, "left the hospital")       # refused: nothing typed is lost
+        for staff_id in (two, one):
+            self.ok(at.selectbox(key="emp_pick").set_value(staff_id).run())
+            keys = [w.key for w in at.radio if (w.key or "").startswith("end_what")]
+            self.assertNotIn("end_what", keys)             # a new field, so a browser cannot send the old choice
+            self.assertEqual((self.field(at.radio, "end_what").value, self.field(at.text_input, "end_reason").value, self.field(at.checkbox, "end_sure").value),
+                             ("End all patient access", "", False))
+        self.assertEqual({p["status"] for p in self.call(self.admin[self.a][1], "GET", "/hospital/employees") if p["staff_id"] in (one, two)}, {"ACTIVE"})
+
+    def test_a_sent_form_is_empty_and_the_selection_stays(self):
+        at = self.page(self.open(self.admin[self.a][1]), "Departments")
+        self.field(at.text_input, "dept_name").set_value(f"Dermatology {self.tag}")
+        self.click(at, "dept_add")
+        self.assertEqual(self.field(at.text_input, "dept_name").value, "")
+        dept = next(d["id"] for d in self.call(self.admin[self.a][1], "GET", "/hospital/structure")["departments"] if d["name"] == f"Dermatology {self.tag}")
+        self.ok(at.selectbox(key="dept_pick").set_value(dept).run())
+        self.field(at.checkbox, f"da_{dept}").set_value(False)
+        self.click(at, "dept_save")
+        self.assertEqual(at.selectbox(key="dept_pick").value, dept)                                 # although its label now says "closed"
+        self.assertFalse(self.field(at.checkbox, f"da_{dept}").value)
+
+    def test_a_login_that_opened_a_session_is_not_offered_again(self):
+        """A reload loses the page's session. The old login must not look as if it could continue."""
+        login = self.admin[self.a][2]
+        token = th.id_token(f"sub-{login}", f"P-ADM-{self.a}")
+        at = self.open(None)
+        with mock.patch("streamlit.user", mock.Mock(is_logged_in=True, tokens={"id": token}, get=lambda k: k)):
+            self.ok(at.run())
+            self.click(at, "sso_go")
+            self.assertIn("admin_token", at.session_state)
+            from streamlit.testing.v1 import AppTest
+            again = self.ok(AppTest.from_file(str(ROOT / "admin_app.py"), default_timeout=30).run())
+            self.assertEqual([b.key for b in again.button], ["sso_again", "sso_other"])
+            self.assertNotIn("admin_token", again.session_state)
+        for claims, person, offered in (({"iat": int(time.time()) - 1200}, f"P-ADM-{self.a}", ["sso_again", "sso_other"]), ({"sub": "nobody"}, "P-NOBODY", ["sso_other"])):
+            old = th.id_token(f"sub-{login}", person, **claims)               # reloaded later than the login may be old; an account AskNone does not know
+            with mock.patch("streamlit.user", mock.Mock(is_logged_in=True, tokens={"id": old}, get=lambda k: k)):
+                page = self.ok(AppTest.from_file(str(ROOT / "admin_app.py"), default_timeout=30).run())
+                self.assertEqual([b.key for b in page.button], offered)
+                self.assertEqual("second option" in self.said(page), offered == ["sso_other"])
+
+    def test_switching_the_hospital_changes_the_permissions_and_forgets_what_was_typed(self):
+        login = f"both-{self.tag}@x.example"
+        th.employ(self.a, login, ADMIN)
+        th.employ(self.b, login, "nurse")
+        at = self.page(self.open(th.verified(self.sso, login, f"P-BOTH-{self.tag}", self.a)), "Employees")
+        self.assertEqual(len(at.sidebar.radio(key="admin_page").options), 6)
+        self.field(at.text_input, "inv_name").set_value("typed at A")
+        at.text_input(key="emp_find").set_value("typed at A").run()
+        old = at.session_state["admin_token"]
+        self.ok(at.sidebar.selectbox(key=f"at_{self.a}").set_value(self.b).run())
+        self.assertIn("include no administration", self.said(at))
+        self.call(old, "GET", "/hospital/employees", 401)                                           # the session of the first hospital is over
+        self.call(at.session_state["admin_token"], "GET", "/hospital/employees", 403)
+        self.assertNotIn("typed at A", str(at.session_state.filtered_state))
+        self.ok(at.sidebar.selectbox(key=f"at_{self.b}").set_value(self.a).run())
+        self.assertEqual(at.sidebar.radio(key="admin_page").value, "Overview")
 
     def test_refusals_are_shown_and_an_ended_session_returns_to_the_sign_in(self):
         _s, rid, _t, _ = self.invite(person=f"P-ADM-{self.a}")
@@ -149,13 +223,13 @@ class Screens(Base):
         for kind in ("first-admin", "first-approver"):
             self.ok(at.selectbox(key="hosp_pick").set_value(hid).run())
             for field, value in (("login", f"{kind}-{hid}@x.example"), ("name", f"{kind} (demo)"), ("subject", f"{kind}-{hid}")):
-                at.text_input(key=f"{kind}_{field}").set_value(value)
+                self.field(at.text_input, f"{kind}_{field}").set_value(value)
             self.click(at, f"{kind}_send")
             self.assertIn("Invited", self.said(at))
             self.sso.enter(self.sso.sign_in_sso(th.id_token(f"{kind}-{hid}", f"P-{kind}")), hid)
         self.ok(at.selectbox(key="hosp_pick").set_value(hid).run())
-        at.radio(key="hosp_to").set_value("ACTIVE")
-        at.text_input(key="hosp_why").set_value("ready")
+        self.field(at.radio, "hosp_to").set_value("ACTIVE")
+        self.field(at.text_input, "hosp_why").set_value("ready")
         self.click(at, "hosp_move")
         self.assertEqual(self.call(root, "GET", f"/platform/hospitals/{hid}")["status"], "ACTIVE")
         self.page(at, "Platform administrators")
