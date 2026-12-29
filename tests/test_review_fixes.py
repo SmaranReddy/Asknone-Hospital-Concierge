@@ -15,6 +15,7 @@ from asknone_hospital.auth.scope import PatientScope
 from asknone_hospital.auth.service import PatientAuth
 from asknone_hospital.storage import Store
 
+from tests.auth_helpers import confirm
 from tests.helpers import T0
 
 HOSPITAL_B = os.path.join(os.path.dirname(__file__), "fixtures", "hospital_b", "manifest.json")
@@ -113,7 +114,7 @@ class PatientScopeClock(_World):
         for offset, want in ((fresh, ports.AVAILABLE), (old, ports.STALE)):
             self.store.clock = At(updated + offset)
             auth._clock = lambda o=(old if offset == fresh else fresh): updated + o       # the opposite answer
-            scope = PatientScope(auth, self.store, auth._issue_session(PID, "patient", None))
+            scope = PatientScope(auth, self.store, confirm(auth, auth._issue_session(PID, "patient", None)))
             self.assertEqual(scope.get_patient()["data_domains"]["insurance"]["status"], want, offset)
 
 

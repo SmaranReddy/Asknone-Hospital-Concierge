@@ -35,6 +35,17 @@ class Picks(Base):
         with self.store.connect(False) as con:
             return [r[0] for r in con.execute("select id from slots where patient_id=?", (self.pid,)).fetchall()]
 
+    def test_other_times_are_shown_only_after_the_patient_cannot_make_it(self):
+        slots = self.offer()
+        first = self.store.list_messages(self.conv)[-1]["body"]
+        self.assertNotIn("I also have", first)
+        r = self.send("I can't make it", now=T0)
+        self.assertEqual(r["status"], "APPOINTMENT_OFFERED")
+        self.assertIn("I also have", r["reply"])
+        ctx = self.store.get_context(self.conv)
+        self.assertEqual(ctx["offered_slot"], slots[1]["id"])           # the next time is offered, the rest are listed
+        self.assertEqual(self.booked(), [])                            # declining never books anything
+
     def test_a_clock_time_or_position_in_the_reply_books_that_exact_slot(self):
         for make in (lambda s: f"book {hhmm(s[1])}", lambda s: f"{hhmm(s[1])} please", lambda s: f"confirm {hhmm(s[1])}", lambda s: "the second one"):
             self.setUp()
@@ -131,3 +142,40 @@ class Picks(Base):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RefusedTodayPrefersTheNamedDay(unittest.TestCase):
+    def test_that_is_today_i_cannot_make_it_means_the_other_day(self):
+        from datetime import datetime, timezone
+        from asknone_hospital import scheduling
+        now = datetime(2026, 12, 21, 4, 0, tzinfo=timezone.utc)          # a Monday
+        p = scheduling.parse_preference("That's today, I won't make it, I'm at my relative's place. Can I have Tuesday 9 AM instead?", "today", now)
+        self.assertEqual(p["date"].isoformat(), "2026-12-22")
+        self.assertEqual(scheduling.parse_preference("can I come today", None, now)["date"].isoformat(), "2026-12-21")
+
+
+class LongAcceptance(Picks):
+    """A long message that clearly accepts the offered slot books it; one that names a different time, asks, or negates does not."""
+    def test_long_yes_books_the_offered_slot(self):
+        slots = self.offer()
+        first = slots[0]
+        r = self.send("That works for me. We're still settling in at my relative's place, so I'd rather not rush. Please book it.", now=T0)
+        self.assertEqual(r["status"], "APPOINTMENT_BOOKED")
+        self.assertEqual(self.booked(), [first["id"]])
+
+    def test_long_message_naming_another_time_or_negating_does_not_book(self):
+        for msg in ("Please book it, but could we do it later in the afternoon, I'd rather not rush in the morning.",
+                    "I'd rather not rush, so please don't book it yet, I need to check with my husband first.",
+                    "That works for me, but do you think I can bring my husband along? Please book it."):
+            self.setUp()
+            self.offer()
+            r = self.send(msg, now=T0)
+            self.assertNotEqual(r["status"], "APPOINTMENT_BOOKED", msg)
+            self.assertEqual(self.booked(), [], msg)
+            self.tearDown()
+
+    def test_long_yes_with_a_different_clock_time_does_not_book_the_offered_slot(self):
+        slots = self.offer()
+        other = f"{9 if slots[0]['start_at'][11:13] != '09' else 4}:00 {'am' if slots[0]['start_at'][11:13] != '09' else 'pm'}"
+        r = self.send(f"{other} would suit me better, I'd rather not rush. Please book it.", now=T0)
+        self.assertNotEqual(self.booked(), [slots[0]["id"]])

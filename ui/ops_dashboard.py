@@ -8,9 +8,11 @@ def _fmt(summary):
 
 def render(staff):
     r = staff.ops_report()
+    names = staff.staff_names()
     st.subheader("Operations: loop closure, SLAs and workload")
     st.caption(f"Hospital {r['hospital_id']} · configuration {r['config_fingerprint']} · computed {r['computed_at']} UTC. "
-               "Counts, durations, teams and staff ids only; no patient text.")
+               "Counts, durations, teams and staff ids only; no patient text. All time: the Insights page uses the period you choose, "
+               "with the same definitions (first acceptance, due-time-passed SLA population, reopened of resolved-at-least-once).")
     q, lc, esc = r["requests"], r["loop_closure"], r["escalation"]
     c = st.columns(4)
     c[0].metric("Open requests", q["open"])
@@ -26,6 +28,10 @@ def render(staff):
     st.markdown("**Open by team**")
     st.dataframe([{"Team": k, "Open": v} for k, v in r["workload"]["open_by_team"].items()] or [{"Team": "—", "Open": 0}],
                  hide_index=True, width="stretch")
+    st.markdown("**Workload by person** (requests accepted, all time)")
+    st.dataframe([{"Person": names.get(k, k), "Accepted": v} for k, v in r["workload"]["accepted_by_staff"].items()] or [{"Person": "—", "Accepted": 0}],
+                 hide_index=True, width="stretch")
+    st.caption(f"Handed from one team to another: {r['workload']['team_handoffs']} times")
     if r["data_unavailable_requests"]:
         st.markdown("**Questions routed because the data is not available to AskNone**")
         st.dataframe([{"Domain": k, "Requests": v} for k, v in r["data_unavailable_requests"].items()], hide_index=True, width="stretch")

@@ -13,7 +13,8 @@ import streamlit as st
 from asknone_hospital import scheduling
 from asknone_hospital.auth import settings as auth_settings
 from asknone_hospital.constants import OPEN_STATUSES
-from . import concierge, journey_panel, visitor_widget
+from asknone_hospital.journey_trace import build_visitor_trace
+from . import concierge, feedback, journey_panel, visitor_widget
 
 
 
@@ -181,6 +182,24 @@ CSS = """
 .an-lp-foot h5 { margin:0 0 .7rem 0 !important; font-size:.85rem; font-weight:600; color:#14231d; } .an-lp-foot span { display:block; margin:.35rem 0; font-weight:300; }
 .an-lp-legal { padding:0 3rem 2.5rem 3rem; font-size:.74rem; color:#8b9993; }
 @media (max-width: 900px) { .an-lp-stats, .an-lp-quotes, .an-lp-safe, .an-lp-grid4, .an-lp-two, .an-lp-foot { grid-template-columns:1fr 1fr; } .an-lp-hero h1 { font-size:2.2rem; } .an-lp-links { display:none; } }
+/* phones: one column, the demo buttons side by side, and room under the hero text for the chat card */
+@media (max-width: 640px) {
+  .st-key-demo-bar { padding:.45rem 1.2rem; } .st-key-demo-bar [data-testid="stMarkdownContainer"] { margin-bottom:0; }
+  .st-key-demo-bar [data-testid="stHorizontalBlock"] { flex-direction:row; flex-wrap:wrap; gap:.5rem; }
+  .st-key-demo-bar [data-testid="stColumn"] { flex:1 1 0; min-width:0; width:auto; }
+  .st-key-demo-bar [data-testid="stColumn"]:first-child { flex:1 1 100%; }
+  .an-lp-nav { padding:0 1.2rem; height:68px; } .an-lp-user { display:none; } .an-lp-nav .an-btn { white-space:nowrap; padding:.6rem 1.1rem; }
+  .an-lp-hero-inner { padding:2rem 1.2rem 17rem 1.2rem; } .an-lp-hero h1 { font-size:2rem; }
+  .st-key-model-widget-collapsed { left:16px; right:16px; width:auto; }
+  .st-key-model-widget [data-testid="stHorizontalBlock"]:has(.an-wtitle) { flex-direction:row; flex-wrap:nowrap; gap:.4rem; align-items:center; }
+  .st-key-model-widget [data-testid="stHorizontalBlock"]:has(.an-wtitle) > [data-testid="stColumn"] { min-width:0; width:auto; flex:0 0 auto; }
+  .st-key-model-widget [data-testid="stHorizontalBlock"]:has(.an-wtitle) > [data-testid="stColumn"]:first-child { flex:1 1 auto; }
+  .an-lp-two, .an-lp-grid4, .an-lp-quotes, .an-lp-safe { grid-template-columns:minmax(0,1fr); }
+  .an-lp-sec { padding:2.5rem 1.2rem; } .an-lp-sec h2 { font-size:1.6rem; }
+  .an-lp-logos { padding-left:1.2rem; padding-right:1.2rem; } .an-lp-mock { padding-left:1.2rem; padding-right:1.2rem; }
+  .an-lp-final { width:calc(100% - 2.4rem); padding:2rem 1.2rem; } .an-lp-final h2 { font-size:1.6rem; }
+  .an-lp-foot { padding:2.5rem 1.2rem 1.5rem 1.2rem; } .an-lp-legal { padding:0 1.2rem 2.5rem 1.2rem; }
+}
 
 /* customer picker (first screen) */
 .st-key-pick-card { max-width:520px; margin:12vh auto 0 auto; padding:2rem 2rem 1.6rem 2rem; background:#fff; border:1px solid #e3ebe7; border-radius:28px;
@@ -450,7 +469,7 @@ CHAT_SCROLLER = r"""
   function box() { return d.querySelector('.st-key-model-widget .st-key-an-msgs'); }
   function tick() {
     var e = box(); if (!e) { S.el = null; return; }
-    if (e !== S.el) { S.el = e; S.stick = true; S.h = 0; e.addEventListener('scroll', function () {
+    if (e !== S.el) { S.el = e; S.stick = true; S.h = 0; e.setAttribute('role', 'log'); e.setAttribute('aria-label', 'Conversation'); e.addEventListener('scroll', function () {
       S.stick = e.scrollHeight - e.scrollTop - e.clientHeight < 120; }, {passive: true}); }
     if (e.scrollHeight !== S.h || S.force) {
       if (S.stick || S.force) e.scrollTop = e.scrollHeight;
@@ -481,47 +500,149 @@ CHAT_SCROLL_NUDGE = ("<script>(function () { var w; try { w = window.parent; voi
                      " if (!w.__anChatScroll) { try { w.eval(" + __import__("json").dumps(CHAT_SCROLLER) + "); } catch (e) {} } })();</script>")
 
 
-def render(store, patient, ensure_conversation, send, go_fullscreen, sign_out, sign_in) -> None:
+# ?embed=true&widget=1: the chat window fills the iframe edge to edge; the host page owns open/close, so minimise and full screen go.
+EMBED_CSS = """<style>
+.st-key-model-widget { right:0 !important; bottom:0 !important; left:0 !important; top:0 !important; width:100vw !important; height:100vh !important;
+  min-height:0 !important; max-height:none !important; border-radius:0 !important; box-shadow:none !important; animation:none !important; }
+.st-key-model-widget:has(.st-key-an-split-chat) { --wh:100vh; }
+.st-key-widget_expand, .st-key-widget_close { display:none !important; }
+</style>"""
+
+# ?widget=1 (not glass): the card is light but Streamlit's pinned dark theme gives white text, which vanished on it. The landing page
+# colours its text through the page wrapper that the embed skips, so set dark text on the card here. No comments or blank lines inside.
+EMBED_LIGHT_CSS = """<style>
+[data-testid="stHeader"], [data-testid="stToolbar"], [data-testid="stDecoration"] { display:none !important; }
+.st-key-model-widget { color:#1a2e26; padding-top:1.2rem !important; }
+.st-key-model-widget p, .st-key-model-widget li, .st-key-model-widget label, .st-key-model-widget textarea, .st-key-model-widget [data-testid="stCaptionContainer"] p { color:#1a2e26; }
+.st-key-model-widget [data-testid="stCaptionContainer"] p { color:#5b6b64; }
+.st-key-model-widget textarea::placeholder { color:#5b6b64 !important; opacity:1 !important; }
+.st-key-model-widget:has(.st-key-an-split-chat) { padding-top:0 !important; }
+.st-key-model-widget:has(.st-key-an-split-chat) .st-key-an-composer { padding-bottom:14px !important; }
+.st-key-an-split-head .an-wtitle { transform:translateY(-7px); }
+.st-key-an-split-head [data-testid="stPopover"] button { background:#fff !important; color:#1a2e26 !important; border:1px solid rgba(20,35,29,.15) !important; box-shadow:none !important; }
+.st-key-an-split-head [data-testid="stPopover"] button p, .st-key-an-split-head [data-testid="stPopover"] button span { color:#1a2e26 !important; }
+@media (max-width: 640px) { .st-key-an-split-head [data-testid="stHorizontalBlock"] { flex-direction:row !important; flex-wrap:nowrap !important; gap:.4rem !important; align-items:center !important; } .st-key-an-split-head [data-testid="stColumn"] { min-width:0 !important; width:auto !important; flex:0 0 auto !important; } .st-key-an-split-head [data-testid="stColumn"]:first-child { flex:1 1 auto !important; } }
+</style>"""
+
+
+# ?widget=glass (no /* */ comments and no blank lines in the CSS below: st.markdown mangles them): the website's panel supplies the frosted frame, header and background, so the chat draws on a transparent canvas.
+# The chat + Service Journey split (signed in with &patient=, or the website's DemoPal panel as a new visitor) gets the same treatment: no header row, tinted glass surfaces.
+EMBED_GLASS_CSS = """<style>
+html, body, .stApp, [data-testid="stAppViewContainer"], [data-testid="stMain"], [data-testid="stMainBlockContainer"], [data-testid="stHeader"] { background:transparent !important; }
+[data-testid="stHeader"], [data-testid="stToolbar"], [data-testid="stDecoration"] { display:none !important; }
+.st-key-model-widget { background:transparent !important; backdrop-filter:none !important; -webkit-backdrop-filter:none !important; border:0 !important; padding:.2rem 1.1rem 1rem 1.1rem !important; }
+.st-key-model-widget [data-testid="stHorizontalBlock"]:has(.an-wtitle) { display:none; }
+.st-key-model-widget { gap:.35rem !important; padding-top:0 !important; }
+.st-key-model-widget:has(.st-key-an-split-chat) { padding:0 !important; gap:0 !important; --hh:0px; }
+.st-key-model-widget .st-key-an-split-head { display:none !important; }
+.st-key-model-widget:has(.st-key-an-split-chat) p, .st-key-model-widget:has(.st-key-an-split-chat) li, .st-key-model-widget:has(.st-key-an-split-chat) textarea, .st-key-model-widget:has(.st-key-an-split-chat) .an-meta, .st-key-model-widget:has(.st-key-an-split-chat) .an-jp-name { font-family:'Helvetica Neue', Arial, sans-serif !important; }
+.st-key-model-widget .st-key-an-msgs, .st-key-model-widget .st-key-journey-panel { scrollbar-color:rgba(255,255,255,.3) transparent; }
+.st-key-model-widget .st-key-an-msgs .an-glass-greeting { font-family:Georgia, 'Times New Roman', serif; font-weight:400; font-size:1.7rem; letter-spacing:-.02em; color:#fff; text-shadow:0 1px 10px rgba(10,30,20,.3); }
+.st-key-model-widget .st-key-an-msgs .an-glass-greeting .sub { font-family:'Helvetica Neue', Arial, sans-serif; color:rgba(255,255,255,.9); }
+.st-key-model-widget .st-key-an-msgs [data-testid="stChatMessage"] [data-testid="stChatMessageContent"] { background:rgba(10,32,24,.34) !important; border:1px solid rgba(255,255,255,.2) !important; }
+.st-key-model-widget .st-key-an-msgs [data-testid="stChatMessage"] [data-testid="stChatMessageContent"] p, .st-key-model-widget .st-key-an-msgs [data-testid="stChatMessage"] [data-testid="stChatMessageContent"] li { color:#fff; }
+.st-key-model-widget .st-key-an-msgs .an-meta, .st-key-model-widget .st-key-an-msgs .an-meta b { color:rgba(255,255,255,.8); }
+.st-key-model-widget .st-key-an-msgs [data-testid="stCaptionContainer"] p { color:rgba(255,255,255,.8) !important; font-size:.74rem; }
+.st-key-model-widget .st-key-an-msgs [data-testid="stChatMessage"]:has(.an-m-patient) [data-testid="stChatMessageContent"] { background:rgba(255,253,254,.92) !important; border-color:rgba(255,255,255,.9) !important; }
+.st-key-model-widget .st-key-an-msgs [data-testid="stChatMessage"]:has(.an-m-human) [data-testid="stChatMessageContent"] { background:rgba(251,241,232,.92) !important; border-color:rgba(255,255,255,.9) !important; }
+.st-key-model-widget .st-key-an-msgs [data-testid="stChatMessage"]:has(.an-m-patient) [data-testid="stChatMessageContent"] p, .st-key-model-widget .st-key-an-msgs [data-testid="stChatMessage"]:has(.an-m-human) [data-testid="stChatMessageContent"] p, .st-key-model-widget .st-key-an-msgs [data-testid="stChatMessage"]:has(.an-m-human) [data-testid="stChatMessageContent"] li { color:#1f4234; }
+.st-key-model-widget .st-key-an-msgs [data-testid="stChatMessage"]:has(.an-m-patient) .an-meta, .st-key-model-widget .st-key-an-msgs [data-testid="stChatMessage"]:has(.an-m-patient) .an-meta b, .st-key-model-widget .st-key-an-msgs [data-testid="stChatMessage"]:has(.an-m-human) .an-meta, .st-key-model-widget .st-key-an-msgs [data-testid="stChatMessage"]:has(.an-m-human) .an-meta b { color:#3f5a4e; }
+.st-key-model-widget .st-key-an-msgs [data-testid="stChatMessage"]:has(.an-m-system) [data-testid="stChatMessageContent"] { background:rgba(10,32,24,.22) !important; border:1px dashed rgba(255,255,255,.45) !important; }
+.st-key-model-widget .st-key-an-msgs [data-testid="stChatMessage"] [data-testid^="stChatMessageAvatar"] { background:rgba(255,255,255,.16); border:1px solid rgba(255,255,255,.3); color:#fff; }
+.st-key-model-widget .st-key-an-msgs .an-typing { background:rgba(10,32,24,.34); border-color:rgba(255,255,255,.2); }
+.st-key-model-widget .st-key-an-msgs .an-typing i { background:rgba(255,255,255,.85); }
+.st-key-model-widget .st-key-an-msgs .an-typing-label { color:rgba(255,255,255,.85); }
+.st-key-model-widget [data-testid="stChatMessage"].an-flash { background:rgba(255,255,255,.14) !important; }
+.st-key-model-widget .st-key-an-split-chat .st-key-an-composer [data-testid="stChatInput"] > div { background:rgba(255,253,254,.92) !important; border-color:rgba(255,255,255,.9) !important; box-shadow:inset 0 1px 0 #fff, 0 10px 30px rgba(10,30,20,.22) !important; }
+.st-key-model-widget .st-key-an-split-chat .st-key-an-composer [data-testid="stChatInput"] > div:focus-within { border-color:#fff !important; box-shadow:0 0 0 3px rgba(201,245,223,.6), 0 10px 30px rgba(10,30,20,.22) !important; }
+.st-key-model-widget .st-key-an-split-chat .st-key-an-composer [data-testid="stChatInput"] textarea { color:#1f4234 !important; }
+.st-key-model-widget .st-key-an-split-chat .st-key-an-composer [data-testid="stChatInput"] textarea::placeholder { color:#4a5a54 !important; opacity:1 !important; }
+.st-key-model-widget .st-key-an-split-chat .st-key-an-composer [data-testid="stChatInputSubmitButton"] { background:#3d7d65 !important; }
+.st-key-model-widget .st-key-an-split-chat .st-key-an-composer [data-testid="stChatInputSubmitButton"]:hover:not(:disabled) { background:#2f6450 !important; }
+.st-key-model-widget .st-key-journey-panel { background:rgba(10,32,24,.3) !important; border-left:1px solid rgba(255,255,255,.18) !important; }
+.st-key-journey-panel .an-jp-h { font-family:Georgia, 'Times New Roman', serif; font-weight:400; font-size:1.3rem; letter-spacing:-.01em; color:#fff; }
+.st-key-journey-panel .an-jp { border-left-color:rgba(255,255,255,.3); }
+.st-key-journey-panel .an-jp-kind { color:rgba(255,255,255,.75); }
+.st-key-journey-panel .an-jp-name, .st-key-journey-panel .an-jp-item.go:hover .an-jp-name { color:#fff; }
+.st-key-journey-panel .an-jp-item.step .an-jp-name { color:rgba(255,255,255,.92); }
+.st-key-journey-panel .an-jp-empty { color:rgba(255,255,255,.75); }
+.st-key-journey-panel .an-jp-item::before { background:rgba(255,255,255,.5); border-color:transparent; }
+.st-key-journey-panel .an-jp-item.step::before { background:rgba(255,255,255,.4); }
+.st-key-journey-panel .an-jp-item.current::before { background:#c9f5df; box-shadow:0 0 0 4px rgba(201,245,223,.25); }
+.st-key-journey-panel .an-jp-name svg { background:rgba(255,255,255,.14); border-color:rgba(255,255,255,.3); color:#fff; }
+.st-key-journey-panel .an-jp-item.go:hover, .st-key-journey-panel .an-jp-item.go:focus-visible { background:rgba(255,255,255,.12); }
+.st-key-journey-panel .an-jp-item.go:focus-visible { outline:2px solid #fff; outline-offset:2px; }
+@media (max-width:640px) { .st-key-model-widget:has(.st-key-journey-panel) { overflow-y:auto !important; } .st-key-model-widget .st-key-an-split-chat { height:calc(100vh - 3.5rem) !important; } .st-key-model-widget .st-key-an-msgs { overscroll-behavior:auto; } .st-key-model-widget .st-key-journey-panel { height:auto !important; border-left:0 !important; border-top:1px solid rgba(255,255,255,.18) !important; } }
+</style>"""
+
+# The website's DemoPal panel shows this app in a cross-origin frame, so Escape pressed in the chat never reaches the site: pass it up.
+# The listener is replaced (not added again) on every rerun.
+ESC_TO_SITE = ("<script>try { var d = window.parent.document; if (d.__anEsc) d.removeEventListener('keydown', d.__anEsc);"
+               " d.__anEsc = function (e) { if (e.key === 'Escape') window.top.postMessage('asknone:escape', '*'); };"
+               " d.addEventListener('keydown', d.__anEsc); } catch (e) {}</script>")
+
+
+def render(store, patient, ensure_conversation, send, go_fullscreen, sign_out, sign_in, embed=False, chat_first=False, on_control=None) -> None:
     """store: the signed-in patient's PatientScope (None for a visitor). patient: that patient's record, from the scope."""
     st.markdown(f"<style>@import url('https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700&display=swap'); {CSS}</style>", unsafe_allow_html=True)
-    with st.container(key="demo-bar"):
-        c1, c2 = st.columns([5, 1], vertical_alignment="center")
-        who = (f"Demo only · signed in as <b>{html.escape(patient['name'])}</b>"
-               + (f" · <b>{html.escape(auth_settings.DEMO_NOTICE)}</b>" if auth_settings.is_demo() else "") if patient
-               else "Demo only · browsing as a visitor (no patient records)")
-        c1.markdown(f"<div class='an-lp-signed'>{who}</div>", unsafe_allow_html=True)
-        if patient and c2.button("Sign out", key="sign_out", width="stretch"):
-            sign_out()
-        if not patient and c2.button("Sign in", key="sign_in", width="stretch"):
-            sign_in()
-    top, rest = _lp_html(first_name(patient) if patient else "", patient["name"] if patient else "")
     is_open = st.session_state.get("widget_open", False)
-    with st.container(key="lp-top"):          # nav + video hero; the collapsed chat card sits over the video and scrolls with it
-        st.markdown(top, unsafe_allow_html=True)
-        components.html(VIDEO_NUDGE, height=0)        # makes sure the hero video autoplays (muted) in strict browsers
-        if not is_open:
-            with st.container(key="model-widget-collapsed"):
-                label = f"**Hey {html.escape(first_name(patient))}!**" if patient else "**Hey there!**"
-                if st.button(label, key="widget_open_btn"):
-                    st.session_state["widget_open"] = True
-                    st.rerun()
-                st.markdown(tips_html(widget_lines(store, patient), f"Hey {first_name(patient)}!" if patient else "Hey there!"), unsafe_allow_html=True)       # rotating suggestions + speaking visualizer overlay
-    st.markdown(rest, unsafe_allow_html=True)
+    if embed:       # inside the company site's iframe: the chat window fills the frame; no hero, demo bar, expand or minimise
+        st.markdown(EMBED_CSS + (EMBED_GLASS_CSS if embed == "glass" else EMBED_LIGHT_CSS), unsafe_allow_html=True)
+        if embed == "glass":
+            components.html(ESC_TO_SITE, height=0)
+        is_open = True
+    else:
+        with st.container(key="demo-bar"):
+            control = on_control if patient is None else None      # presenter only, and never inside a patient session
+            c1, *c0, c2 = st.columns([4, 1, 1] if control else [5, 1], vertical_alignment="center")
+            who = (f"Demo only · signed in as <b>{html.escape(patient['name'])}</b>"
+                   + (f" · <b>{html.escape(auth_settings.DEMO_NOTICE)}</b>" if auth_settings.is_demo() else "") if patient
+                   else "Demo only · browsing as a visitor (no patient records)")
+            c1.markdown(f"<div class='an-lp-signed'>{who}</div>", unsafe_allow_html=True)
+            if patient and c2.button("Sign out", key="sign_out", width="stretch"):
+                sign_out()
+            if not patient and c2.button("Sign in", key="sign_in", width="stretch"):
+                sign_in()
+            if control and c0[0].button("Demo control", key="open_demo_control", width="stretch"):
+                control()
+            feedback.render("landing", "landing")
+        top, rest = _lp_html(first_name(patient) if patient else "", patient["name"] if patient else "")
+        with st.container(key="lp-top"):          # nav + video hero; the collapsed chat card sits over the video and scrolls with it
+            st.markdown(top, unsafe_allow_html=True)
+            components.html(VIDEO_NUDGE, height=0)        # makes sure the hero video autoplays (muted) in strict browsers
+            if not is_open:
+                with st.container(key="model-widget-collapsed"):
+                    label = f"**Hey {html.escape(first_name(patient))}!**" if patient else "**Hey there!**"
+                    if st.button(label, key="widget_open_btn"):
+                        st.session_state["widget_open"] = True
+                        st.rerun()
+                    st.markdown(tips_html(widget_lines(store, patient), f"Hey {first_name(patient)}!" if patient else "Hey there!"), unsafe_allow_html=True)       # rotating suggestions + speaking visualizer overlay
+        st.markdown(rest, unsafe_allow_html=True)
     if not is_open:
         return
 
-    split = bool(patient) and st.session_state.get("widget_journey", True)     # signed-in customers get chat + service journey by default
+    # signed-in customers, and new visitors in the website's glass panel, get chat + service journey by default
+    split_chat = bool(patient) or embed == "glass"
+    split = split_chat and st.session_state.get("widget_journey", True)
     with st.container(key="model-widget"):
-        # signed-in: keyed header + chat column in both layouts (with/without the journey panel), so the window has a fixed height
-        # and the composer can be pinned to the bottom of the chat column. The visitor widget keeps its own simple layout.
-        with st.container(key="an-split-head") if patient else st.container():
-            t, b0, b1, b2 = st.columns(([24, 1.6, 1.6, 1.6] if split else [9, 1.6, 1.6, 1.6]) if patient else [5, 1, 1, 1],
+        # split_chat: keyed header + chat column in both layouts (with/without the journey panel), so the window has a fixed height
+        # and the composer can be pinned to the bottom of the chat column. Elsewhere the visitor widget keeps its own simple layout.
+        with st.container(key="an-split-head") if split_chat else st.container():
+            t, b0, b1, b2 = st.columns(([24, 1.6, 1.6, 1.6] if split else [9, 1.6, 1.6, 1.6]) if split_chat else [5, 1, 1, 1],
                                        vertical_alignment="center")
             t.markdown("<div class='an-wtitle'><span class='an-wmark'>Ax</span>AskNone</div>", unsafe_allow_html=True)
             if patient and b0.button(" ", key="widget_journey_toggle", icon=":material/route:",
                                      help="Hide the service journey" if split else "Show the service journey"):
                 st.session_state["widget_journey"] = not split
                 st.rerun()
+            if chat_first:
+                with b1:
+                    feedback.render("chat_first", "chat_first", compact=True)
+            if chat_first:       # the pilot's chat-only page has no demo bar, so sign-out lives in the chat header (b1 is hidden in embeds)
+                if patient and b2.button(" ", key="widget_signout", icon=":material/logout:", help="Sign out"):
+                    sign_out()
+                if not patient and b2.button(" ", key="widget_signin", icon=":material/login:", help="Sign in as a patient"):
+                    sign_in()
             if b1.button(" ", key="widget_expand", icon=":material/open_in_full:", help="Open full screen"):
                 go_fullscreen()
             if b2.button(" ", key="widget_close", icon=":material/remove:", help="Minimise"):
@@ -529,16 +650,22 @@ def render(store, patient, ensure_conversation, send, go_fullscreen, sign_out, s
                 st.rerun()
         left, right = st.columns([1.55, 1], gap="small") if split else (st.container(), None)
         with left:
-            with st.container(key="an-split-chat") if patient else st.container():
+            with st.container(key="an-split-chat") if split_chat else st.container():
                 if patient:
                     conv_id, conv = ensure_conversation()
                     with st.container(key="concierge"):
                         concierge.render(store, patient, conv_id, conv.get("role") or "patient", conv.get("speaker_name"), send,
                                          simple=True, plain=True)
-                else:
-                    visitor_widget.render(compact=True)
-        if patient:      # keep the newest message in view (only the message list scrolls; the composer stays put)
+                else:       # same "concierge" wrapper as above, so the theme's glass chat rules style the visitor too
+                    with st.container(key="concierge") if split_chat else st.container():
+                        visitor_widget.render(compact=True, split=split_chat)
+        # keep the newest message in view (only the message list scrolls; the composer stays put). A new visitor's intro is taller
+        # than a phone's message list, so it starts at the greeting: the scroller is installed once that chat has begun.
+        if split_chat and (patient or len(st.session_state.get(visitor_widget.KEY, [])) > 1):
             components.html(CHAT_SCROLL_NUDGE, height=0)
         if right is not None:
             with right:
-                journey_panel.render(store, conv_id)
+                if patient:
+                    journey_panel.render(store, conv_id)
+                else:       # a visitor has no conversation in the store: the journey comes from this session's chat
+                    journey_panel.render(store, None, build_visitor_trace(st.session_state.get(visitor_widget.KEY, [])))

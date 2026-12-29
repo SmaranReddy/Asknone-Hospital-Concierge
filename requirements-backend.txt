@@ -1,0 +1,8 @@
+# The multi-tenant backend (ADR-022): requirements.txt plus the HTTP layer, the PostgreSQL driver and the migration tool.
+# The Streamlit demo and its container image do not need these.
+-r requirements.txt
+fastapi==0.169.1
+uvicorn==0.55.0
+psycopg[binary,pool]==3.3.11
+alembic==1.20.1
+cryptography==51.0.1

@@ -1,0 +1,176 @@
+{
+ "version": 1,
+ "synthetic": true,
+ "note": "Authored demo fixture (ADR-024) of the second hospital. The first two patients use the SAME fictional numbers and ids as two patients of the first hospital, to show that hospitals never mix.",
+ "departments": ["Clinic"],
+ "doctors": [
+  {
+   "id": "DR-SUN-1",
+   "name": "Dr. Latha Mohan (demo)",
+   "staff_id": "ST-S02",
+   "title": "Consultant, ENT",
+   "qualification": "MS (ENT), fictional",
+   "focus": ["hearing", "allergy"],
+   "department": "Clinic",
+   "about": "Hearing tests, allergy and everyday ENT.",
+   "languages": "English, Tamil, Malayalam",
+   "room": "Clinic room",
+   "token_prefix": "S",
+   "slot_minutes": 20,
+   "hours": {
+    "mon": [
+     ["10:00", "14:00"]
+    ],
+    "tue": [
+     ["10:00", "14:00"]
+    ],
+    "wed": [
+     ["10:00", "14:00"]
+    ],
+    "thu": [
+     ["10:00", "14:00"]
+    ],
+    "fri": [
+     ["10:00", "14:00"]
+    ]
+   }
+  }
+ ],
+ "staff": [
+  {
+   "id": "ST-S01",
+   "login": "sunrise-reception",
+   "password_hash": "$argon2id$v=19$m=19456,t=2,p=1$aqYWl1oijLbtzh5/u2yoTA$gE2S4mZGbWk0XTJ5dwqcoWFNie0B13o+kPS32seXiZU",
+   "name": "Geetha Mani (demo)",
+   "template": "receptionist",
+   "departments": ["Patient relations"]
+  },
+  {
+   "id": "ST-S02",
+   "login": "sunrise-doctor",
+   "password_hash": "$argon2id$v=19$m=19456,t=2,p=1$xVVy8bZwLDkLe0TOS6qVFw$q3ZTXJ+LUpoZ/R1oh1v/4M1Q5tUebfXXkNoXJO/Nq2o",
+   "name": "Dr. Latha Mohan (demo)",
+   "template": "doctor",
+   "departments": ["Clinic", "Treating consultant"]
+  },
+  {
+   "id": "ST-S03",
+   "login": "sunrise-admin",
+   "password_hash": "$argon2id$v=19$m=19456,t=2,p=1$ky+CSh1qP1ZOuJGhm0Zauw$ykwwestR1RW07SzxGvjDyHTmJF9ozJ8ggqWASHAjSIw",
+   "name": "Victor Paul (demo)",
+   "template": "hospital_super_admin",
+   "departments": []
+  },
+  {
+   "id": "ST-S04",
+   "login": "sunrise-approver",
+   "password_hash": "$argon2id$v=19$m=19456,t=2,p=1$A8acHuyDJzPO6Srb2m2mew$H4EMnPLVRIg8kYMTFzBdlVgbnxO4uIaoiPd0YNrdIbY",
+   "name": "Uma Devi (demo)",
+   "template": "access_approver",
+   "departments": []
+  },
+  {
+   "id": "ST-S11",
+   "login": "relief-reception",
+   "password_hash": "$argon2id$v=19$m=19456,t=2,p=1$SRR4hZYrLrUmgqlijdd3zQ$sezq54jBPZYPmLclEps9n63stwjQDzH5l7PifB/XBGY",
+   "name": "Leela Thomas (demo)",
+   "template": "receptionist",
+   "departments": ["Patient relations"]
+  }
+ ],
+ "today": [
+  {"patient": "PT-1003", "doctor": "DR-SUN-1", "arrived_minutes_ago": 20, "status": "WAITING", "reason": "Ear check"}
+ ],
+ "upcoming": [
+  {"patient": "PT-1002", "doctor": "DR-SUN-1", "days": 1, "type": "followup", "reason": "Hearing test"}
+ ],
+ "messages": [],
+ "patients": [
+  {
+   "id": "PT-1001",
+   "name": "Ganesan Pillai",
+   "title": "Mr.",
+   "sex": "male",
+   "birth_date": "1970-05-05",
+   "mobile": "+13125550101",
+   "uhid": "SUN0001001",
+   "city": "Coimbatore",
+   "state": "TN",
+   "blood_group": "A+",
+   "patient_type": "Follow-up",
+   "doctor": "DR-SUN-1",
+   "registered_on": "2025-03-03",
+   "tags": [],
+   "visits": [
+    {"date": "2025-03-03", "time": "10:20", "type": "New Consultation", "doctor": "DR-SUN-1", "reason": "Hearing test", "note": "Recorded."},
+    {"date": "2026-12-14", "time": "10:40", "type": "Follow-up Consultation", "doctor": "DR-SUN-1", "reason": "Hearing review", "note": "Recorded."}
+   ],
+   "conditions": [
+    ["Hearing Loss", "2025-03-03", "Active"]
+   ],
+   "followup": ["2027-06-14", "Hearing Review"],
+   "reports": [
+    ["RPT-S1001-1", "2026-12-14", "Audiometry Report", "Audiology", "RELEASED", "Test: audiometry.\nReviewed with the patient by the consultant."]
+   ],
+   "bills": [
+    [
+     "INV-S1001-1",
+     "2026-12-14",
+     [
+      {"item": "Consultation", "amount": 500}
+     ],
+     500
+    ]
+   ]
+  },
+  {
+   "id": "PT-1002",
+   "name": "Malathi Kannan",
+   "title": "Mrs.",
+   "sex": "female",
+   "birth_date": "1982-08-18",
+   "mobile": "+13125550102",
+   "uhid": "SUN0001002",
+   "city": "Coimbatore",
+   "state": "TN",
+   "blood_group": "O+",
+   "patient_type": "Follow-up",
+   "doctor": "DR-SUN-1",
+   "registered_on": "2026-02-02",
+   "tags": [],
+   "visits": [
+    {"date": "2026-02-02", "time": "11:00", "type": "New Consultation", "doctor": "DR-SUN-1", "reason": "Sneezing", "note": "Recorded."}
+   ],
+   "bills": []
+  },
+  {
+   "id": "PT-1003",
+   "name": "Dinesh Babu",
+   "title": "Mr.",
+   "sex": "male",
+   "birth_date": "1995-12-12",
+   "mobile": "+13125550103",
+   "uhid": "SUN0001003",
+   "city": "Pollachi",
+   "state": "TN",
+   "blood_group": "B+",
+   "patient_type": "New",
+   "doctor": "DR-SUN-1",
+   "registered_on": "2026-12-21",
+   "tags": [],
+   "visits": [
+    {"date": "2026-12-21", "time": "12:00", "type": "New Consultation", "doctor": "DR-SUN-1", "reason": "Blocked ear", "note": "Recorded."}
+   ],
+   "bills": [
+    [
+     "INV-S1003-1",
+     "2026-12-21",
+     [
+      {"item": "Consultation", "amount": 500}
+     ],
+     0
+    ]
+   ]
+  }
+ ]
+}

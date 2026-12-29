@@ -1,8 +1,9 @@
 """MOCK data for the client demo. Everything here is invented: the address, extensions, timings, rates and patient details.
 
 Used only when ASKNONE_DEMO=1 (see demo.py). No medicine, dose or clinical judgement belongs in this file: patient notes say what the
-mock care team has recorded and point to the signed documents for anything clinical. Money figures for a patient must add up with the
-seeded record (seed.py).
+mock care team has recorded and point to the signed documents for anything clinical. The one allowed exception is the doctor-recorded
+MOCK prescription list, and it lives in seed.py (SEED_PRESCRIPTIONS, prescribed by "(demo)" doctors), not here: the chat reads it back
+verbatim and never adds, changes or explains a medicine. Money figures for a patient must add up with the seeded record (seed.py).
 """
 
 # topic -> (English, Hindi). Hospital-wide information: no patient record needed.
@@ -107,7 +108,7 @@ PATIENT = {
     },
     "PT-1005": {
         "queue": "You don't have a visit booked yet, so there's no queue. I can book one for you.",
-        "report": "There are no tests on file for you yet. You can upload old reports or bring them to your first visit.",
+        "report": "There are no tests on file for you yet. Please bring any old reports to your first visit, and the registration desk will collect copies.",
         "update": "This is a new enquiry, so there's no care-team update yet.",
         "admission": "No admission is planned. A cardiologist decides that after your first consultation.",
         "discharge": "You haven't been admitted, so there's nothing to discharge.",
@@ -120,7 +121,7 @@ PATIENT = {
     },
     "PT-1006": {
         "queue": "Your visit is being arranged, so you're not in a queue yet.",
-        "report": "Your old reports haven't been uploaded yet. Bring them to your visit or upload them beforehand.",
+        "report": "Your old reports haven't been collected yet. Please bring them to your visit, and the registration desk will take copies.",
         "update": "Your first visit is being prepared. The care team will review your reports once they arrive.",
         "admission": "No admission is planned yet. The oncologist decides after your first consultation.",
         "discharge": "You haven't been admitted, so there's nothing to discharge.",

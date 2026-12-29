@@ -1,0 +1,128 @@
+# The hosted AskNone demonstration (ADR-019, ADR-021, DEPLOYMENT.md): one VM, one app, one worker, SQLite on a named volume, Caddy in front.
+# Only Caddy publishes ports. Settings and secrets come from deploy/.env (copy deploy/.env.example); each service gets only its own.
+name: ${COMPOSE_PROJECT_NAME:-asknone-demo}
+
+x-base: &base
+  image: ${DEMO_IMAGE:-asknone-demo:local}
+  build: { context: .., dockerfile: Dockerfile }
+  restart: unless-stopped
+  init: true
+  read_only: true
+  tmpfs: ["/tmp:size=64m"]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  logging: &logs { driver: json-file, options: { max-size: 10m, max-file: "5" } }
+
+x-demo-env: &demo-env
+  ASKNONE_ENV: development              # production refuses synthetic data by design; ASKNONE_PUBLIC_DEMO adds the public guards
+  ASKNONE_PUBLIC_DEMO: "1"
+  ASKNONE_NO_DOTENV: "1"
+  ASKNONE_DB_PATH: /data/live.db
+  ASKNONE_DEMO_GOLDEN_DB: /data/baseline.db
+  ASKNONE_WORKER_HEARTBEAT: /data/worker_heartbeat.json
+  ASKNONE_BACKUP_DIR: /backups
+  ASKNONE_HOSPITAL_CONFIG: /app/config/hospitals/hospital-cloud-demo/manifest.json
+  ASKNONE_SYNTHETIC_SOURCE_DB: /data/hospital-cloud-demo.sqlite     # installed by init from the prepared Synthea dataset
+  ASKNONE_APP_SURFACE: all
+  ASKNONE_STAFF_AUTH: demo
+  ASKNONE_OTP_MODE: demo
+  ASKNONE_IDENTITY_MODE: demo
+  ASKNONE_DEMO_OTP_CONSOLE: "0"         # one-time codes appear only in the presenter's panel, never in the logs
+  ASKNONE_DEMO: "0"                     # no invented hospital answers
+
+x-data: &data-src "demo-data:/data"
+
+services:
+  init:
+    <<: *base
+    restart: "no"
+    command: [python, scripts/demo_env.py, init]
+    healthcheck: { disable: true }
+    environment: { <<: *demo-env, ASKNONE_DEMO_SOURCE_FILE: /provision/hospital-cloud-demo.sqlite }
+    volumes:
+      - *data-src
+      - type: bind                      # the patient dataset (DEPLOYMENT.md, "The patient dataset"): read-only, and only init sees it
+        source: ${DEMO_SOURCE_FILE:-../data/synthetic/sources/hospital-cloud-demo.sqlite}
+        target: /provision/hospital-cloud-demo.sqlite
+        read_only: true
+        bind: { create_host_path: false }
+    network_mode: none
+
+  app:
+    <<: *base
+    command: [streamlit, run, app.py, --server.address=0.0.0.0, --server.port=8501, --server.headless=true, --server.fileWatcherType=none,
+              --server.disconnectedSessionTTL=1800, --server.maxUploadSize=1, --client.showErrorDetails=none, "--browser.serverAddress=${DEMO_SITE:?}"]
+    environment:
+      <<: *demo-env
+      HOME: /tmp
+      ASKNONE_AUTH_SECRET: ${ASKNONE_AUTH_SECRET:?}
+      ASKNONE_DEMO_GATE_SECRET: ${ASKNONE_DEMO_GATE_SECRET:?}
+      ASKNONE_SESSION_IDLE_MINUTES: "60"
+      ASKNONE_USE_LLM: ${ASKNONE_USE_LLM:-0}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      ASKNONE_LLM_DAILY_CALLS: ${ASKNONE_LLM_DAILY_CALLS:-400}
+      ASKNONE_LLM_MAX_PER_MINUTE: ${ASKNONE_LLM_MAX_PER_MINUTE:-20}
+      ASKNONE_LLM_BUDGET_FILE: /data/llm_budget.json
+    volumes: [*data-src]
+    depends_on: { init: { condition: service_completed_successfully } }
+    networks: [web]
+    mem_limit: ${APP_MEMORY:-1200m}
+
+  worker:
+    <<: *base
+    command: [python, scripts/worker.py, --interval, "60"]
+    environment: *demo-env
+    healthcheck: { test: [CMD, python, scripts/worker.py, --check, --interval, "60"], interval: 60s, timeout: 30s, start_period: 90s, retries: 2 }
+    volumes: [*data-src]
+    depends_on: { init: { condition: service_completed_successfully } }
+    network_mode: none
+    mem_limit: 300m
+
+  gate:
+    <<: *base
+    command: [python, scripts/demo_gate.py]
+    environment:
+      ASKNONE_DEMO_GATE_SECRET: ${ASKNONE_DEMO_GATE_SECRET:?}
+      ASKNONE_DEMO_ACCESS: ${ASKNONE_DEMO_ACCESS:?}
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9000/__gate/health', timeout=4)"]
+      interval: 30s
+      timeout: 20s
+      start_period: 10s
+    networks: [web]
+    mem_limit: 200m
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment: { DEMO_SITE: "${DEMO_SITE:?}", TRUSTED_PROXY: "${TRUSTED_PROXY:-127.0.0.1/32}" }
+    ports: ["${HTTP_PORT:-80}:80", "${HTTPS_PORT:-443}:443"]
+    volumes: ["./Caddyfile:/etc/caddy/Caddyfile:ro", "caddy-data:/data", "caddy-config:/config"]
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    security_opt: ["no-new-privileges:true"]
+    depends_on: { app: { condition: service_healthy }, gate: { condition: service_healthy } }
+    networks: [web]
+    logging: *logs
+    mem_limit: 200m
+
+  # Run on demand:  docker compose run --rm admin backup | restore /backups/<file> | reset | status
+  admin:
+    <<: *base
+    profiles: [admin]
+    restart: "no"
+    entrypoint: [python, scripts/demo_env.py]
+    command: [status]
+    healthcheck: { disable: true }
+    environment: *demo-env
+    volumes: [*data-src, "demo-backups:/backups"]
+    network_mode: none
+
+networks:
+  web:
+
+volumes:
+  demo-data:
+  demo-backups:
+  caddy-data:
+  caddy-config:

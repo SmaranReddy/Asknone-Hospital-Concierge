@@ -1,0 +1,26 @@
+{
+ "_comment": "The hosted demo's patients (ADR-021). 'synthea_id' picks one patient of the pinned dataset; name, sex, birth date and clinical history come from that record. Stage, department and the rest are AskNone's own operational story, chosen to fit the recorded history. PT-1001 to PT-1008 can sign in; the others are on the hospital's register.",
+ "dataset_id": "asknone-synthea-2026-12-15.1",
+ "patients": {
+  "PT-1001": {"synthea_id": "c0973582-a771-8dd0-a4e5-b2634cbaa1e5", "stage": 5, "specialty": "Cardiology"},
+  "PT-1002": {"synthea_id": "b25078bf-3b37-ef66-ef32-bc9192efe290", "stage": 3, "specialty": "Orthopaedics"},
+  "PT-1003": {"synthea_id": "fa29f917-f6b0-31d3-cce0-4d326b5d7482", "stage": 6, "specialty": "Nephrology"},
+  "PT-1004": {"synthea_id": "e13d6073-5bbf-ba1b-232b-41f2dc30d3c7", "stage": 8, "specialty": "Gastroenterology"},
+  "PT-1005": {"synthea_id": "a17ea921-b99c-dc5e-706a-93e1682e68cf", "stage": 1, "specialty": "Cardiology"},
+  "PT-1006": {"synthea_id": "037ca399-65af-45cc-c611-f5adafa959ff", "stage": 2, "specialty": "Cardiology"},
+  "PT-1007": {"synthea_id": "972cee05-d788-1b42-5588-32146f910e35", "stage": 4, "specialty": "Cardiology"},
+  "PT-1008": {"synthea_id": "d12ef5e2-07fd-0028-d8e2-4494bbe4187f", "stage": 7, "specialty": "Cardiology"},
+  "PT-1009": {"synthea_id": "dcc17155-1275-b312-ba63-2842f825c47b", "stage": 3, "specialty": "ENT"},
+  "PT-1010": {"synthea_id": "ce684525-68cc-b374-29cd-c876d9f8c0af", "stage": 6, "specialty": "Pulmonology"},
+  "PT-1011": {"synthea_id": "10a5d560-86d2-0e28-9b11-be125c8671bd", "stage": 3, "specialty": "General Medicine"},
+  "PT-1012": {"synthea_id": "6f544540-2257-575e-0ba8-0bf9427354f1", "stage": 8, "specialty": "Nephrology"},
+  "PT-1013": {"synthea_id": "af7e4858-c9be-d22c-a59c-1d5e9799714b", "stage": 5, "specialty": "Orthopaedics"},
+  "PT-1014": {"synthea_id": "4f898a31-af7c-4ab6-ccbb-0a151b088aed", "stage": 4, "specialty": "Orthopaedics"},
+  "PT-1015": {"synthea_id": "2b90910d-a026-c99d-8c68-13a71b6b1208", "stage": 3, "specialty": "General Medicine"},
+  "PT-1016": {"synthea_id": "6a3701ad-e1cd-2e6e-a059-230439477a84", "stage": 7, "specialty": "Cardiology"},
+  "PT-1017": {"synthea_id": "905f83fe-7b53-185a-9638-74d818c5e637", "stage": 2, "specialty": "General Medicine"},
+  "PT-1018": {"synthea_id": "27682031-e60a-ff87-bda7-3792d9a23e2b", "stage": 1, "specialty": "General Medicine"},
+  "PT-1019": {"synthea_id": "147b9919-c5c8-6f29-2313-df1e30b35248", "stage": 2, "specialty": "General Medicine"},
+  "PT-1020": {"synthea_id": "c79a05e1-36e1-8140-79f4-c289e8174220", "stage": 8, "specialty": "Orthopaedics"}
+ }
+}

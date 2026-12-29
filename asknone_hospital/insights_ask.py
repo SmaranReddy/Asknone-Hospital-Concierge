@@ -138,7 +138,8 @@ def route(question: str, hospital) -> dict:
         if re.search(pattern, q):
             topics += [t for t in ts if t not in topics]
     category = next((c for pat, c in _CATEGORY_WORDS if re.search(pat, q)), None)
-    team = next((t for t in sorted(hospital.teams, key=len, reverse=True) if t.lower() in q), None)
+    team = next((t for t in sorted(hospital.teams, key=len, reverse=True)
+                 if re.search(r"(?<!\w)" + re.escape(t.lower()) + r"(?!\w)", q)), None)   # whole words: "Ward" is not in "forward"
     why = bool(re.search(r"\bwhy\b|\breasons?\b|\bcause\w*\b", q))
     if "_trend" in topics:
         topics.remove("_trend")
@@ -244,7 +245,8 @@ def _topic(topic: str, r: dict, focus: dict) -> tuple:
         ranked = [t for t in ranked if t["open_now"] or t["incoming"]][:6]
         data = {"teams": [{"team": t["team"], "open_now": t["open_now"], "waiting_for_acceptance_now": t["open_unaccepted_now"],
                            "raised_in_period": t["incoming"]} for t in ranked]}
-        s = (f"{ranked[0]['team']} holds the most open requests now ({ranked[0]['open_now']}, "
+        lead = "holds" if focus.get("team") else "holds the most"
+        s = (f"{ranked[0]['team']} {lead} open requests now ({ranked[0]['open_now']}, "
              f"{ranked[0]['open_unaccepted_now']} not yet accepted)." if ranked and ranked[0]["open_now"] else "No team holds an open request now.")
         return [(t["team"], f"{t['open_now']} open now · {t['incoming']} raised") for t in ranked], data, s
     if topic == "team_acceptance":
@@ -254,7 +256,8 @@ def _topic(topic: str, r: dict, focus: dict) -> tuple:
                            "accepted_requests": t["time_to_accept"]["n"], "accept_target": t["accept_target"] or "not configured"}
                           for t in ranked],
                 "hospital_average_time_to_accept": _m(k["time_to_accept"])}
-        s = (f"{ranked[0]['team']} has the longest average time to acceptance ({_m(ranked[0]['time_to_accept'])} over "
+        lead = "has an" if focus.get("team") else "has the longest"
+        s = (f"{ranked[0]['team']} {lead} average time to acceptance ({_m(ranked[0]['time_to_accept'])} over "
              f"{ranked[0]['time_to_accept']['n']} accepted requests; target {ranked[0]['accept_target'] or 'not configured'})."
              if ranked else "No request was accepted by staff in this period, so acceptance time is not available.")
         return [(t["team"], f"{_m(t['time_to_accept'])} avg · n={t['time_to_accept']['n']}") for t in ranked], data, s
@@ -274,7 +277,8 @@ def _topic(topic: str, r: dict, focus: dict) -> tuple:
             s = (f"Resolved {c['category'].lower()} requests took {_m(c['time_to_resolve'])} on average "
                  f"(n={c['time_to_resolve']['n']}); {c['open']} are still open and {c['breached']} breached an SLA.")
         elif ranked:
-            s = (f"{ranked[0]['team']} has the longest average time to resolution ({_m(ranked[0]['time_to_resolve'])}, "
+            lead = "has an" if focus.get("team") else "has the longest"
+            s = (f"{ranked[0]['team']} {lead} average time to resolution ({_m(ranked[0]['time_to_resolve'])}, "
                  f"n={ranked[0]['time_to_resolve']['n']}).")
         else:
             s = "No request in this selection has been resolved yet, so resolution time is not available."
@@ -355,8 +359,71 @@ def grounded(answer: str, bundle: dict, question: str) -> Optional[str]:
     if re.search(r"\b(csat|nps|satisf\w*)\b", answer, re.I) and not re.search(r"\bnot (a |an )?(patient )?satisf", answer, re.I):
         return "satisfaction claim"
     allowed = _numbers(json.dumps(bundle, ensure_ascii=False)) | _numbers(question)
-    missing = [n for n in _numbers(answer) if n not in allowed]
-    return f"ungrounded number {missing[0]}" if missing else None
+    spoken = _numbers(" ".join(str(n) for n in _word_numbers(answer)))
+    missing = [n for n in _numbers(answer) | spoken if n not in allowed]
+    if missing:
+        return f"ungrounded number {missing[0]}"
+    return _misattributed(answer, bundle)
+
+
+_UNITS = {w: i for i, w in enumerate("two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen "
+                                     "seventeen eighteen nineteen".split(), 2)}
+_TENS = {w: 10 * i for i, w in enumerate("twenty thirty forty fifty sixty seventy eighty ninety".split(), 2)}
+_WORD_NUM = re.compile(r"\b(?:(?:" + "|".join(_TENS) + r")(?:[- ]one|[- ](?:" + "|".join(_UNITS) + r"))?|" + "|".join(_UNITS) +
+                       r"|(?:(?:" + "|".join(list(_UNITS) + list(_TENS)) + r") )?hundred)\b", re.I)
+
+
+def _word_numbers(text: str) -> list:
+    """Numbers written as words ("forty-five", "twenty one", "two hundred"). Plain "one" is skipped: "no one", "one team"."""
+    out = []
+    for m in _WORD_NUM.finditer(text or ""):
+        n = 0
+        for w in re.split(r"[- ]", m.group(0).lower()):
+            n = (n or 1) * 100 if w == "hundred" else n + (_TENS.get(w) or _UNITS.get(w) or (1 if w == "one" else 0))
+        out.append(n)
+    return out
+
+
+def _walk(node, shared, entities, groups):
+    """Numbers per dict. `entities`: team/category/domain name -> numbers of its own rows. `shared`: numbers in every other dict
+    (period, hospital-wide figures). `groups`: every dict's numbers, to test that two figures were reported together."""
+    if isinstance(node, dict):
+        own = set()
+        for v in node.values():
+            if isinstance(v, (str, int, float)) and not isinstance(v, bool):
+                own |= _numbers(_ISO_DATE.sub(" ", str(v)))     # the digits of a date are not figures
+        groups.append(own)
+        name = next((node[k] for k in ("team", "category", "domain") if isinstance(node.get(k), str)), None)
+        (entities.setdefault(name, set()) if name else shared).update(own)
+        for v in node.values():
+            _walk(v, shared, entities, groups)
+    elif isinstance(node, list):
+        for v in node:
+            _walk(v, shared, entities, groups)
+
+
+_OF = re.compile(r"(?<![\w.])(\d[\d,]*(?:\.\d+)?)\s*(?:of|out of|/)\s*(\d[\d,]*(?:\.\d+)?)\b")
+
+
+def _misattributed(answer: str, bundle: dict) -> Optional[str]:
+    """Right numbers on the wrong things: "12 of 7" (not a pair the data holds), or a figure beside the name of a team or category
+    it does not belong to. shortcut: names are matched as text, not understood, so a reworded sentence that moves a figure away
+    from its name passes, and a true sentence that quotes two rows at once is rejected (the computed answer is shown instead)."""
+    shared, entities, groups = set(), {}, []
+    _walk(bundle, shared, entities, groups)
+    for a, b in _OF.findall(answer):
+        pair = {round(float(a.replace(",", "")), 1), round(float(b.replace(",", "")), 1)}
+        if not any(pair <= g for g in groups):
+            return f"mismatched pair {a} of {b}"
+    for sentence in re.split(r"(?<=[.;!?])\s+", answer):
+        named = [n for n in entities if re.search(r"(?<!\w)" + re.escape(n.lower()) + r"(?!\w)", sentence.lower())]
+        if len(named) != 1:
+            continue
+        others = set().union(*[e for n, e in entities.items() if n != named[0]]) - entities[named[0]] - shared
+        stray = sorted(n for n in _numbers(sentence) | _numbers(" ".join(map(str, _word_numbers(sentence)))) if n in others)
+        if stray:
+            return f"{stray[0]} belongs to a different row than {named[0]}"
+    return None
 
 
 def _llm_answer(question: str, bundle: dict) -> tuple:
@@ -407,6 +474,10 @@ def answer(store, question: str, filters: Optional[insights.Filters] = None, now
         f = replace(f, start=named[0], end=named[1], granularity="day")
     if plan["why"] and plan["category"] and not f.category:
         f = replace(f, category=plan["category"])     # "why are discharge requests delayed": the figures of that category only
+    if plan["team"] and f.team != plan["team"]:
+        if f.team:                                   # the page filter and the question disagree: the question wins, and says so
+            out["note"] = (out["note"] + " " if out["note"] else "") + f"The question names {plan['team']}, so the page's {f.team} filter was not used."
+        f = replace(f, team=plan["team"])            # a team named in the question scopes every figure, not just the per-team list
     f = insights.validate_filters(f, store.hospital)
     report = insights.build(store, f, now, adapter_health=adapter_health)
     focus = {"category": plan["category"] or f.category, "team": plan["team"]}
@@ -419,6 +490,8 @@ def answer(store, question: str, filters: Optional[insights.Filters] = None, now
     period = {"start": f.start.isoformat(), "end": f.end.isoformat(), "label": named[2] if named else None, "timezone": insights.DISPLAY_TZ_LABEL}
     filt = {k: v for k, v in f.describe().items() if k in ("team", "category", "status", "priority") and v not in (None, "all")}
     computed = " ".join(sentences)
+    if f.team:
+        computed = f"For {f.team} only (requests first routed to that team): " + computed
     if plan["why"]:
         computed += (" AskNone records when requests were raised, accepted, escalated and resolved, but not why they took the time "
                      "they did; the figures show where time was spent, not the cause.")

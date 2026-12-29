@@ -8,13 +8,14 @@ import hashlib
 import json
 import re
 from datetime import datetime, timezone
+from types import SimpleNamespace
 from typing import Optional
 
-from .constants import OPEN_STATUSES, JOURNEY_STAGES
-from . import nlu, memory, llm_router, llm_writer, scheduling, tariff, demo, ports
+from .constants import OPEN_STATUSES, JOURNEY_STAGES, BILL_DISPUTE_PATTERN
+from . import nlu, memory, llm_router, llm_writer, scheduling, tariff, demo, demo_data, ports, pilot_log, visitor
 from .nlu import normalize, classify_intent, detect_language, extract_slots, make_summary, fmt_due
 from .replies import say, sub, team_name, EMERGENCY_EN, EMERGENCY_HI, T
-from .auth import delegations as _delegations
+from .auth import delegations as _delegations, idcheck
 
 # Intents that read patient-specific records: require a verified requester.
 RECORD_INTENTS = {"memory_note", "insurance", "cost", "afford", "waiting", "icu_update", "doctor_info", "plan_summary", "discharge",
@@ -34,7 +35,8 @@ INS_COVER_RE = re.compile(r"\b(cover|covered|covers|coverage|eligib\w*|exclusion
 INS_DELAY_RE = re.compile(r"still (waiting|pending|not)|no (update|news|response|reply)|not heard|stuck|waiting (for|since)|\d+ (hours|days)|hours|delay\w*|not settled|unsettled|taking (too )?long|अब तक|इंतज़ार|इंतजार")
 COST_ADJUST_RE = re.compile(r"negotiat\w*|waive|discount|concession|reduce (the )?(bill|charges?|cost)|lower (the )?(bill|charges?)|cheaper|bargain|माफ़|माफ|छूट|कम कर")
 COST_DISPUTE_RE = re.compile(r"\b(why|difference|dispute|unexpected|wrong charge|extra charge|explain the bill|higher than|more than|bill shock|exceed\w*|overcharg\w*|surprise)\b|क्यों|ज़्यादा|ज्यादा")
-ESCALATION_TRIGGERS = (INS_PREAUTH_RE, INS_REJECT_RE, INS_ENHANCE_RE, INS_COVER_RE, INS_DELAY_RE, COST_ADJUST_RE, COST_DISPUTE_RE)
+BILL_DISPUTE_RE = re.compile(BILL_DISPUTE_PATTERN)
+ESCALATION_TRIGGERS = (BILL_DISPUTE_RE, INS_PREAUTH_RE, INS_REJECT_RE, INS_ENHANCE_RE, INS_COVER_RE, INS_DELAY_RE, COST_ADJUST_RE, COST_DISPUTE_RE)
 # Handlers that always open a handoff: their messages are routed on the patient's own words only.
 ALWAYS_ESCALATE = {"afford", "conflicting", "multidisciplinary"}
 # Complaint department -> the handoff type whose route (in the hospital manifest) names the team that handles that department.
@@ -43,6 +45,35 @@ COMPLAINT_DEPARTMENTS = [
     (r"insurance|claim|cashless|approval|बीमा", "insurance_escalation", "Insurance"),
     (r"discharge|डिस्चार्ज", "discharge_coordination", "Discharge"),
 ]
+
+
+# ---- identity check (ADR-018). Until the member ID and date of birth are confirmed, a signed-in person can use everything that says nothing
+# about the patient; any other intent asks for them first. An unlisted (new) intent therefore asks.
+OPEN_INTENTS = SAFETY_INTENTS | {"symptom_report", "missed_medicine", "missed_checkin", "greeting", "human", "complaint", "distress", "conflicting", "ai_identity",
+                                 "specialty_unclear", "doctor_availability", "logistics_food", "logistics_visitor", "travel", "general_coordination",
+                                 "cost",             # a listed price is public; _cost asks before it shows a bill
+                                 "prescription"}     # _prescription has its own rule
+# Said in the same message as the ID, these are answered first: the check must never swallow a symptom or a request for a person.
+FIRST_INTENTS = SAFETY_INTENTS | {"symptom_report", "missed_medicine", "missed_checkin", "human", "complaint", "distress", "conflicting"}
+CTX_BEFORE_CHECK = ("language", "language_pref", "id_asked", "id_pending", "unknown_streak", "awaiting_confirmation", "unconfirmed")      # nothing else of an older thread is used
+
+
+def context_before_check(store, conv_id, after_message) -> dict:
+    """The part of a thread's context an unconfirmed session may use. A request raised before this session is not theirs to see or close."""
+    ctx = {k: v for k, v in store.get_context(conv_id).items() if k in CTX_BEFORE_CHECK}
+    h = store.get_handoff(ctx["awaiting_confirmation"]) if ctx.get("awaiting_confirmation") else None
+    if h and not raised_since(store, conv_id, h, after_message):
+        ctx["awaiting_confirmation"] = None
+    return ctx
+
+
+def raised_since(store, conv_id, handoff, after_message) -> bool:
+    earlier = [m["created_at"] for m in store.list_messages(conv_id) if m["id"] <= after_message]
+    return not earlier or handoff["created_at"] > max(earlier)
+
+
+NO_ID_RE = re.compile(r"\b(don'?t|do not|can'?t|cannot|can not) (have|know|remember|find|recall)\b|\b(lost|forgot|forgotten|misplaced)\b|नहीं (है|पता|याद|मिल)|खो गया|भूल गय")
+WAIT_RE = re.compile(r"\b(moment|minute|second|sec|wait|hold on|hang on|let me (get|grab|find|check|look))\b|रुक|एक मिनट|ठहर")
 
 
 def _remember_from_message(store, patient, conv_id, text, verified, now=None, use_llm=True):
@@ -57,7 +88,7 @@ def _remember_from_message(store, patient, conv_id, text, verified, now=None, us
     results = {k: store.remember(patient["id"], k, v, "patient_reported", conv_id, "patient", now=now) for k, v in facts.items()}
     # A danger-sign message is never sent to the model, not even for fact extraction (data minimisation; the rules decide safety).
     for k, v in (memory.llm_extract(text, facts) if use_llm else {}).items():
-        if k not in facts:
+        if k not in facts and k != "preferred_language":      # a language preference comes only from an explicit request, never from a model guess
             results[k] = store.remember(patient["id"], k, v, "patient_reported_llm", conv_id, "assistant-llm", only_if_absent=True, now=now)
     return results
 
@@ -103,7 +134,7 @@ def _money(v, lang) -> str:
 
 class Turn:
     """Everything a handler needs for one patient message."""
-    def __init__(self, store, patient, conv_id, text, role, speaker, lang, ctx, slots, now, verified=None):
+    def __init__(self, store, patient, conv_id, text, role, speaker, lang, ctx, slots, now, verified=None, identity=None, after_message=0):
         self.store, self.patient, self.conv_id, self.text = store, patient, conv_id, text
         self.t = normalize(text)
         self.role, self.speaker, self.lang, self.ctx, self.slots, self.now = role, speaker, lang, ctx, slots, now
@@ -111,6 +142,28 @@ class Turn:
         self.handoff = None
         self.created = False
         self.ctx_updates = {}
+        self.identity = identity                # None: confirmed, or an in-process caller; otherwise the check's state (PatientScope.send_message)
+        self.after_message = after_message
+
+    @property
+    def awaits_check(self) -> bool:
+        return self.identity not in (None, "ok")
+
+    def history(self) -> list:
+        """The conversation the reply may draw on. Before the identity check, only this session's part of it."""
+        msgs = self.store.list_messages(self.conv_id)
+        return [m for m in msgs if m["id"] > self.after_message] if self.awaits_check else msgs
+
+    def ask_identity(self, intent, key="privacy_verify"):
+        """The reply when this requester may not see or change the record yet: ask for the details, or bring in staff."""
+        if self.awaits_check and self.identity not in ("blocked", "locked"):
+            self.ctx_updates.update(id_asked=True, id_pending=self.text if self.identity == "needed" else self.ctx.get("id_pending") or self.text)
+            return "IDENTITY_CHECK", say(self.lang, "id_ask", whose=self.whose())
+        self.open("identity_verification", intent)
+        return "IDENTITY_VERIFICATION", say(self.lang, "id_locked" if self.awaits_check else key, ack=self.last_ack)
+
+    def whose(self) -> str:
+        return sub(self.lang, "id_whose", "family" if self.role == "family" else "patient")
 
     def open(self, htype, intent=None, assigned_to=None, priority=None, reason=None, extra=""):
         hospital = self.store.hospital
@@ -153,11 +206,25 @@ def _refresh_summaries(store, patient, conv_id, role, speaker):
 
 
 def handle_message(store, patient, conversation_id: str, text: str, role: Optional[str] = None,
-                   speaker_name: Optional[str] = None, now: Optional[datetime] = None, delegation_id: Optional[int] = None):
+                   speaker_name: Optional[str] = None, now: Optional[datetime] = None, delegation_id: Optional[int] = None,
+                   identity: Optional[str] = None, after_message: int = 0):
+    """One turn, logged for the pilot review (pilot_log, off unless ASKNONE_PILOT_LOG is set); see _handle_message."""
+    out = _handle_message(store, patient, conversation_id, text, role, speaker_name, now, delegation_id, identity, after_message)
+    if out.get("reply") is not None:
+        pilot_log.record("patient_turn", patient=patient["id"], conversation=conversation_id, text=text, reply=out["reply"],
+                         status=out.get("status"), handoff=out.get("handoff_id"))
+    return out
+
+
+def _handle_message(store, patient, conversation_id: str, text: str, role: Optional[str] = None,
+                    speaker_name: Optional[str] = None, now: Optional[datetime] = None, delegation_id: Optional[int] = None,
+                    identity: Optional[str] = None, after_message: int = 0):
     """Persist a patient/family message and return a deterministic coordination response.
 
     This is not a clinical decision engine. It routes clinical and urgent topics to people. A family member is verified only by an
     active delegation (delegation_id, re-read from the database here); the patient-facing UI passes it from the signed-in session.
+    identity: state of the member ID check (ADR-018), always passed by PatientScope: needed | blocked | ok | need_birth | need_member | wrong |
+    locked, or None once confirmed. None is also the default for trusted in-process callers (tests, scenario runner).
     """
     conv = store.get_conversation(conversation_id)
     if conv is None:
@@ -179,19 +246,36 @@ def handle_message(store, patient, conversation_id: str, text: str, role: Option
 
     store.append_message(conversation_id, "patient", text, role)
     ctx = store.get_context(conversation_id)
+    verified = requester_verified(store, patient, role, delegation_id)
+    if not verified:
+        identity = None                      # a chat-only attendant stays without the record, whatever ID they type
+    waiting = identity not in (None, "ok")
+    if waiting:
+        verified = False
+        ctx = context_before_check(store, conversation_id, after_message)
+    if bool(ctx.get("unconfirmed")) != waiting:
+        store.update_context(conversation_id, unconfirmed=waiting or None)      # staff see it in the handoff summary
+        ctx["unconfirmed"] = waiting
+    urgent_now = nlu.is_urgent_text(normalize(text)) or nlu.is_deterioration_text(normalize(text))
+    comes_first = urgent_now or (identity not in (None, "needed", "blocked") and classify_intent(text) in FIRST_INTENTS)
+    answers_pending = identity == "ok" and not comes_first and conv["owner_mode"] != "HUMAN"
+    if answers_pending:                      # the details are right: answer what they asked before we asked for them
+        text = ctx.get("id_pending") or idcheck.rest(text)
     t = normalize(text)
 
     # Language for this reply: explicit preference > message language.
     pref = ctx.get("language_pref")
     msg_lang = detect_language(text)
+    if identity not in (None, "needed", "blocked") and not (answers_pending and text) and ctx.get("language"):
+        msg_lang = ctx["language"]           # an ID and a date have no language of their own
     lang = pref if pref in ("English", "Hindi") else msg_lang
     intent = classify_intent(text)
     if not pref and msg_lang == "English" and intent == "greeting" and patient.get("language") == "Hindi":
         lang = "Hindi"  # a bare greeting follows the patient's recorded language preference
 
     conversation = store.get_conversation(conversation_id)
-    verified = requester_verified(store, patient, role, delegation_id)
-    turn = Turn(store, patient, conversation_id, text, role, speaker, lang, ctx, {}, now, verified=verified)
+    turn = Turn(store, patient, conversation_id, text, role, speaker, lang, ctx, {}, now, verified=verified, identity=identity, after_message=after_message)
+    intent = _prescription_route(turn, intent)       # decided on the patient's own words and recorded list, before any model call
     urgent = nlu.is_urgent_text(t) or nlu.is_deterioration_text(t)
 
     # ---- 1. Human owns the conversation: AI stays silent, except that a danger sign is NEVER left without an instruction.
@@ -199,13 +283,17 @@ def handle_message(store, patient, conversation_id: str, text: str, role: Option
         if urgent:
             kind = "urgent_safety_escalation" if nlu.is_urgent_text(t) else "patient_deterioration"
             h, created = turn.open(kind, "urgent")
-            body = say(lang, "urgent", ref_part=_refpart(lang, h["id"])) if kind == "urgent_safety_escalation" \
+            body = _say_safety(lang, text, "urgent", ref_part=_refpart(lang, h["id"])) if kind == "urgent_safety_escalation" \
                 else say(lang, "deterioration", ref=h["id"])
             notice = say(lang, "queued_urgent_note") + body
             store.append_message(conversation_id, "system", notice)
             store.audit(patient["id"], conversation_id, h["id"], "system", "safety.urgent_during_human_active", {"message": text}, )
             _refresh_summaries(store, patient, conversation_id, role, speaker)
             return {"reply": notice, "intent": "urgent", "handoff_id": h["id"], "status": "URGENT_ESCALATION", "notice": None}
+        if identity not in (None, "needed", "blocked"):         # they are answering the identity check: confirm it, the person still owns the chat
+            body = say(lang, "id_thanks", name=_thanks_name(turn)) if identity == "ok" else _identity_turn(turn, intent)[1]
+            store.update_context(conversation_id, **{**turn.ctx_updates, **({"id_asked": None, "id_pending": None} if identity == "ok" else {})})
+            store.append_message(conversation_id, "system", body)
         _remember_from_message(store, patient, conversation_id, text, verified, now)
         _refresh_summaries(store, patient, conversation_id, role, speaker)
         active = store.get_active_handoff_for_conversation(conversation_id)
@@ -214,7 +302,10 @@ def handle_message(store, patient, conversation_id: str, text: str, role: Option
         return {"reply": None, "intent": "human_active", "handoff_id": None, "status": "HUMAN_ACTIVE",
                 "notice": say(lang, "human_active")}
 
-    repeated = None if urgent else _repeat_flow(turn, intent)
+    direct = _identity_turn(turn, intent) if not comes_first else None
+    if comes_first and identity not in (None, "needed", "blocked"):
+        turn.ctx_updates.update(id_asked=None if identity == "ok" else True, id_pending=None if identity == "ok" else ctx.get("id_pending"))
+    repeated = None if urgent or direct or answers_pending else _repeat_flow(turn, intent)
     if repeated:
         status, reply = repeated
         ctx_updates = dict(turn.ctx_updates)
@@ -226,21 +317,31 @@ def handle_message(store, patient, conversation_id: str, text: str, role: Option
         return {"reply": reply, "intent": "repeat", "handoff_id": None, "status": status, "notice": None, "language": lang}
 
     # Demo mode uses its own topic picker (demo.answer): this router labels anything unclear "clinical_question", which forwards it.
-    if intent == "general_coordination" and not demo.enabled() and not nlu.is_injection(text) and not nlu.unsupported_script(text):
-        guess = llm_router.classify_fallback(text, HANDLERS)   # optional; None unless ASKNONE_USE_LLM is on
+    if intent == "general_coordination" and not direct and not demo.enabled() and not nlu.is_injection(text) and not nlu.unsupported_script(text):
+        guess = llm_router.classify_fallback(text, HANDLERS.keys() - {"prescription"})   # optional; the model never routes to a medicine read-back
         if guess:
             store.audit(patient["id"], conversation_id, None, "system", "routing.llm_fallback", {"intent": guess})
             intent = guess
 
-    status, reply = _route(turn, intent)
-    reply = _keep_offer(turn, status, reply)
-    reply = _humanize(store, turn, status, reply)
-    _remember_from_message(store, patient, conversation_id, text, verified, now, use_llm=not urgent)
+    if direct:
+        status, reply = direct
+    else:
+        status, reply = _route(turn, intent)
+        reply = _keep_offer(turn, status, reply)
+        fixed = reply
+        reply = _humanize(store, turn, status, reply)
+        reply = _with_opener(store, turn, status, reply, reworded=reply != fixed, urgent=urgent)
+        if answers_pending:
+            reply = f"{say(turn.lang, 'id_thanks', name=_thanks_name(turn))} {reply}"
+        elif identity == "ok" and not urgent:
+            reply += "\n\n" + say(turn.lang, "id_also")
+    # A medicine read-back makes no model call at all, not even fact extraction (the reply is the doctor's own text).
+    _remember_from_message(store, patient, conversation_id, text, verified, now, use_llm=not urgent and status not in PRESCRIPTION_STATUSES)
 
     # ---- persist outcome
     ctx_updates = dict(turn.ctx_updates)
     ctx_updates["language"] = lang
-    ctx_updates["answer_fp"] = _state_fp(store, patient["id"])     # lets an identical repeat be recognised only while nothing has changed
+    ctx_updates["answer_fp"] = None if status.startswith("IDENTITY") else _state_fp(store, patient["id"])     # lets an identical repeat be recognised only while nothing has changed
     store.update_context(conversation_id, **ctx_updates)
     h = turn.handoff
     if not store.append_message(conversation_id, "assistant", reply):
@@ -288,12 +389,112 @@ def _humanize(store, turn, status, reply):
         return reply
     if status == "GENERAL_COORDINATION" and turn.ctx.get("offered_slot"):
         return reply                     # a booking offer was pending and this message was not understood: keep the fixed fallback, never improvise
-    new = llm_writer.rewrite(reply, turn.text, store.list_messages(turn.conv_id), turn.lang, tail)
+    p = turn.patient
+    others = [tok for q in store.list_patients() if q["id"] != p["id"] for n in (q["name"], *nlu.devanagari_names(q))
+              for tok in n.split() if tok.lower() not in nlu.COMMON_WORD_NAMES]          # "sara" = "all": a word, not only a name
+    new = llm_writer.rewrite(reply, turn.text, turn.history(), turn.lang, tail,
+                             record=f"{p['name']} {p.get('family_contact') or ''} {' '.join(nlu.devanagari_names(p))}", others=others,
+                             recap=_recap(store, turn), flair=_flair_ok(store, turn, status))
     if new and status == "APPOINTMENT_OFFERED" and (REFUSES_BOOKING.search(new) or "book" not in new.lower()):
         new = None                       # an offer must keep its booking question and never claim booking is impossible
+    if new and status == "APPOINTMENT_OFFERED":
+        first = re.search(r"\b(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun) \d{1,2} \w{3}, \d{1,2}:\d\d [AP]M", reply.replace("**", ""))
+        if first and first.group(0) not in new.replace("**", ""):
+            new = None                   # "Shall I book it?" must name the slot that a "yes" will actually book (found in the Meera journey run)
     if new:
         store.audit(turn.patient["id"], turn.conv_id, None, "system", "reply.llm_rewrite", {"status": status})
     return (new or reply) + (("\n\n" + tail) if tail else "")
+
+
+# Escalations that open a request keep their commitments fixed; they only get a short human opening line (never clinical or safety replies).
+OPENER_STATUSES = {"DISTRESS_ESCALATION", "CLINICAL_ESCALATION", "SYMPTOM_ESCALATION", "COMPLAINT_ESCALATION", "INSURANCE_ESCALATION", "AFFORDABILITY_ESCALATION", "DISCHARGE_ESCALATION", "WAITING_ESCALATION",
+                   "REPORT_DELAY_ESCALATION", "FAMILY_UPDATE_ESCALATION", "GENERAL_ESCALATED", "SURGERY_SCHEDULE_ESCALATION",
+                   "DOCTOR_INFORMATION_ESCALATION", "DOCTOR_ESCALATION"}
+
+
+# Every other fixed reply also gets a personal opening line (owner, 23 Dec 2026: "always reply with emotion, personalised"), except these:
+# emergencies stay instant, and refusals, the doctor's own text, identity steps and repeats stay exactly as written.
+NO_OPENER = {"URGENT_ESCALATION", "DETERIORATION_ESCALATION", "MISSED_MEDICINE_ESCALATION", "MISSED_CHECKIN_ESCALATION", "PROMPT_INJECTION_BLOCKED",
+             "PRIVACY_BLOCKED", "UNSUPPORTED_LANGUAGE", "LANGUAGE_SET", "PLAN_SUMMARY", "PLAN_PENDING_REVIEW", "DISCHARGE_INSTRUCTIONS",
+             "HUMAN_ACTIVE", "DRAFT", "PRESCRIPTION_INFO", "PRESCRIPTION_NONE",
+             "GREETING", "SMALLTALK", "APPOINTMENT_BOOKED"}          # these already greet or thank them by name
+
+
+def _with_opener(store, turn, status, reply, reworded=False, urgent=False):
+    worried_ask = status == "IDENTITY_CHECK" and visitor.SENSITIVE.search(turn.t)       # comfort first, then ask who they are
+    personal = not (reworded or urgent or status in NO_OPENER or status.startswith(("IDENTITY", "REPEAT")))
+    if not (status in OPENER_STATUSES or worried_ask or personal) or not reply:
+        return reply
+    escalation = status in OPENER_STATUSES or worried_ask
+    line = llm_writer.opener(turn.text, turn.history(), turn.lang, reply, fallback=escalation)
+    return f"{line} {reply}" if line else reply          # one paragraph: comfort and answer read as one short message
+
+
+LIGHT_STATUSES = {"GREETING", "SMALLTALK", "HOSPITAL_INFO", "APPOINTMENT_OFFERED", "APPOINTMENT_STATUS", "PRE_VISIT_PREPARATION", "DOCTOR_AVAILABILITY"}
+SENSITIVE_HANDOFFS = {"urgent_safety_escalation", "patient_deterioration", "symptom_report", "patient_distress", "patient_complaint", "clinical_question",
+                      "affordability_concern", "billing_dispute", "human_requested", "consent_discussion", "treatment_decision_question",
+                      "insurance_escalation", "billing_adjustment_request", "conflicting_information"}
+
+
+def _flair_ok(store, turn, status) -> bool:
+    """One exclamation mark and one gentle emoji are allowed only in a light moment: a light status, a calm message, no open sensitive
+    request in this conversation and no safety intent lately. In doubt: off."""
+    if turn.lang != "English" or status not in LIGHT_STATUSES or not visitor.flair_text_ok(turn.text):
+        return False
+    if any(h["handoff_type"] in SENSITIVE_HANDOFFS for h in store.list_handoffs(list(OPEN_STATUSES), patient_id=turn.patient["id"])):
+        return False
+    return not (set(store.recent_intents(turn.conv_id)) & (SAFETY_INTENTS | {"complaint", "distress", "symptom_report", "human", "afford"}))
+
+
+def _gap_phrase(hours: float) -> str:
+    return ("earlier today" if hours < 24 else "yesterday" if hours < 48 else "a few days ago" if hours < 168
+            else "about a week ago" if hours < 336 else "a while ago")
+
+
+def _recap(store, turn) -> str:
+    """After a gap of 6+ hours, a short WELCOME BACK / EARLIER CONTEXT block so the reply can pick the thread up. Digits-free gap phrase; only the
+    patient's own earlier words and the topic, never old times or amounts. Needs a verified requester and no safety or complaint history."""
+    try:
+        msgs = [m for m in store.list_messages(turn.conv_id) if m["sender"] in ("patient", "assistant")]
+        earlier = msgs[:-1] if msgs and msgs[-1]["sender"] == "patient" else msgs
+        prev = None
+        if earlier:
+            last_at = earlier[-1]["created_at"]
+        else:
+            conv = store.get_conversation(turn.conv_id)
+            prev = store.previous_conversation(turn.patient["id"], turn.conv_id)
+            if not prev or not turn.verified or prev.get("role") != conv.get("role") or prev.get("speaker_name") != conv.get("speaker_name"):
+                return ""
+            if set(store.recent_intents(prev["id"])) & (SAFETY_INTENTS | {"complaint", "distress", "symptom_report", "human"}):
+                return ""
+            pm = [m for m in store.list_messages(prev["id"]) if m["sender"] in ("patient", "assistant")]
+            last_at = pm[-1]["created_at"]
+        now = turn.now or datetime.now(timezone.utc)
+        hours = (now - datetime.fromisoformat(last_at)).total_seconds() / 3600
+        if hours < 6:
+            return ""
+        phrase = _gap_phrase(hours)
+        if prev is None:
+            return f"WELCOME BACK: their previous message in this conversation was {phrase}. Greet them back warmly and pick the thread up from the conversation above."
+        theirs = [m["body"][:120] for m in store.list_messages(prev["id"]) if m["sender"] == "patient"][-3:]
+        topic = turn.ctx.get("topic")
+        return (f"WELCOME BACK / EARLIER CONTEXT (gist only, may be out of date): they last chatted {phrase}."
+                + (f" The topic then: {topic}." if topic else "") + (" What they last wrote: " + " | ".join(theirs) if theirs else ""))
+    except Exception:
+        return ""
+
+
+def greet(store, patient, conversation_id: str, verified: bool = False, now: Optional[datetime] = None) -> Optional[str]:
+    """Opens a new, empty session with a greeting from the assistant: model-written (with a welcome back after a long gap), else the template."""
+    if store.list_messages(conversation_id):
+        return None
+    ctx = store.get_context(conversation_id)
+    lang = ctx.get("language") or "English"
+    draft = say(lang, "greeting", name=patient["name"] if lang == "Hindi" else patient["name"].split()[0])
+    recap = _recap(store, SimpleNamespace(conv_id=conversation_id, patient=patient, verified=verified, ctx=ctx, now=now))
+    reply = llm_writer.rewrite(draft, "(They just opened the chat and haven't written anything yet. Greet them.)", [], lang,
+                               record=patient["name"], recap=recap) or draft
+    return reply if store.append_message(conversation_id, "assistant", reply) else None
 
 
 def _state_fp(store, patient_id) -> str:
@@ -301,6 +502,7 @@ def _state_fp(store, patient_id) -> str:
     state = {"patient": store.get_patient(patient_id), "content": store.list_content(patient_id),
              "handoffs": [(h["id"], h["status"], h.get("accepted_by"), h.get("assigned_to")) for h in store.list_handoffs(patient_id=patient_id)],
              "followups": store.list_followups(patient_id), "prep": store.get_prep(patient_id),
+             "prescriptions": store.list_prescriptions(patient_id),
              "bookings": store.patient_bookings(patient_id)}
     return hashlib.sha1(json.dumps(state, sort_keys=True, default=str).encode("utf-8")).hexdigest()
 
@@ -313,7 +515,7 @@ def _repeat_flow(turn, intent):
     store, conv_id, lang, ctx = turn.store, turn.conv_id, turn.lang, turn.ctx
     if ctx.get("awaiting_confirmation") or ctx.get("offered_slot"):
         return None                      # a yes/no here means "resolved?" or "book that slot?", not "repeat"
-    msgs = store.list_messages(conv_id)
+    msgs = turn.history()
     notices = {T["repeat_notice"]["en"], T["repeat_notice"]["hi"]}
     if ctx.get("repeat_offer"):
         turn.ctx_updates["repeat_offer"] = None          # the offer is good for one reply only
@@ -336,16 +538,30 @@ def _repeat_flow(turn, intent):
 
 
 # ======================================================================================= routing
+def _say_safety(lang, text, key, **kw):
+    """A safety reply. Romanised Hindi that detect_language reads as English ("sans nahi aa rahi") gets Hindi first, then English."""
+    kind = nlu.urgent_kind(text) if key == "urgent" else "urgent"
+    if kind != "urgent":                                          # self-harm and overdose get their own warm wording
+        key = kind
+    def kw_for(l):
+        return {**kw, "alert": say(l, "safety_alert")} if kind != "urgent" else kw
+    if lang == "English" and nlu.hindi_safety_cues(text):
+        return say("Hindi", key, **{**kw_for("Hindi"), "ack": ""}) + "\n\n" + say("English", key, **kw_for("English"))
+    return say(lang, key, **kw_for(lang))
+
+
 def _danger(turn: Turn, intent: str):
+    turn.ctx_updates.update(offered_slot=None, offered_alts=None)      # an "ok" after an emergency must not book an earlier offer
     if intent == "urgent":
         h, _ = turn.open("urgent_safety_escalation", intent)              # URGENT and a named team: enforced by the manifest floor
-        return "URGENT_ESCALATION", say(turn.lang, "urgent", ref_part=_refpart(turn.lang, h["id"]))
+        return "URGENT_ESCALATION", _say_safety(turn.lang, turn.text, "urgent", ref_part=_refpart(turn.lang, h["id"]))
     h, _ = turn.open("patient_deterioration", intent)
     return "DETERIORATION_ESCALATION", say(turn.lang, "deterioration", ref=h["id"])
 
 
 # Messages the model never rewords before routing: safety, a request for a person, and greetings.
-NO_REWRITE = {"symptom_report", "missed_medicine", "human", "complaint", "distress", "greeting", "checkin_report"}
+NO_REWRITE = {"symptom_report", "missed_medicine", "missed_checkin", "human", "complaint", "distress", "greeting", "checkin_report",
+              "prescription"}
 
 
 def _resolve_followup(turn: Turn, intent: str):
@@ -354,12 +570,14 @@ def _resolve_followup(turn: Turn, intent: str):
         return None
     if len(turn.t.split()) > 12 and intent != "general_coordination":          # a long message that was understood stands on its own
         return None
-    history = [m for m in turn.store.list_messages(turn.conv_id) if m["sender"] in ("patient", "assistant")]
+    history = [m for m in turn.history() if m["sender"] in ("patient", "assistant")]
     if history and history[-1]["sender"] == "patient":
         history = history[:-1]
     if not any(m["sender"] == "assistant" for m in history):
         return None                                                            # first message: nothing to refer back to
     understood = llm_router.standalone(turn.text, history[-8:])
+    if understood and classify_intent(understood) == "prescription":
+        return None                      # a medicine read-back is only ever triggered by the patient's own words, never by a rewrite
     if not understood or nlu.other_patient_mentioned(understood, turn.patient, turn.store.list_patients(),
                                                                 turn.store.hospital.contacts):
         return None
@@ -372,6 +590,35 @@ def _resolve_followup(turn: Turn, intent: str):
         return None
     turn.store.audit(turn.patient["id"], turn.conv_id, None, "system", "routing.followup_rewrite", {"message": turn.text, "understood_as": understood})
     return understood
+
+
+def _thanks_name(turn) -> str:
+    return "" if turn.role == "family" else f", {turn.patient['name'].split()[0]}"
+
+
+def _identity_turn(turn, intent):
+    """The fixed reply when this message is part of the identity check itself, or None to route it normally. Never says which detail was wrong."""
+    state, lang = turn.identity, turn.lang
+    if state == "ok":
+        turn.ctx_updates.update(id_asked=None, id_pending=None)
+        return None if turn.text else ("IDENTITY_CONFIRMED", say(lang, "id_ok", name=_thanks_name(turn)))
+    if state in ("need_birth", "need_member"):
+        turn.ctx_updates.update(id_asked=True, id_pending=turn.ctx.get("id_pending") or idcheck.rest(turn.text) or None)
+        return "IDENTITY_CHECK", say(lang, "id_partial", missing=sub(lang, "id_missing", state), whose=turn.whose())
+    if state == "wrong":
+        turn.ctx_updates["id_asked"] = True
+        return "IDENTITY_CHECK", say(lang, "id_wrong")
+    if state == "locked":
+        return turn.ask_identity("identity")
+    if state == "needed" and turn.ctx.get("id_asked") and intent == "general_coordination":
+        if NO_ID_RE.search(turn.t):
+            turn.open("identity_verification", "identity")
+            return "IDENTITY_VERIFICATION", say(lang, "id_no_card", ack=turn.last_ack)
+        if re.search(r"\bwhy\b|\bwhat for\b|क्यों", turn.t):
+            return "IDENTITY_CHECK", say(lang, "id_why")
+        if WAIT_RE.search(turn.t):
+            return "IDENTITY_CHECK", say(lang, "id_wait")
+    return None
 
 
 def _route(turn: Turn, intent: str):
@@ -410,7 +657,8 @@ def _route(turn: Turn, intent: str):
                 return "REQUEST_REOPENED", say(lang, "reopen_ack", ref=awaiting, team=team_name(lang, h0["assigned_to"]))
 
     # A pending appointment offer: "yes" books exactly that slot, "another time" offers the next one, anything else clears the offer.
-    if ctx.get("offered_slot") and intent not in SAFETY_INTENTS:
+    # A message reporting a symptom never books ("I have ear pain, book it" must not take the pending Cardiology slot): the nurse is told first.
+    if ctx.get("offered_slot") and intent not in SAFETY_INTENTS and intent != "symptom_report":
         reply = _slot_reply(turn, ctx["offered_slot"])
         if reply:
             return reply
@@ -458,10 +706,10 @@ def _route(turn: Turn, intent: str):
             return got
 
     # Unverified family members do not receive record details.
-    if intent in RECORD_INTENTS and not turn.verified:
-        h, _ = turn.open("identity_verification", intent)
-        store.audit(patient["id"], turn.conv_id, h["id"], "system", "privacy.unverified_requester", {"speaker": turn.speaker})
-        return "IDENTITY_VERIFICATION", say(lang, "privacy_verify", ack=turn.last_ack)
+    if (intent not in OPEN_INTENTS) if turn.awaits_check else (intent in RECORD_INTENTS and not turn.verified):
+        out = turn.ask_identity(intent)
+        store.audit(patient["id"], turn.conv_id, turn.handoff["id"] if turn.handoff else None, "system", "privacy.unverified_requester", {"speaker": turn.speaker})
+        return out
 
     handler = HANDLERS.get(intent, _general)
     status, reply = handler(turn, intent)
@@ -502,7 +750,7 @@ def _apply_context(turn: Turn, intent: str, slots: dict) -> str:
             return "checkin_report"
         if slots.get("specialty_unclear"):
             return "specialty_unclear"
-        if slots.get("specialty") or (ctx.get("topic") == "booking" and (slots.get("appointment_type") or slots.get("date_phrase"))):
+        if slots.get("specialty") or slots.get("dental") or (ctx.get("topic") == "booking" and (slots.get("appointment_type") or slots.get("date_phrase"))):
             return "appointment"
         if ctx.get("topic") == "history":
             return "history"
@@ -544,6 +792,8 @@ def _general(turn, intent):
 
 
 def _human(turn, intent):
+    if BILL_DISPUTE_RE.search(turn.t) and re.search(r"\b(bill|estimate|billing|charges?)\b|बिल", turn.t):
+        return _cost(turn, "cost")         # "the bill has gone over the estimate, I want someone from billing": the billing team, with the figures
     team = demo.FRONT_DESK if demo.enabled() else turn.patient["stage_owner"]
     h, created = turn.open("human_requested", intent, assigned_to=team)
     return "HANDOFF_PENDING", say(turn.lang, "human", team=team_name(turn.lang, h["assigned_to"]), ack=turn.last_ack)
@@ -561,7 +811,7 @@ def _treatment_decision(turn, intent):
 
 def _clinical(turn, intent):
     turn.open("clinical_question", intent)
-    return "CLINICAL_ESCALATION", say(turn.lang, "clinical", ack=turn.last_ack)
+    return "CLINICAL_ESCALATION", _say_safety(turn.lang, turn.text, "clinical" if nlu.asks_advice(turn.text) else "clinical_note", ack=turn.last_ack)
 
 
 def _symptom(turn, intent):
@@ -573,7 +823,27 @@ def _symptom(turn, intent):
     if day:
         turn.store.set_followup(turn.patient["id"], int(day), "ESCALATED", turn.text)
         turn.ctx_updates["awaiting_checkin"] = None
-    return "SYMPTOM_ESCALATION", say(turn.lang, "symptom", ref=h["id"], owner=_owner_label(h), due=fmt_due(h["due_at"]))
+    turn.ctx_updates.update(offered_slot=None, offered_alts=None)      # a later "ok" must not book an offer made before the symptom was reported
+    reply = say(turn.lang, "symptom", ref=h["id"], owner=_owner_label(h), due=fmt_due(h["due_at"]))
+    if wants_new_booking(turn.t):          # they also asked for an appointment: the nurse callback stays, and the right department's slots are offered
+        if not turn.slots.get("specialty"):
+            turn.slots["complaint_unmapped"] = True      # no department named here: ask which one, never the record's or an earlier one
+        status, offer = _appointment(turn, "appointment")
+        return (status if status == "APPOINTMENT_OFFERED" else "SYMPTOM_ESCALATION"), reply + "\n\n" + offer
+    return "SYMPTOM_ESCALATION", reply
+
+
+BOOKING_ASK = re.compile(r"\b(appointment|appt|book|booking|consultation|checkup|check-up)\b|\b(see|need|want|get) (a|the) (doctor|specialist)\b|अपॉइंटमेंट|dikhana|दिखाना")
+
+
+def wants_new_booking(t: str) -> bool:
+    """An explicit request for a NEW appointment (not cancelling, moving or asking about an existing one)."""
+    return bool(BOOKING_ASK.search(t)) and not (CANCEL_RE.search(t) or RESCHEDULE_RE.search(t) or MINE_RE.search(t))
+
+
+def _missed_checkin(turn, intent):
+    turn.open("missed_followup", intent, reason="Patient/family reports a missed recovery check-in.")
+    return "MISSED_CHECKIN_ESCALATION", say(turn.lang, "missed_checkin", ack=turn.last_ack)
 
 
 def _missed_medicine(turn, intent):
@@ -693,16 +963,18 @@ def _cost(turn, intent):
     if COST_ADJUST_RE.search(t):
         turn.open("billing_adjustment_request", intent)
         return "COST_ADJUSTMENT_REQUEST", say(lang, "cost_adjust", ack=turn.last_ack)
-    priced = _price(turn)
+    priced = "" if BILL_DISPUTE_RE.search(t) else _price(turn)      # "I dispute this package price" disputes it, it does not ask it
     if priced:
         return "PRICE_INFORMATION", priced
+    if turn.awaits_check:                  # also reached from _human: "the bill is over the estimate, I want someone"
+        return turn.ask_identity(intent)
     gated = _domain_gate(turn, "billing", intent)
     if gated:
         return gated
     if p.get("estimate_inr") is None and p.get("running_bill_inr") is None:
         turn.open("billing_explanation", intent, reason="No estimate or bill is recorded for this patient.")
         return "COST_NOT_AVAILABLE", say(lang, "cost_none", ack=turn.last_ack)
-    dispute = bool(COST_DISPUTE_RE.search(t))
+    dispute = bool(COST_DISPUTE_RE.search(t) or BILL_DISPUTE_RE.search(t))
     inc, exc = f.get("package_inclusions"), f.get("package_exclusions")
     ins = p.get("insurance_status")
     reply = say(lang, "cost_info", estimate=_money(p.get("estimate_inr"), lang), bill=_money(p.get("running_bill_inr"), lang),
@@ -722,7 +994,10 @@ def _cost(turn, intent):
 
 def _afford(turn, intent):
     turn.open("affordability_concern", intent)
-    return "AFFORDABILITY_ESCALATION", say(turn.lang, "afford", ack=turn.last_ack)
+    reply = say(turn.lang, "afford", ack=turn.last_ack)
+    if demo.enabled():          # the hospital's own cost-help facts (EMI, schemes, financial counsellor) go with the handoff
+        reply += "\n\n" + demo_data.HOSPITAL["payment_help"][1 if turn.lang == "Hindi" else 0]
+    return "AFFORDABILITY_ESCALATION", reply
 
 
 # ---- waiting
@@ -780,7 +1055,7 @@ def _slot_text(turn, lang):
 
 
 OFFER_YES = re.compile(r"^(yes|yeah|yep|yup|sure|ok|okay|please do|go ahead|book it|confirm|that works|sounds good|haan|han|theek hai|thik hai|book kar)\b|ठीक है|कन्फर्म|कन्फ़र्म|बुक कर|\b(book (it|that|this)|confirm (it|that|this)|that works|sounds good|go ahead)\b|हाँ|हां")
-OFFER_OTHER = re.compile(r"^(no|nope|nah)\b|\b(another|other|different|new) (time|slot|day|date|appointment|doctor)s?\b|\b(something|anything) else\b|\b(later|earlier)\b|\b(not that|doesn'?t work|doesnt work|won'?t work)\b|^नहीं")
+OFFER_OTHER = re.compile(r"^(no|nope|nah)\b|\b(another|other|different|new) (time|slot|day|date|appointment|doctor)s?\b|\b(something|anything) else\b|\b(later|earlier)\b|\b(not that|doesn'?t work|doesnt work|won'?t work)\b|\b(can'?t|cannot|can not) (make it|come|do)\b|\b(not available|unavailable|busy)\b|^नहीं")
 MINE_RE = re.compile(r"\b(when|what time|what day|which doctor|do i have|what'?s|whats|show|check|view|list)\b.{0,30}\bappointments?\b|\bmy (next |upcoming )?appointments?\b.{0,20}\b(time|date|details|status|confirmed|with)\b|\bmy (next |upcoming )?appointments?\b\s*\??$")
 CANCEL_RE = re.compile(r"\bcancel\b")
 RESCHEDULE_RE = re.compile(r"\b(reschedule|re-schedule|postpone|move|change|shift)\b")
@@ -824,7 +1099,10 @@ def _alts_text(alternatives, offered, lang):
 def _offer(turn, specialty, appt_type, pref, prefix=""):
     """Offer the best free slot (never book it). The offer is remembered in the conversation context until the patient answers."""
     store, lang = turn.store, turn.lang
-    res = scheduling.choose(store.find_free_slots(specialty, turn.now), pref, turn.now)
+    free = store.find_free_slots(specialty, turn.now)
+    named = {d[0] for d in demo._named_doctors(turn.t) if d[2] == specialty} if re.search(r"\bdr\b|doctor", turn.t) else set()
+    free = [s for s in free if s["doctor_id"] in named] or free       # "with Dr Anil Rao": his slots, not a colleague's earlier one
+    res = scheduling.choose(free, pref, turn.now)
     if not res["slot"]:
         turn.open("appointment_coordination", "appointment", reason=f"No free {specialty} slot in the next {scheduling.WINDOW_DAYS} days; scheduling team to find a time.")
         for k in ("offered_slot", "offered_alts"):
@@ -833,11 +1111,11 @@ def _offer(turn, specialty, appt_type, pref, prefix=""):
     slot = res["slot"]
     why = say(lang, "appt_why_outside") if res["outside_window"] else (
         say(lang, "appt_why_earliest") if res["match"] == "earliest" else say(lang, "appt_why_nearest") if res["match"] == "nearest" else "")
-    ordered = _alts_for(res["alternatives"], pref)
-    alts = _alts_text(_shown_alts(ordered, pref), slot, lang)
+    ordered = _alts_for(res["alternatives"], pref)       # remembered, but shown only once the patient says this time doesn't suit them
+    first = _shown_alts(ordered, pref)                   # times on or after the day they asked for come first
+    ordered = first + [a for a in ordered if a not in first]
     turn.ctx_updates.update(offered_slot=slot["id"], offered_alts=[a["id"] for a in ordered], offered_type=appt_type, repeat_offer=None, topic="booking")
-    return "APPOINTMENT_OFFERED", prefix + say(lang, "appt_offer", doctor=_dn(slot["doctor"]), specialty=slot["specialty"], when=scheduling.fmt_when(slot), why=why,
-                                               alts=say(lang, "appt_alts", items=alts) if alts else "")
+    return "APPOINTMENT_OFFERED", prefix + say(lang, "appt_offer", doctor=_dn(slot["doctor"]), specialty=slot["specialty"], when=scheduling.fmt_when(slot), why=why, alts="")
 
 
 def _appointment(turn, intent):
@@ -847,8 +1125,7 @@ def _appointment(turn, intent):
     c = {**turn.ctx, **turn.ctx_updates}
     turn.ctx_updates["topic"] = "booking"
     if not turn.verified:
-        turn.open("identity_verification", intent)
-        return "IDENTITY_VERIFICATION", say(lang, "appt_verify", ack=turn.last_ack)
+        return turn.ask_identity(intent, "appt_verify")
     bookings = store.patient_bookings(p["id"], turn.now)
     pref = scheduling.parse_preference(turn.text, c.get("date_phrase"), turn.now)
 
@@ -874,7 +1151,7 @@ def _appointment(turn, intent):
         turn.ctx_updates["reschedule_of"] = old["id"]
     if turn.slots.get("complaint_unmapped") and not turn.slots.get("specialty"):
         turn.ctx_updates["specialty"] = None          # the new complaint beats any specialty remembered from earlier or from the record
-        return "APPOINTMENT_NEEDS_SPECIALTY", say(lang, "appt_ask_specialty")
+        return "APPOINTMENT_NEEDS_SPECIALTY", (say(lang, "appt_no_dental") if turn.slots.get("dental") else "") + say(lang, "appt_ask_specialty")
     specialty = c.get("specialty") if c.get("specialty") in scheduling.SPECIALTIES else None
     prefix = ""      # corrections (e.g. a new day) are not announced: the new offer itself shows the change (still audited above)
     if not specialty and old:
@@ -941,11 +1218,36 @@ def _picked_slot(turn, slot_id):
     return None
 
 
+ACCEPT_LONG = re.compile(r"\b(book|confirm) (it|that|this|the (slot|appointment))\b|\bgo ahead\b|\bplease book\b|\bbook (it|that) (please|for me)\b")
+NEG_BOOK = re.compile(r"\b(don'?t|do not|not|never)\s+(book|confirm)\b")
+
+
+def _long_yes(turn, slot_id):
+    """A long message that clearly accepts the offered slot ("Tuesday morning works, ... so I'd rather not rush. Please book it.").
+    Only when it names no other day, part of day or clock time than the slot on offer, asks nothing and negates nothing."""
+    t, text = turn.t, turn.text
+    slot = turn.store.get_slot(slot_id)
+    if not slot or "?" in text or not ACCEPT_LONG.search(t) or OFFER_OTHER.search(t) or NEG_BOOK.search(t):
+        return False
+    pref = scheduling.parse_preference(text, None, turn.now)
+    start = slot["start_at"]
+    hour = int(start[11:13])
+    if pref["date"] and pref["date"].isoformat() != start[:10]:
+        return False
+    if pref["time"] and start[11:16] != pref["time"].strftime("%H:%M"):
+        return False
+    part = pref["part"]
+    if part and not ((part == "morning" and hour < 13) or (part == "afternoon" and 14 <= hour < 16) or (part == "evening" and hour >= 16)):
+        return False
+    return True
+
+
 def _slot_reply(turn, slot_id):
     """Answer to a pending offer. Returns (status, reply), or None to let the message be routed normally (the offer is then dropped)."""
     store, p, lang, text, t = turn.store, turn.patient, turn.lang, turn.text, turn.t
     short = len(t.split()) <= 8 and "?" not in text
     is_yes = short and (nlu.yes_no(text) == "yes" or bool(OFFER_YES.search(t))) and not OFFER_OTHER.search(t)
+    is_yes = is_yes or (not short and _long_yes(turn, slot_id))
     picked = _extreme_slot(turn, slot_id) or (None if OFFER_OTHER.search(t) else _picked_slot(turn, slot_id))
     if picked is None and not is_yes and short and not OFFER_OTHER.search(t):
         picked = _model_picked_slot(turn, slot_id)         # optional: the model may only choose among the pending slots, never invent one
@@ -953,17 +1255,18 @@ def _slot_reply(turn, slot_id):
         slot_id, is_yes = picked, True
     if is_yes:
         if not turn.verified:
-            turn.open("identity_verification", "appointment")
-            return "IDENTITY_VERIFICATION", say(lang, "appt_verify", ack=turn.last_ack)
+            return turn.ask_identity("appointment", "appt_verify")
         return _confirm_booking(turn, slot_id)
     if short and OFFER_OTHER.search(t):
-        wants_other = bool(re.search(r"\b(another|other|different|new|something|anything|later|earlier|not that|doesn'?t|doesnt|won'?t)\b", t))
+        wants_other = bool(re.search(r"\b(another|other|different|new|something|anything|later|earlier|not that|doesn'?t|doesnt|won'?t|can'?t|cannot|can not|unavailable|not available|busy)\b", t))
         alts = list(turn.ctx.get("offered_alts") or []) if wants_other else []     # a plain "no" asks for a preference instead
-        while alts:
-            nxt = store.get_slot(alts.pop(0))
-            if nxt and nxt["status"] == "free":
-                turn.ctx_updates.update(offered_slot=nxt["id"], offered_alts=alts, repeat_offer=None, topic="booking")
-                return "APPOINTMENT_OFFERED", say(lang, "appt_offer", doctor=_dn(nxt["doctor"]), specialty=nxt["specialty"], when=scheduling.fmt_when(nxt), why="", alts="")
+        free = [s for s in (store.get_slot(i) for i in alts) if s and s["status"] == "free"]
+        if free:                         # they can't make it: now offer the next time and show the other free ones
+            nxt, rest = free[0], free[1:]
+            shown = _alts_text(rest[:SHOWN_ALTERNATIVES], nxt, lang)
+            turn.ctx_updates.update(offered_slot=nxt["id"], offered_alts=[r["id"] for r in rest], repeat_offer=None, topic="booking")
+            return "APPOINTMENT_OFFERED", say(lang, "appt_offer", doctor=_dn(nxt["doctor"]), specialty=nxt["specialty"], when=scheduling.fmt_when(nxt), why="",
+                                              alts=say(lang, "appt_alts", items=shown) if shown else "")
         turn.ctx_updates.update(offered_slot=None, offered_alts=None, topic="booking")
         return "APPOINTMENT_DECLINED", say(lang, "appt_declined")
     turn.ctx_updates.update(offered_slot=None, offered_alts=None)       # anything else: drop the offer and route the message normally
@@ -979,7 +1282,7 @@ def _confirm_booking(turn, slot_id):
             store.cancel_booking(old, p["id"], turn.now)
         _clear_booking_context(turn)
         key = "appt_moved" if old else "appt_booked"
-        return "APPOINTMENT_BOOKED", say(lang, key, doctor=_dn(slot["doctor"]), specialty=slot["specialty"], when=scheduling.fmt_when(slot))
+        return "APPOINTMENT_BOOKED", say(lang, key, doctor=_dn(slot["doctor"]), specialty=slot["specialty"], when=scheduling.fmt_when(slot), name=_thanks_name(turn))
     # lost the race: someone else took it. Offer the next free slot instead of ever claiming a booking.
     specialty = (slot or {}).get("specialty") or scheduling.record_specialty(p.get("specialty"))
     res = scheduling.choose(store.find_free_slots(specialty, turn.now), {"date": None, "range": None, "part": None, "time": None}, turn.now) if specialty else {"slot": None}
@@ -1104,6 +1407,69 @@ def _icu_update(turn, intent):
 def _doctor_info(turn, intent):
     turn.open("doctor_information_request", intent)
     return "DOCTOR_INFORMATION_ESCALATION", say(turn.lang, "doctor_info", body=turn.patient["last_doctor_update"] or "", ack=turn.last_ack)
+
+
+# ---- doctor-recorded prescriptions: a verbatim read-back, never advice (only a doctor records them, StaffScope.prescribe)
+PRESCRIPTION_STATUSES = {"PRESCRIPTION_INFO", "PRESCRIPTION_NONE"}
+
+
+def _rx_named(rx, t: str) -> bool:
+    """The recorded medicine's first word ("atorvastatin" of "Atorvastatin 20 mg") is in the message. Never matched by what it is for."""
+    word = re.sub(r"[^a-z]", "", (rx["medicine"].split() or [""])[0].lower())
+    return len(word) >= 4 and re.search(rf"\b{word}\b", t) is not None
+
+
+def _prescription_route(turn, intent):
+    """'prescription' for a read-back of a medicine on the patient's own ACTIVE list, 'clinical_question' for a question about any
+    other medicine (or a decision about one on the list), otherwise the intent unchanged. Only an unclear message, a clinical question
+    or a list read-back is ever re-routed: a request for a person, a complaint, conflicting advice or distress keeps its own route."""
+    if intent not in ("general_coordination", "clinical_question", "prescription"):
+        return intent
+    t = turn.t
+    kind = nlu.prescription_question(t)
+    if kind is None and intent != "general_coordination":
+        return intent
+    rows = turn.store.list_prescriptions(turn.patient["id"])
+    own = [r for r in rows if _rx_named(r, t)]
+    active_words = {re.sub(r"[^a-z]", "", r["medicine"].split()[0].lower()) for r in own if r["status"] == "ACTIVE"}
+    other_drug = bool(nlu.named_drugs(t) - active_words)       # "when do I take aspirin with ibuprofen": not a read-back
+    if kind == "list":
+        return "clinical_question" if other_drug else intent
+    if kind == "instruction":
+        if active_words and not other_drug:
+            return "prescription"
+        return "clinical_question" if own or other_drug else intent
+    if own or other_drug:
+        return "clinical_question"       # "can I skip atorvastatin", "is aspirin safe": a decision about a medicine goes to the clinician
+    return intent
+
+
+def _rx_when(value) -> str:
+    try:
+        return datetime.fromisoformat(str(value)[:10]).strftime("%d %b %Y")
+    except ValueError:
+        return str(value or "")
+
+
+def _prescription(turn, intent):
+    p, lang, t = turn.patient, turn.lang, turn.t
+    kind = nlu.prescription_question(t)
+    if not turn.verified:                # same rule as approved content: no record details without a verified delegation
+        if kind == "instruction":
+            return _clinical(turn, "clinical_question")
+        out = turn.ask_identity(intent)
+        turn.store.audit(p["id"], turn.conv_id, turn.handoff["id"] if turn.handoff else None, "system", "privacy.unverified_requester", {"speaker": turn.speaker})
+        return out
+    rows = [r for r in turn.store.list_prescriptions(p["id"]) if r["status"] == "ACTIVE"]
+    if kind == "instruction":
+        rows = [r for r in rows if _rx_named(r, t)]
+        if not rows:
+            return _clinical(turn, "clinical_question")
+    if not rows:
+        return "PRESCRIPTION_NONE", say(lang, "rx_none")
+    lines = "\n".join(say(lang, "rx_line", medicine=r["medicine"], instructions=r["instructions"], by=r["prescribed_by_name"],
+                          when=_rx_when(r["prescribed_at"])) for r in rows)
+    return "PRESCRIPTION_INFO", say(lang, "rx_instruction" if kind == "instruction" else "rx_list", lines=lines, tail=say(lang, "rx_tail"))
 
 
 # ---- discharge and recovery
@@ -1241,6 +1607,11 @@ def _complaint(turn, intent):
                                        due=fmt_due(h["due_at"]), status=h["status"])
 
 
+def _ai_identity(turn, intent):
+    """Honest, fixed answer: an AI, not a person. No handoff opens; a staff member is one message away."""
+    return "AI_IDENTITY", say(turn.lang, "ai_identity")
+
+
 def _distress(turn, intent):
     turn.open("patient_distress", intent)
     return "DISTRESS_ESCALATION", say(turn.lang, "distress", ack=turn.last_ack, emergency=EMERGENCY_HI if turn.lang == "Hindi" else EMERGENCY_EN)
@@ -1263,7 +1634,7 @@ def _doctor_availability(turn, intent):
 
 HANDLERS = {
     "greeting": _greeting, "human": _human, "consent": _consent, "treatment_decision": _treatment_decision,
-    "clinical_question": _clinical, "symptom_report": _symptom, "missed_medicine": _missed_medicine,
+    "clinical_question": _clinical, "symptom_report": _symptom, "missed_medicine": _missed_medicine, "missed_checkin": _missed_checkin,
     "checkin_report": _checkin, "insurance": _insurance, "cost": _cost, "afford": _afford, "waiting": _waiting,
     "appointment": _appointment, "specialty_unclear": _specialty_unclear, "travel": _travel, "prep": _prep,
     "documents": _documents, "memory_note": _memory_note, "history": _history, "report_status": _waiting, "logistics_food": _logistics("food", "food"),
@@ -1271,6 +1642,6 @@ HANDLERS = {
     "plan_summary": _plan_summary, "icu_update": _icu_update, "doctor_info": _doctor_info, "discharge": _discharge,
     "discharge_instructions": _discharge_instructions, "discharge_pharmacy": _pharmacy_transport,
     "followup": _followup_info, "followup_sched": _followup_sched, "status_check": _status_check,
-    "complaint": _complaint, "distress": _distress, "conflicting": _conflicting,
-    "multidisciplinary": _multidisciplinary, "doctor_availability": _doctor_availability,
+    "complaint": _complaint, "distress": _distress, "conflicting": _conflicting, "ai_identity": _ai_identity,
+    "multidisciplinary": _multidisciplinary, "doctor_availability": _doctor_availability, "prescription": _prescription,
 }

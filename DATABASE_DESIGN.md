@@ -19,10 +19,11 @@
 | `handoffs` | `id` (`HN-…`), patient_id, conversation_id, handoff_type, priority, `status`, assigned_to, requested_by, summary, `transcript_json`, latest_request, reviewer_note, accepted_by, created_at, updated_at, resolved_at, + stage, reason, next_step, due_at, due_kind, escalation_level, assigned_person, resolved_by, confirmed_at, reopened_count, context_json, records_json, original_assigned_to, accepted_at, first_response_at, sla_breached | Statuses: `PENDING`, `HUMAN_ACTIVE`, `RETURNED_TO_AI`, `RESOLVED`, `CLOSED_LEGACY`. Owners are stored as **strings**. |
 | `audit_events` | autoincrement id, patient_id, conversation_id, handoff_id, actor (text), event_type, details JSON, created_at | Writes only. No foreign keys. |
 | `clinical_content` | autoincrement id, seed_key, patient_id, kind, body, `status` (`DRAFT`/`APPROVED`/`REJECTED`), source, author, reviewed_by, reviewed_at, created_at | Only `APPROVED` content is ever patient-visible. |
+| `prescriptions` | autoincrement id, `seed_key` UNIQUE (seed rows only, `rx:<n>`), patient_id, medicine, `instructions` (free text exactly as the doctor typed it), `prescribed_by` (staff id), prescribed_by_name, prescribed_at, `status` (`ACTIVE`/`STOPPED`, CHECK), stopped_at, stopped_by, `source` (`seed_demo`/`staff_console`), source_ref (visit reference) | Added 21 Dec 2026, additive (`CREATE TABLE IF NOT EXISTS` in `init_db`), so an existing pilot database upgrades in place on start and the MOCK seed is inserted with `INSERT OR IGNORE` on `seed_key`. Written only by a doctor through `StaffScope.prescribe` / `stop_prescription` (`prescriptions.write`); rows are never deleted, a stop is an atomic `ACTIVE`→`STOPPED`. Patients read their own via `PatientScope.list_prescriptions`. Audit: `prescription.recorded` / `prescription.stopped` with ids only (no medicine text), plus `staff.action` and `staff.viewed_prescriptions`. Index on (patient_id, status). In production this is HIS/EMR data, read through an approved interface, never written by AskNone. |
 | `followups` | autoincrement id, patient_id, day, due_date, status, reported_text, updated_at; UNIQUE(patient_id, day) | Day 1/3/7/30. |
 | `prep_items` | (patient_id, item) PK, status, updated_by, updated_at | Pre-admission checklist. |
 | `otp_challenges` | `id` TEXT PK, `phone_hmac`, `code_hmac` (NULL for numbers with no account), has_account, `status` (`ACTIVE`/`SUPERSEDED`/`VERIFIED`/`LOCKED`/`EXPIRED`/`UNDELIVERED`), attempts, created_at, expires_at, closed_at, delivery_ref | Patient sign-in codes (ADR-007). **No raw code or phone number is stored**: both are HMAC-SHA256 with `ASKNONE_AUTH_SECRET`. Index on (phone_hmac, created_at) for cooldown and rate limits. |
-| `auth_sessions` | `token_hash` PK (SHA-256 of the token), `session_ref` UNIQUE (for audit), kind (`patient`/`attendant`), patient_id, delegation_id, created_at, last_seen_at, idle_expires_at, absolute_expires_at, ended_at, end_reason | Server-side patient sessions. The token itself is never stored. |
+| `auth_sessions` | `token_hash` PK (SHA-256 of the token), `session_ref` UNIQUE (for audit), kind (`patient`/`attendant`), patient_id, delegation_id, created_at, last_seen_at, idle_expires_at, absolute_expires_at, ended_at, end_reason; since 22 Dec 2026 (ADR-018) identity_confirmed_at, identity_failures, identity_failed_at, identity_part (which half matched, never the value), after_message (last message id before the session) | Server-side patient sessions. The token itself is never stored. The ADR-018 columns are additive (`_ensure_columns`); older code ignores them, so rolling back needs no schema change. |
 | `patient_delegations` | autoincrement id, patient_id, attendant_phone (E.164), attendant_name, relationship, `permissions` JSON (`chat`, `view_record`), verified_by, verification_note, created_at, expires_at, revoked_at, revoked_by, revoke_reason | Verified family/attendant access. Created only through `auth/delegations.py`; revoking ends the attendant's sessions. The attendant phone is stored in clear because staff must see whom they verified; in production it belongs with the hospital's contact data. |
 | `deployment_meta` | `key` TEXT PK, value, updated_at | Added 14 Dec 2026 (ADR-008), additive (`CREATE TABLE IF NOT EXISTS`). Keys: `hospital_id` (set on first open; a different hospital's manifest is then refused with `TenantMismatch`), `config_fingerprint`, `config_version`, and `timeline` (16 Dec 2026, ADR-016): `system` or `simulated`, set on first open; the other coordination clock is then refused with `TimelineMismatch` (a pre-ADR-016 database holding records counts as `system`). Each change of fingerprint is audited as `config.activated`. A per-database tenant guard, not row-level isolation. |
 
@@ -52,7 +53,20 @@ Limitations of this schema:
 - Actors are free text.
 - Transcripts are copied into every handoff row.
 
-## 2. Production: planned, not implemented
+## 2. Multi-tenant PostgreSQL schema (ADR-022, built 28 Dec 2026, not in production)
+
+The schema is `backend_migrations/versions/0001_multi_tenant.py`; `MULTI_TENANCY.md` §2 and §3 explain it. In short:
+- The coordination tables keep the columns of §1. `tenant_id` is part of every primary, unique and foreign key.
+- Added: `tenants`, `users`, `memberships`, `sites`, `departments`, `wards`, `staff_placements`, `patient_placements`, `care_team`, `roles`, `permissions`, `role_permissions`, `membership_roles`, `staff_sessions`, `login_codes`, `access_elevations`, `platform_settings`, `platform_audit`.
+- Migration `0002_access_approval.py` (ADR-023) adds `user_identities`, `used_logins`, `access_requests`, `access_grants`, `platform_admin_requests`, the view `effective_placements`, `permissions.sensitive`, `staff_sessions.person_key` and `login_key`, `users.approval_id`, and the two people on `access_elevations`. Triggers refuse unapproved grants and any change to audit rows.
+- Migration `0003_patient_desk.py` (ADR-024) adds `patient_profiles` (UHID, contact), `doctor_profiles` (hours), `appointments`, `visits`, `queue_tokens`, `clinical_entries`, `reports`, `invoices`, `notification_reads` and three permissions. All have forced row-level security. A trigger on `slots` writes the appointment ledger, so a booking by the assistant has a reference too. The service cannot write clinical entries, bills or report texts, and deletes nothing. Downgrade removes these tables with their data.
+- Migration `0004_passwords.py` (ADR-025) adds `user_passwords` (Argon2id hash, the hospital the account was made for) and `login_attempts`, and drops `login_codes`. Only `asknone_control` can reach them; a trigger lets it set a first password but not replace one.
+- `staff_accounts` is a view over memberships, roles and placements.
+- Timestamps are still ISO text and compare byte by byte, because the core compares them as text.
+
+Commands: `scripts/backend_db.py bootstrap | upgrade | downgrade | create-platform-admin | bind-identity | import-sqlite | load-demo`.
+
+## 2b. Production: earlier proposal, not implemented
 
 The proposal is in `BACKEND_ARCHITECTURE_AND_IMPLEMENTATION_PLAN.md` §E: PostgreSQL, the ER overview, entity-by-entity decisions, DDL sketches for memory facts, issues and SLAs, RLS, and audit. It must be evaluated, and the decision recorded in `ARCHITECTURE_DECISIONS.md`, before it is adopted.
 
@@ -66,7 +80,7 @@ Conventions the proposal sets out (still to be confirmed):
 - Hospital data kept as minimal projections with `source_system`, `source_ref` and `fetched_at`.
 - Versioned, reversible Alembic migrations.
 
-When the production schema is built, replace this section with the real schema and the migration commands.
+What §2 took from it: the tenant on every table, row-level security, reversible Alembic migrations. Not taken yet: UUID keys, `timestamptz`, `version` columns.
 
 ## Synthetic hospital source (ADR-015): not the application database
 
@@ -82,3 +96,10 @@ When the production schema is built, replace this section with the real schema a
 
 - The application database schema is **unchanged** by this work.
 - The scratch databases that `environment.prepare` creates hold roster rows with `source = 'synthetic_roster'`.
+
+Added 23 Dec 2026 (ADR-019), hosted demo databases only:
+
+- `demo_runs`: one row per scenario run (scenario, patient, conversation, step, status, request ids, step log). Created on first use by `demo_control.py`. It holds no code or token.
+- `deployment_meta` keys `demo_environment` (marker that reset and restore require), `simulated_time` (the clock) and `demo_reset_at`.
+
+Added 25 Dec 2026 (ADR-021), no table changed: `deployment_meta` keys `patient_source` (the Synthea dataset the patients come from; a database that has it never receives the sample patients) and the digest of the source file it was built from (a restore from other data is refused). In the hosted demo's source, `fhir_resources` holds the curated histories of all 20 patients, and `source_meta` holds the kept and left-out counts.

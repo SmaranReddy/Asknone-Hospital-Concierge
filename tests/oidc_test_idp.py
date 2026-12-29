@@ -21,6 +21,7 @@ import html
 import json
 import os
 import secrets
+import socket
 import sys
 import threading
 import time
@@ -33,7 +34,7 @@ from joserfc.jwk import RSAKey
 # Test users: key -> (display label, subject, behaviour). Subjects are bound to fixture staff accounts in
 # tests/fixtures/oidc/staff_directory.json; the label is only shown on this provider's page.
 USERS = {
-    "st-012": ("Rahul Verma (synthetic supervisor)", "sub-st-012", None),
+    "st-012": ("Harish Bhatt (synthetic supervisor)", "sub-st-012", None),
     "st-013": ("Priya Iyer (synthetic supervisor + config approver)", "sub-st-013", None),
     "st-014": ("Vikram Das (synthetic config editor)", "sub-st-014", None),
     "st-005": ("Sunil Pillai (synthetic coordinator, insurance/admission desk)", "sub-st-005", None),
@@ -50,6 +51,9 @@ USERS = {
     "error": ("BAD: provider returns access_denied", "sub-st-012", "error"),
     "azp-only": ("BAD: audience is another client, azp names this one", "sub-st-012", "azp_only"),
 }
+
+
+PERSONS = {}      # user key -> employee number: which human an account belongs to. Two accounts may share one.
 
 
 class Provider:
@@ -78,6 +82,8 @@ class Provider:
         now = int(time.time())
         claims = {"iss": self.issuer, "sub": sub, "aud": self.client_id, "iat": now, "exp": now + 600, "auth_time": now,
                   "nonce": nonce, "email": f"{user_key}@staff.test.invalid", "name": _label}
+        if user_key in PERSONS:
+            claims["employee_number"] = PERSONS[user_key]
         key = self.key
         if bad == "expired":
             claims.update(iat=now - 7200, exp=now - 3600)
@@ -171,10 +177,31 @@ def make_handler(p: Provider):
     return Handler
 
 
+class LoopbackServer(ThreadingHTTPServer):
+    """Answers on ::1 as well as 127.0.0.1, still only on this computer. The issuer is http://localhost:<port>, and Python on Windows tries ::1 first:
+    without an answer there every single request to the provider waited 2 seconds."""
+    twin = None
+
+    def serve_forever(self, poll_interval=0.5):
+        class V6(ThreadingHTTPServer):
+            address_family = socket.AF_INET6
+        try:
+            self.twin = V6(("::1", self.server_port), self.RequestHandlerClass)
+            threading.Thread(target=self.twin.serve_forever, daemon=True).start()
+        except OSError:                                   # a computer without IPv6 does not try it first either
+            self.twin = None
+        super().serve_forever(poll_interval)
+
+    def shutdown(self):
+        if self.twin:
+            self.twin.shutdown()
+            self.twin.server_close()
+        super().shutdown()
+
+
 def serve(port, client_id, client_secret, redirect_uris):
     p = Provider(port, client_id, client_secret, redirect_uris)
-    server = ThreadingHTTPServer(("127.0.0.1", port), make_handler(p))
-    return p, server
+    return p, LoopbackServer(("127.0.0.1", port), make_handler(p))
 
 
 def main(argv=None):

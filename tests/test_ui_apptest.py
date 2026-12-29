@@ -106,7 +106,7 @@ class UiAppTest(unittest.TestCase):
         staff.run()
         self.assertFalse(staff.exception)
         self.assertEqual(len(staff.metric), 5)
-        self.assertEqual(len(staff.sidebar.radio(key="nav").options), 9)      # eight sections (roster, insights, operations, configuration) + the demo codes panel
+        self.assertEqual(len(staff.sidebar.radio(key="nav").options), 10)     # nine sections (patients, roster, insights, operations, configuration) + the demo codes panel
 
     def test_patient_chat_round_trip_english_and_hindi(self):
         self.chat("What is my insurance status?")
@@ -167,6 +167,34 @@ class UiAppTest(unittest.TestCase):
         staff.run()
         self.assertTrue(any("Doctor review queue" in m.value for m in staff.markdown))
 
+    def test_a_doctor_records_a_prescription_in_the_staff_console_and_the_patient_sees_it(self):
+        from asknone_hospital.storage import Store
+        doc = AppTest.from_file(str(ROOT / "app.py"), default_timeout=60)
+        doc.session_state["view"] = "app"
+        doc.session_state["nav"] = "🧑‍⚕️ Staff console"
+        doc.session_state["staff_token"] = mint_staff_token("ST-009")        # Dr. Arjun Menon (demo)
+        doc.run()
+        self.assertFalse(doc.exception, [e.value for e in doc.exception])
+        self.assertTrue(any("Prescriptions (doctor-recorded" in m.value for m in doc.markdown))
+        pick = doc.selectbox(key="rx_patient")
+        pick.set_value([o for o in pick.options if "PT-1001" in o][0]).run()
+        doc.text_input(key="rx_medicine").set_value("Pantoprazole 40 mg")
+        doc.text_area(key="rx_instructions").set_value("1 tablet before breakfast for 14 days (demo)")
+        doc.button(key="rx_add").click().run()
+        self.assertFalse(doc.exception, [e.value for e in doc.exception])
+        rows = Store().list_prescriptions("PT-1001")
+        self.assertIn(("Pantoprazole 40 mg", "ST-009"), [(r["medicine"], r["prescribed_by"]) for r in rows])
+        self.chat("what are the medicines prescribed by the doctor for me")          # self.at is signed in as PT-1001
+        self.assertIn("1 tablet before breakfast for 14 days (demo)", self.bodies())
+        rx = [r for r in rows if r["medicine"] == "Pantoprazole 40 mg"][0]
+        doc.button(key=f"rx_stop_{rx['id']}").click().run()
+        self.assertEqual([r["status"] for r in Store().list_prescriptions("PT-1001") if r["id"] == rx["id"]], ["STOPPED"])
+
+    def test_a_supervisor_sees_no_prescription_form(self):
+        staff = self.staff_app()
+        self.assertFalse([b for b in staff.button if b.key == "rx_add"])
+        self.assertTrue(any("Only a signed-in doctor can record prescriptions" in i.value for i in staff.info))
+
     def test_all_sections_render_for_every_patient(self):
         for i, pid in enumerate(PATIENTS):
             self.pick(i)
@@ -212,8 +240,8 @@ class UiAppTest(unittest.TestCase):
         self.assertEqual(self.at.session_state["conversation_patient_id"], "PT-1002")    # nothing of the previous session carried over
         self.chat("What is my insurance status?")
         self.assertNotIn("SECRET-ALPHA", self.bodies())
-        self.pick(0)               # back: the thread holds an open request, so it is reopened, never replaced (conversation_to_open) ...
-        self.assertIn("SECRET-ALPHA", self.bodies())
+        self.pick(0)               # back: every session starts fresh (owner, 23 Dec 2026), even with an open request ...
+        self.assertNotIn("SECRET-ALPHA", self.bodies())
         from asknone_hospital.storage import Store
         store = Store()            # ... and Aditi's earlier thread is intact in storage, only under her own record
         with store.connect(False) as con:
@@ -238,12 +266,12 @@ class UiAppTest(unittest.TestCase):
         self.assertTrue([b for b in self.at.button if (b.key or "").startswith("chip_")])        # AI still active: suggestions offered
         self.staff_click("accept_")
         md = self.markdown()
-        self.assertIn("Rahul Verma (demo) has joined the conversation", md)      # the signed-in staff member (ADR-009), not a typed name
+        self.assertIn("Harish Bhatt (demo) has joined the conversation", md)      # the signed-in staff member (ADR-009), not a typed name
         self.assertIn("AskNone is paused", md)
         self.assertFalse([b for b in self.at.button if (b.key or "").startswith("chip_")])       # a person owns it: no AI suggestions
         self.staff_reply("Hello from the desk.")
         self.assertIn("Hello from the desk.", self.bodies())
-        self.assertIn("<b>Rahul Verma (demo)</b>", self.bodies())                                   # staff author shown on the message
+        self.assertIn("<b>Harish Bhatt (demo)</b>", self.bodies())                                   # staff author shown on the message
         self.staff_click("return_")
         self.assertIn("back with AskNone", self.markdown())
         self.assertIn("AI coordination active", self.markdown())
@@ -317,7 +345,7 @@ class UiAppTest(unittest.TestCase):
         md = " ".join(m.value for m in self.at.markdown if "<style>" not in m.value)
         self.assertIn("an-glass-greeting", md)
         self.assertIn("Hey! Aditi", md)
-        self.assertIn("How can I help you today?", md)
+        self.assertIn("How can I help", md)                          # the assistant's own greeting opens the new session
         for detail in ("an-ident", "an-composer-note", "an-status"):
             self.assertNotIn(detail, md)
         self.assertEqual(len(self.at.chat_input), 1)

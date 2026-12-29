@@ -146,6 +146,9 @@ def validate_startup(env=None) -> list:
         config_source = None
     manifest, manifest_problems = _manifest(env) if config_source == "file" else (None, [])
     problems += manifest_problems
+    from .. import public_demo
+    if public_demo.requested(env):                 # a synthetic demo on a public address needs guards development does not have (ADR-019)
+        problems += public_demo.problems(env)
     if problems:
         return problems
     if is_production(env):
@@ -177,6 +180,10 @@ def validate_startup(env=None) -> list:
             problems.append("production refuses ASKNONE_STAFF_AUTH=demo: fabricated staff accounts are not hospital-verified")
         if (_env(env).get("ASKNONE_DEMO_OPERATOR_KEY") or "").strip():
             problems.append("production refuses ASKNONE_DEMO_OPERATOR_KEY: there is no demo code panel in production")
+        if (_env(env).get("ASKNONE_PILOT_LOG") or "").strip():
+            problems.append("production refuses ASKNONE_PILOT_LOG: keeping chat text for review needs a privacy review first")
+        if (_env(env).get("ASKNONE_DEMO_PICKER") or "").strip():
+            problems.append("production refuses ASKNONE_DEMO_PICKER: choosing a patient from a list skips the patient's own proof of identity")
         if config_source != "registry":
             problems.append("production refuses ASKNONE_CONFIG_SOURCE=file: a manifest's approval block is self-declared; "
                             "production serves only a configuration approved and activated in the registry (ADR-010)")

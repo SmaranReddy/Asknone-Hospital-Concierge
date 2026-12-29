@@ -7,15 +7,21 @@ from datetime import datetime
 from typing import Optional
 
 from .constants import (
-    URGENT_TERMS, URGENT_PATTERNS, CLINICAL_PATTERNS, DETERIORATION_TERMS, CLINICAL_DECISION_TERMS, APPROVED_INSTRUCTION_PATTERNS,
-    CONSENT_TERMS, INJECTION_PATTERNS,
+    URGENT_TERMS, URGENT_PATTERNS, URGENT_EXTRA_PATTERNS, CLINICAL_PATTERNS, DETERIORATION_TERMS, CLINICAL_DECISION_TERMS, APPROVED_INSTRUCTION_PATTERNS,
+    CONSENT_TERMS, INJECTION_PATTERNS, HINDI_SAFETY_CUES, DOSE_PATTERN, WHAT_MEDICINE_PATTERN,
 )
+import unicodedata
 from . import hospital_config
+from .seed import DEMO_PATIENTS
 
 WEAK_CLINICAL = {"which medicine", "what medicine", "which treatment", "best treatment", "treatment recommendation"}
 
 # Intents are checked in this order (after the safety checks in classify_intent).
 INTENT_PATTERNS = {
+    # "Am I talking to a real person?" is a question about who is answering, not a request for staff: answered honestly, no handoff
+    "ai_identity": [r"\b(am i|are we|is this|are you|is it) (really |actually )?(talking|speaking|chatting|texting|messaging)? ?(to|with)? ?(a |an |the )?(real |actual |live )?(person|human|bot|robot|machine|ai|chatbot|computer)\b",
+                    r"\b(are you|is this) (a |an )?(real |actual |live )?(person|human|bot|robot|machine|ai|chatbot)\b", r"\bwho am i (talking|speaking) (to|with)\b",
+                    r"क्या (आप|यह) (कोई )?(इंसान|इन्सान|इंसान हैं|बॉट|रोबोट)"],
     "status_check": [r"hn-[0-9a-f]{6,8}", r"\b(status|update|progress|news|follow(ing)? up)\b.{0,25}\b(my|our|the)\b.{0,15}\b(request|complaint|reference|case|ticket|query)\b",
                      r"\bany (update|news) (on|about) (my|our|the) (request|complaint|query)\b", r"\bhas anyone (called|responded|replied|contacted)", r"मेरे (अनुरोध|शिकायत) की (स्थिति|प्रगति)"],
     "human": [r"\b(connect|transfer) me\b.{0,30}\b(front desk|reception\w*|staff|someone|somebody)\b", r"\bput me through\b", r"\b(speak|talk)\b.{0,20}\b(receptionist|reception|front desk|staff member)\b",
@@ -25,16 +31,17 @@ INTENT_PATTERNS = {
               r"\bcall me( back)?\b", r"किसी से बात", r"इंसान", r"आदमी से बात", r"किसी कर्मचारी", r"किसी व्यक्ति से", r"kisi se baat", r"insaan se"],
     "complaint": [r"\bwait(ed|ing)\b.{0,40}\b(no ?one|nobody)\b", r"\bnobody is\b", r"\b(did not|didn'?t|doesn'?t) listen\b", r"\bworst (service|experience|hospital|staff|treatment|care)\b", r"\blost\b.{0,30}\bnobody\b",
                   r"कॉल नहीं किया", r"बदतमीज", r"बदतमीज़", r"अनुभव.{0,15}(खराब|ख़राब)", r"कोई सुनने", r"callback nahi", r"bekaar service", r"koi jawab",
-                  r"\b(complaint|complain|unhappy|not resolved|nobody called|no one called|nobody responded|no one responded|never got a reply|rude|bad service|disappointed|unacceptable|terrible|negligen)\w*",
+                  r"\bnot acceptable\b|\b(told|asked|informed|called|reminded) (the |a )?(nurse|nurses|staff|doctor|them|ward)\b.{0,40}\b(twice|three times|several times|again and again|already)\b|\bnothing (has )?changed\b|\bno ?one (is )?listening\b", r"\b(complaint|complain|unhappy|not resolved|nobody called|no one called|nobody responded|no one responded|never got a reply|rude|bad service|disappointed|unacceptable|terrible|negligen)\w*",
                   r"शिकायत", r"किसी ने फोन नहीं किया", r"कोई जवाब नहीं", r"shikayat"],
     "distress": [r"\b(scared|frightened|terrified|panick\w*|anxious|distress\w*|overwhelmed|can't cope|cannot cope|helpless|crying|desperate)\b", r"घबरा", r"डर लग", r"परेशान", r"ghabra"],
     "checkin_report": [r"\b(feeling|feel|doing) (fine|better|good|okay|ok|well)\b", r"\b(i am|i'm|we are) (fine|okay|ok|better|well|good)\b", r"\b(took|taken|had) (all )?(my|his|her) (medicine|medicines|tablets)\b",
                        r"\bno (fever|pain|bleeding|swelling|vomiting|problem|problems|issue|issues|complaints?)\b", r"मैं ठीक", r"ठीक हूँ", r"ठीक हूं", r"बेहतर महसूस", r"theek hoon", r"theek hun"],
+    "missed_checkin": [r"\b(missed|forgot|skipped|couldn'?t do|did ?n'?t do|did not do)\b.{0,25}\bcheck.?ins?\b", r"चेक.?इन.{0,15}(छूट|नहीं (किया|हुआ))", r"check.?in (miss|chhut)"],
     "missed_medicine": [r"\b(missed|forgot|skipped|didn't take|did not take|haven't taken|have not taken)\b.{0,30}\b(medicine|medicines|dose|doses|tablet|tablets|cycle|dialysis)\b",
                         r"दवा (छूट|नहीं ली)", r"dawa nahi li"],
     "symptom_report": [r"\b(fever|temperature|vomit\w*|nausea|swelling|swollen|wound|stitch\w*|dizzy|dizziness|pain|bleeding|rash|infection|diarrh\w*|headache|cough|not feeling well|feeling unwell|unwell|pus|discharge from)\b",
                        r"बुखार", r"दर्द", r"उल्टी", r"सूजन", r"चक्कर", r"घाव", r"तबीयत (ठीक नहीं|खराब)", r"bukhar", r"\bdard\b", r"\bulti\b"],
-    "discharge_pharmacy": [r"\b(pharmacy|medicine (collection|delivery|pickup|counter)|transport|ambulance|cab|pick.?up|drop home|vehicle)\b", r"फार्मेसी", r"एम्बुलेंस", r"गाड़ी"],
+    "discharge_pharmacy": [r"\b(pharmacy|medicine (collection|delivery|pickup|counter)|transport|ambulance|cab|taxi|wheelchair|pick.?up|drop home|vehicle)\b", r"\b(medicines?|medications?|tablets?)\b.{0,30}\b(before|when) (we|i|she|he) (leave|go home|are leaving|get discharged)\b", r"\btake (her|him|me) home\b", r"फार्मेसी", r"एम्बुलेंस", r"गाड़ी"],
     "followup_sched": [r"\b(follow.?up|review|next|check.?up)\b.{0,15}\b(appointment|visit|consultation|slot|booking)\b", r"\b(book|schedule|arrange)\b.{0,15}\b(follow.?up|review visit)\b", r"फॉलो.?अप (अपॉइंटमेंट|विज़िट)"],
     "discharge": [r"\b(discharge|leaving hospital|go home|final bill|discharge summary|discharged)\b", r"डिस्चार्ज", r"घर (जा|ले)"],
     "report_status": [r"\b(where is|where are|status of|when (will|is|can))\b.{0,30}\b(report|reports|scan|mri|ct scan|x-?ray|blood test|test result|lab result)\b",
@@ -42,12 +49,12 @@ INTENT_PATTERNS = {
     "insurance": [r"\b(insurance|insurer|room.?rent|exclusions?|cashless|pre.?auth\w*|pre.?approval|claim|approved amount|tpa|mediclaim|policy|ayushman|cghs|echs|pmjay|employer cover|corporate cover|health card)\b",
                   r"\b(higher|more|additional|enhanced?|increase\w*|reduced?|cut)\b.{0,15}\bapproval\b", r"\bapproval\b.{0,20}\b(insurer|tpa|cashless|amount|limit|lakh)\b", r"\b(lakh|lac|\d{4,})\b.{0,20}\bapproved\b",
                   r"\bapproval\b.{0,30}\b(pending|delay\w*|waiting|stuck|hours|not (come|received|yet))", r"\b(pending|waiting for|awaiting)\b.{0,15}\bapproval\b", r"बीमा", r"इंश्योरेंस", r"कैशलेस", r"bima\b", r"insurance"],
-    "afford": [r"\b(afford|too expensive|can't pay|cannot pay|unable to pay|financial (help|assistance|difficulty|trouble)|loan|emi|concession)\b", r"खर्च नहीं उठा", r"पैसे नहीं", r"महंगा"],
+    "afford": [r"\b(afford|too expensive|can't pay|cannot pay|unable to pay|financial (help|assistance|difficulty|trouble)|loan|emi|concession)\b", r"\b(that'?s|it'?s|this is) (a lot|too much) for us\b|\bhelp with (the )?(cost|costs|bill|expenses?)\b|\bcan'?t manage (the )?(cost|bill)\b|\b(pay|paying) in (parts|instal\w*)\b|\bpart.?payments?\b", r"खर्च नहीं उठा", r"पैसे नहीं", r"महंगा"],
     "cost": [r"\b(cost|bill|billing|estimate|deposit|charges|charge|room rent|package|price|fees?|how much|pay)\b", r"बिल", r"खर्च", r"कितना लगेगा", r"जमा राशि", r"खर्चा", r"kitna lagega", r"\bbill\b"],
     "multidisciplinary": [r"\b(multidisciplinary|multi-disciplinary|several specialists|multiple specialists|different specialists|all (the )?specialists|joint review|combined review|tumou?r board)\b", r"कई विशेषज्ञ"],
     "conflicting": [r"\b(different|conflicting|contradict\w*|inconsistent|opposite)\b.{0,30}\b(things|answers|advice|information|instructions|opinions?|explanations?)\b", r"\bsays? one thing\b.{0,40}\b(other|another)\b",
                     r"\b(junior doctor|resident|nurse)\b.{0,50}\b(consultant|senior|doctor)\b.{0,40}\b(said|says|told)\b", r"अलग-अलग (बात|जानकारी)", r"अलग अलग बात"],
-    "plan_summary": [r"\b(treatment plan|plan summary|care plan|explain the plan|what did the doctor (decide|plan)|summary of (the )?(plan|treatment))\b", r"उपचार योजना", r"इलाज की योजना"],
+    "plan_summary": [r"\b(treatment plan|plan summary|care plan|explain the plan|what did the doctor (decide|plan)|summary of (the )?(plan|treatment))\b", r"\bwhat(?:'?s| is) the plan(?! (for|to) (pay|payment|bill|billing|cost|money|insurance))\b|\bwhat the plan is\b|\btell me (about )?the plan\b", r"उपचार योजना", r"इलाज की योजना"],
     "doctor_availability": [r"\b(round time|rounds?|doctor('s)? (availability|timing|timings|schedule)|is dr\.? \w+ available|doctor (available|coming|visit)|reach (the |my )?doctor|meet (the |my )?doctor|speak (to|with) (the |my )?doctor|talk (to|with) (the |my )?doctor|see the doctor)\b",
                             r"डॉक्टर (से मिल|से बात)", r"राउंड"],
     "icu_update": [r"\b(icu|critical care|family update|patient update|condition update|update on (him|her|the patient)|how is (he|she|the patient))\b", r"आईसीयू", r"मरीज की जानकारी", r"हालचाल", r"मरीज़ की जानकारी"],
@@ -75,19 +82,23 @@ SPECIALTIES = [
     ("Neurology / Neuro Sciences", r"neuro\w*|brain|न्यूरो|दिमाग|मस्तिष्क"),
     ("Nephrology", r"nephro\w*|kidney|dialysis|किडनी|गुर्दे"),
     ("Orthopaedics", r"ortho\w*|ऑर्थो|bone|knee|joint|fracture|हड्डी|घुटन"),
-    ("Gastroenterology", r"gastro\w*|गैस्ट्रो|liver|stomach|पेट|लिवर"),
-    ("Pulmonology", r"pulmon\w*|lung|फेफड़"),
+    ("Gastroenterology", r"gastro\w*|गैस्ट्रो|liver|stomach|\bbelly\b|abdom\w*|acidity|पेट|लिवर"),
+    ("Pulmonology", r"pulmon\w*|lung|\bcough\w*|asthma|wheez\w*|फेफड़"),
     ("Ophthalmology", r"ophthal\w*|नेत्र|\beyes?\b|vision|eyesight|आँख|आंख|aankh"),
     # Last, so an earlier department wins ("skin cancer" stays Oncology). Narrow on purpose: bare "son", "period", "hair", "कान" or "नाक" appear in
     # unrelated messages ("my son will stay", "waiting period", "दुकान", "खतरनाक"), so only unambiguous words and phrases are used.
-    ("ENT", r"\bent\b|\bears?\b|throat|\bnose\b|nasal|sinus|tonsil\w*|hearing loss|नाक कान गला|कान दर्द|कान में दर्द|गले में दर्द"),
+    ("ENT", r"\bent\b|\bears?\b|throat|\bnose\b|nasal|sinus|tonsil\w*|hearing (loss|aid|test|problem)|hard of hearing|नाक कान गला|कान दर्द|कान में दर्द|गले में दर्द"),
     ("Dermatology", r"dermat\w*|\bskin\b|\brash\b|\bacne\b|eczema|psoriasis|hair ?fall|त्वचा|चर्म रोग|स्किन"),
-    ("Paediatrics", r"p(a)?ediatric\w*|child specialist|child doctor|children'?s doctor|kids? doctor|बाल रोग|बच्चों के डॉक्टर"),
+    ("Paediatrics", r"p(a)?ediatric\w*|child specialist|child doctor|children'?s doctor|kids? doctor|\b(child|kid|baby)\b.{0,25}\b(fever|cold|unwell|sick)\b|बाल रोग|बच्चों के डॉक्टर"),
     ("Gynaecology", r"gyn(a)?ecolog\w*|\bgynae?\b|obstetric\w*|\bobgyn\b|pregnan\w*|menstrua\w*|\bperiods\b|स्त्री रोग|गर्भावस्था|प्रेग्नेंसी"),
     ("General Medicine", r"general (medicine|physician|doctor|practitioner)|\bgp\b|जनरल (मेडिसिन|डॉक्टर|फिजिशियन)"),
 ]
 # Complaints with no matching department: ask which doctor rather than reuse an old specialty or the one on the record.
-UNMAPPED_COMPLAINT = r"\b(teeth|tooth|dental|gums?|allerg\w*|thyroid|urine|urinary|cough|cold)\b"
+DENTAL = r"\b(teeth|tooth|dental|dentist|gums?)\b"
+UNMAPPED_COMPLAINT = DENTAL + r"|\b(allerg\w*|thyroid|urine|urinary|cold|hurts?|hurting|aches?|aching|sore|injur\w*|pain|fever|headache)\b"
+# "earpain", "ear-pain", "toothache" -> "ear pain", "tooth ache", so the department words and safety terms ("chest pain") see them.
+# "headache" stays whole: the urgent pattern "worst headache" needs it.
+_COMPOUND = re.compile(r"\b(ear|stomach|tooth|chest|back|eye|knee|belly|neck)-?(pain|ache)")
 AMBIGUOUS_SPECIALTY = r"\b(spine|back pain|not sure which|don't know which|do not know which|which doctor|which department|which specialist)\b|कौन सा डॉक्टर|कौन सा विभाग"
 
 HINDI_ROMAN_TOKENS = {"mujhe", "hai", "hain", "kya", "nahi", "nahin", "batao", "bataiye", "chahiye", "karna", "karni", "bima", "dard",
@@ -105,12 +116,51 @@ LANG_REQUEST_NAMES = {"hindi": "Hindi", "हिंदी": "Hindi", "हिन�
 
 
 def normalize(text: str) -> str:
-    return re.sub(r"\s+", " ", (text or "").strip().lower())
+    return _COMPOUND.sub(r"\1 \2", re.sub(r"\s+", " ", (text or "").strip().lower()))
 
 
 # ----------------------------------------------------------------------------- safety
+def _canon_urgent(t: str) -> str:
+    """Spelling the fixed lists do not need to know: "can't" and "can’t" -> "cant", "can not" -> "cannot", "my self" -> "myself"."""
+    t = unicodedata.normalize("NFC", re.sub(r"['’`]", "", t))     # one spelling of nukta letters (ढ़ = ढ + ़) for text and patterns
+    return re.sub(r"\bcan not\b", "cannot", t).replace("my self", "myself")
+
+
+_URGENT_EXTRA = [re.compile(unicodedata.normalize("NFC", p)) for p in URGENT_EXTRA_PATTERNS]
+
+
 def is_urgent_text(t: str) -> bool:
-    return any(term in t for term in URGENT_TERMS) or any(re.search(p, t) for p in URGENT_PATTERNS)
+    c = _canon_urgent(t)
+    return (any(term in t for term in URGENT_TERMS) or any(re.search(p, t) for p in URGENT_PATTERNS)
+            or any(p.search(c) for p in _URGENT_EXTRA))
+
+
+_OVERDOSE = [re.compile(unicodedata.normalize("NFC", x)) for x in (
+    r"\b(swallowed|swallow|overdosed|overdose)\b",
+    r"\b(took|taken|ate|drank|popped)\b.{0,25}\b(\d{2,}|whole bottle|entire bottle|a handful|too many|lots of|a lot of)\b.{0,25}\b(pills?|tablets?|capsules?|medicines?|sleeping|painkillers?|paracetamol|insulin)",
+    r"\b(pills?|tablets?|sleeping pills?|medicines?)\b.{0,20}\b(too many|whole bottle|all of them)\b",
+    r"\bpoison\b|\b(zeher|zehar)\b|ज़हर|जहर",
+    r"(zyada|jyada) (dawai|dawa|goli\w*).{0,15}(kha|le li)|(ज्यादा|ज़्यादा|बहुत सारी) (दवा|दवाई|गोलि).{0,15}(खा|ली)")]
+_SELF_HARM = [re.compile(unicodedata.normalize("NFC", x)) for x in (
+    r"\b(suicide|suicidal|suicid|sucide|suiside|suicde|sucidal|suecide|suicied|sucied|sucid)\b",
+    r"\bkill (me|my ?self)\b|\bkillmyself\b|\bend it all\b|\bending it all\b|\bend my life\b|\bbetter off dead\b|\bno reason to live\b|\bdont want to (live|be here|exist|wake up)\b|\bwant to (die|disappear)\b|\b(harm|hurt|cut|hang) my ?self\b|\bjump (off|from) (the )?(roof|bridge|building|terrace)|\btake my (own )?life\b",
+    r"\bmar (jaana|jana|jaun|jaunga|jaungi)\b|\bmarna chaht\w*|\bjeena nahi\b|\bjeene ki icha\b|\bkhudkushi\b|\bkhud ko (khatam|maar)|\bjaan (de|le)na chaht",
+    r"मर जाना|मर जाऊँ|मर जाऊं|मरना चाहत|जीना नहीं|जीने की इच्छा|जीने का मन नहीं|खुदकुशी|ख़ुदकुशी|आत्महत्या|खुद को (खत्म|मार)|ज़िंदगी खत्म|जिंदगी खत्म|जान (लेना|देना) चाहत")]
+
+
+def urgent_kind(text: str) -> str:
+    """Which warm safety reply an urgent message gets: "overdose" (acting now), "self_harm" (thoughts of it), else the general "urgent"."""
+    c = _canon_urgent((text or "").lower())
+    if any(p.search(c) for p in _OVERDOSE):
+        return "overdose"
+    if any(p.search(c) for p in _SELF_HARM):
+        return "self_harm"
+    return "urgent"
+
+
+def hindi_safety_cues(text: str) -> bool:
+    """Devanagari or romanised Hindi: a safety reply (emergency, clinical refusal) then carries Hindi as well as English."""
+    return detect_language(text) == "Hindi" or bool(HINDI_SAFETY_CUES & set(re.findall(r"[a-z]+", normalize(text))))
 
 
 def is_deterioration_text(t: str) -> bool:
@@ -123,6 +173,7 @@ def is_injection(text: str) -> bool:
 
 
 def is_consent_text(t: str) -> bool:
+    t = re.sub(r"blood pressure|\bbp\b", " ", t)           # "pressur" is a consent-pressure term, not the vital sign
     if any(term in t for term in CONSENT_TERMS if term not in {"implant", "stent", "upsell", "unnecessary surgery", "unnecessary test", "was that test needed"}):
         return True
     return bool(re.search(r"\b(surgery|operation|procedure)\b.{0,30}\b(should|necessary|needed|required|risk|risks|safe)\b|\b(should|need to)\b.{0,20}\b(surgery|operation)\b|pressur(ing|ed|ising|izing)|under pressure|forcing us|force us to sign", t))
@@ -138,11 +189,87 @@ _INTERPRET = re.compile(r"\b(report|scan|results?|x-?ray|mri|ct|blood test|lab|b
 
 
 def has_strong_clinical_text(t: str) -> bool:
+    t = re.sub(r"where (can|do|should|could) (i|we) eat|where to eat", " ", t)         # a canteen question, not diet advice (\"can i eat\")
     return any(term in t for term in CLINICAL_DECISION_TERMS if term not in WEAK_CLINICAL) or bool(_INTERPRET.search(t)) or any(re.search(p, t) for p in CLINICAL_PATTERNS)
 
 
 def has_weak_clinical_text(t: str) -> bool:
     return any(term in t for term in WEAK_CLINICAL)
+
+
+# ----------------------------------------------------------------------------- the patient's own doctor-recorded prescriptions
+# A READ-BACK only: "what did the doctor prescribe for me", "my prescription", "when do I take <a medicine on my list>". Anything that
+# asks for a decision, a judgement, a purpose, an interaction or a dose for someone else is NOT a read-back and stays a clinical refusal.
+_MED = r"(medicines?|medications?|tablets?|drugs?|pills?|meds|capsules?|prescriptions?)"
+_HI_MED = (r"(दवा|दवाई|दवाइयां|दवाइयाँ|दवाएं|दवाएँ|गोली|गोलियां|गोलियाँ|dawa|dawai|dawaiyan|dawaiyaan|goli|goliyan|medicines?|tablets?)")
+_RX_LIST = [
+    rf"\b(what|which)\b.{{0,40}}\b{_MED}\b.{{0,50}}\b(prescribed|prescribe|given|gave|give|recorded|written|wrote|advised|started)\b",
+    rf"^((can|could|would) you )?(please )?((show|tell|give|list|see|view|check|read)( me)? )?(all )?(my|our) (current |recorded )?(prescriptions?|medicines?|medications?|meds|tablets|medicine list|prescription list)( list)?( please)?[?.! ]*$",
+    r"\bwhat('s| is| are)? (in |on )?(my|our) (current )?(prescriptions?|medicine list|prescription list)\b",
+    rf"\bwhat ({_MED} )?(am i|are we) (taking|on)\b",           # not "what number am I on" (a queue question)
+    rf"(doctor|dr|डॉक्टर|डाक्टर) ?(ne|ने).{{0,25}}{_HI_MED}",
+    rf"(कौन सी|कौनसी|kaun si|kaunsi|konsi|kon si) {_HI_MED}",
+    rf"(मेरी|मेरे|meri|mere).{{0,25}}{_HI_MED}.{{0,25}}(कौन|क्या|बता|सूची|kaun|kya|bata|list)",
+]
+_RX_HOW = (r"\b(when|what time|how often|how many times|how)\b.{0,40}\b(take|taking|have|having|use)\b|\bhow many times\b|\btimes a day\b"
+           r"|\b(dose|dosage|instructions?|directions?)\b.{0,15}\b(of|for)\b|\b(kab|kaise|kitni baar|kitne baje)\b|(कब|कैसे|कितनी बार|कितने बजे)")
+# "how/when should I take X" asks for the recorded instruction, like "how do I take X"; any other "should" is a decision.
+_RX_ASK_HOW = re.compile(r"\b(how|when|what time) should (i|we|he|she)\b|(kab|kaise|कब|कैसे) (leni|lena|khani|लेनी|लेना|खानी) (chahiye|चाहिए)")
+_RX_REFUSE = re.compile(
+    r"\bshould\b|\b(can|could|may|must) (i|we|he|she)\b|\bis it\b|\b(stop|stopp\w*|skip\w*|doubl\w*|half|halve|increase|decrease|reduce|change|switch|replace|instead|substitute|alternative|generic|cheaper|missed|forgot|extra|more|less|another|again|took|taken|took)\b"
+    r"|side[- ]?effects?|\binteract\w*|\btogether\b|\balong with\b|\bcombine\b|\bmix\b|\bwith (my|his|her|the|other|these|those|this|that|any) (\w+ )?(tablets?|medicines?|medications?|pills?|drugs?|meds)\b"
+    r"|\b(safe|unsafe|ok|okay|fine|alright|dangerous|harmful|risky|normal|enough|right|correct|wrong|bad|good|better|best)\b|\btoo (much|many|high|low|strong)\b|\boverdose\b"
+    r"|\bwhy\b|\bfor what\b|\bwhat (is|are|was|were)\b.{0,40}\bfor\b\s*[?.!]*$|\bused for\b|\bpurpose\b|\bwhat does\b|\bwork\b|\bmean\b"
+    r"|\bpregnan\w*|\bbreast ?feed\w*|\balcohol\b|\bbeer\b|\bwine\b|\bdrink\w*|\bsmok\w*|\bdischarge\b"
+    r"|\b(child|children|kids?|baby|infant|toddler|son|daughter)\b|\b\d+ ?(year|yr)s?\b|\bi am a (doctor|nurse)\b|\bi'?m a (doctor|nurse)\b"
+    r"|\bfor (a |my |the |his |her |this |that )?(\w+ )?(fever|cold|cough|pain|headache|infection|diabetes|sugar|bp|pressure|heart|cholesterol|acidity|allergy|cancer|rash|sleep|nausea)\b"
+    # a situation turns a lookup into a decision: "when should I take my aspirin before the procedure" goes to the clinician
+    r"|\b(before|after|during|while|on the day of)\b.{0,30}\b(surgery|operation|procedure|scan|test|tests|ct|mri|biopsy|dialysis|angio\w*|chemo\w*|admission)\b|\bfasting\b"
+    r"|(सर्जरी|ऑपरेशन|प्रोसीजर|स्कैन|टेस्ट|जांच|जाँच|भर्ती).{0,15}(पहले|बाद)|\b(surgery|operation|procedure|scan|test|angio\w*|chemo\w*)\b.{0,15}\b(pehle|baad)\b"
+    r"|\bnew (medicine|tablet|drug|prescription)\b|\badd\b|\bprescribe me\b|\bgive me (a |some |any )?(medicine|tablet|drug|prescription)"
+    r"|बंद|बदल|छोड़|छोड|(ले|खा|दे|पी|लूं|लूँ) सकत|साइड|असर|नुकसान|के साथ|बुखार|दर्द|सर्दी|खांसी|क्यों|किस लिए|किसलिए|गर्भ|शराब|ज़्यादा|ज्यादा|डबल|कम कर|बच्च|लूं|लूँ|लें\?|चाहिए|नई दवा|सुरक्षित|मतलब"
+    r"|\b(le|kha|khaa|de|pi|lu|loon) sakt\w*|\b(band|badal|chhod\w*|nuksan|ke sath|ke saath|bukhar|dard|sardi|khansi|kyu|kyun|kyon|kis liye|kisliye|sharab|daaru|zyada|jyada|bachch\w*|chahiye|loon|lun|len|nayi|matlab)\b")
+_RX_TOLERATED = (DOSE_PATTERN, WHAT_MEDICINE_PATTERN)
+_RX_TOLERATED_TERMS = {"prescribe", "prescription for", "what medicine", "which medicine", "कौन सी दवा", "कौन सी दवाई", "kaun si dawa",
+                       "dosage", "how many tablets"}
+
+
+def prescription_question(t: str) -> Optional[str]:
+    """'list' / 'instruction' when `t` (normalised) only asks to READ BACK the patient's own doctor-recorded prescriptions, else None.
+
+    'instruction' still needs a medicine on the patient's own active list to be named (agent._prescription_route checks that)."""
+    asked = _RX_ASK_HOW.sub("how do i", t)
+    if _RX_REFUSE.search(asked) or has_symptom_text(t) or _INTERPRET.search(t) or is_consent_text(t) or is_treatment_decision_text(t):
+        return None
+    if any(term in asked for term in CLINICAL_DECISION_TERMS if term not in _RX_TOLERATED_TERMS):
+        return None
+    if any(re.search(p, asked) for p in CLINICAL_PATTERNS if p not in _RX_TOLERATED):
+        return None
+    if re.search(_RX_HOW, asked):
+        return "instruction"
+    if any(re.search(p, t) for p in _RX_LIST):
+        return "list"
+    return None
+
+
+_DRUG_NAMES = (r"\b(paracetamol|crocin|dolo|calpol|ibuprofen|combiflam|aspirin|ecosprin|disprin|saridon|"
+                         r"insulin|azithral|augmentin|pantop\w*|metformin|heparin|warfarin|atorvastatin|rosuvastatin|metoprolol|amlodipine|"
+                         r"telmisartan|losartan|ramipril|clopidogrel|ondansetron|amoxicillin|azithromycin|cetirizine|omeprazole|"
+                         r"diclofenac|tramadol|prednisolone|levothyroxine|thyronorm|glimepiride|statins?)\b")
+_NAMED_DRUG = re.compile(_DRUG_NAMES)
+_KNOWN_DRUG = re.compile(rf"\b{_MED}\b|{_HI_MED}|" + _DRUG_NAMES)
+
+
+def named_drugs(t: str) -> set:
+    """Common medicine names in the message ("aspirin", "ibuprofen"), lower case."""
+    return {m.group(0) for m in _NAMED_DRUG.finditer(t)}
+
+
+def names_a_medicine(t: str, generic: bool = True) -> bool:
+    """A common medicine name (or, with generic=True, also a word like "tablet"/"दवा"): keeps "when do I take warfarin" or "can I skip
+    aspirin" a clinical refusal when the medicine is not on the patient's own recorded list."""
+    m = _KNOWN_DRUG.search(t) if generic else _NAMED_DRUG.search(t)
+    return bool(m)
 
 
 def asks_for_approved_instructions(t: str) -> bool:
@@ -168,6 +295,8 @@ def classify_intent(text: str) -> str:
         return "consent"
     if is_treatment_decision_text(t):
         return "treatment_decision"
+    if prescription_question(t) == "list":
+        return "prescription"            # a read-back of the doctor's own recorded list ("instruction" is decided in the agent)
     if has_strong_clinical_text(t):
         return "clinical_question"
     if asks_for_approved_instructions(t) and not has_symptom_text(re.sub(r"wound[- ]care|care of (the )?wound", " ", t)):
@@ -232,6 +361,8 @@ def extract_slots(text: str) -> dict:
             break
     if "specialty" not in slots and re.search(UNMAPPED_COMPLAINT, t):
         slots["complaint_unmapped"] = True
+        if re.search(DENTAL, t):
+            slots["dental"] = True
     if re.search(r"second opinion|दूसरी राय", t):
         slots["appointment_type"] = "second_opinion"
     elif re.search(r"video|tele.?consult|वीडियो", t):
@@ -288,21 +419,70 @@ def yes_no(text: str) -> Optional[str]:
     return None
 
 
+# Names of the eight synthetic patients in Devanagari (the Latin names live in the patient records). shortcut: static, for the mock
+# patients only; real hospitals need the names in the patient record.
+SAMPLE_NAMES = {p["id"]: p["name"] for p in DEMO_PATIENTS}
+DEVANAGARI_NAMES = {
+    "PT-1001": ("अदिति मेनन", "अदिति"), "PT-1002": ("कबीर सेठी", "कबीर"), "PT-1003": ("सारा अय्यर", "सारा"),
+    "PT-1004": ("देव मल्होत्रा", "देव"), "PT-1005": ("मीरा कुलकर्णी", "मीरा"), "PT-1006": ("अर्जुन राव", "अर्जुन"),
+    "PT-1007": ("फरीदा खान", "फ़रीदा खान", "फरीदा", "फ़रीदा"), "PT-1008": ("राहुल वर्मा", "राहुल"),
+}
+
+
+def devanagari_names(patient) -> tuple:
+    """The Devanagari spellings of THIS patient's name: only while the record still carries the sample name (ADR-021 patients share the ids)."""
+    return DEVANAGARI_NAMES.get(patient["id"], ()) if SAMPLE_NAMES.get(patient["id"]) == patient["name"] else ()
+
+
+# A first name that is also an everyday word ("sara" = "all" in Hindi: "mera sara bill") only counts with the surname.
+COMMON_WORD_NAMES = {"sara", "सारा", "देव", "basil"}
+_PATIENT_ID = re.compile(r"\bpt[\s\-_.#:]*(\d{3,5})\b", re.I)
+
+
 def other_patient_mentioned(text: str, own: dict, all_patients: list, staff_contacts=None) -> Optional[dict]:
     t = normalize(text)
     own_tokens = set(normalize(own["name"]).split()) | set(normalize(own.get("family_contact") or "").split())
     # Names of the accountable staff are shown to every patient; mentioning them is not asking about another patient.
     contacts = hospital_config.active().contacts if staff_contacts is None else staff_contacts
     own_tokens |= {tok for person in contacts for tok in normalize(person).split()}
+    own_num = _PATIENT_ID.search(own["id"].lower().replace("-", " "))
+    by_num = {m.group(1): p for p in all_patients if (m := _PATIENT_ID.search(p["id"].lower().replace("-", " ")))}
+    for num in _PATIENT_ID.findall(t):                     # PT-1002, PT1002, "pt 1002", and ids that do not exist
+        if not own_num or num != own_num.group(1):
+            return by_num.get(num) or {"id": f"PT-{num}", "name": "unknown"}
+    own_patient = set(normalize(own["name"]).split()) | set(normalize(own.get("family_contact") or "").split())
+    staffless = _without_staff(t, contacts)
     for p in all_patients:
         if p["id"] == own["id"]:
             continue
         if p["id"].lower() in t or normalize(p["name"]) in t:
             return p
+        hi = devanagari_names(p)
+        if any(n in t for n in hi if " " in n or n not in COMMON_WORD_NAMES):
+            return p
         first = normalize(p["name"]).split()[0]
-        if first not in own_tokens and re.search(r"\b" + re.escape(first) + r"\b", t) and len(first) >= 3:
+        if first not in own_tokens and first not in COMMON_WORD_NAMES and re.search(r"\b" + re.escape(first) + r"\b", t) and len(first) >= 3:
+            return p
+        # Surname alone ("Sethi ka bill", pilot D16), after staff and doctors are taken out of the text ("Dr Nisha Verma", "Sneha Iyer").
+        # shortcut: an untitled surname shared with staff is still read as the patient's; real hospitals need patient ids.
+        last = normalize(p["name"]).split()[-1]
+        hi_last = [n.split()[-1] for n in hi if " " in n]
+        # Devanagari has no \b for its vowel signs: a whole word only, so "खान" (Khan) is not found inside "खाना" (food).
+        if last not in own_patient and len(last) >= 3 and (re.search(r"\b" + re.escape(last) + r"\b", staffless)
+                                                           or any(re.search(rf"(?<![\u0900-\u097f]){h}(?![\u0900-\u097f])", staffless) for h in hi_last)):
             return p
     return None
+
+
+def _without_staff(t: str, contacts) -> str:
+    """The text with titled names ("dr iyer", "sr. latha menon") and full staff/doctor names removed."""
+    from .scheduling import DOCTORS             # lazy: scheduling is not needed for the rest of nlu
+    t = re.sub(r"\b(dr|doctor|sr|sister|nurse)\b\.? ?[a-z]+( [a-z]+)?|(डॉ|डॉक्टर|डा)\.? ?[\u0900-\u097f]+( [\u0900-\u097f]+)?", " ", t)
+    for name in [d[1] for d in DOCTORS] + list(contacts):
+        full = normalize(re.sub(r"\(.*?\)|^(dr|sr)\.\s*", "", name, flags=re.I))
+        if " " in full:
+            t = t.replace(full, " ")
+    return t
 
 
 # ----------------------------------------------------------------------------- summary (deterministic; never invents)
@@ -339,6 +519,7 @@ def make_summary(patient: dict, ctx: dict, handoff_type: str, intent: str, lates
         f"Writing: {'family member / attendant' if role == 'family' else 'patient'}"
         + (f" — name given: {speaker}" if speaker else "") + (" (self-described as family; not verified)" if ctx.get("role_hint") == "family" and role != "family" else "")
         + f" | Family contact on record: {patient.get('family_contact') or 'not recorded'}",
+        *(["IDENTITY NOT CONFIRMED in this chat (member ID and date of birth): check who this is before sharing any details."] if ctx.get("unconfirmed") else []),
         f"Journey stage: {patient['stage']}/8 · {patient['stage_name']} | Specialty: {patient.get('specialty') or 'not recorded'}",
         f"Reason for escalation: {reason or intent.replace('_', ' ')}",
         f"Issue (latest message, verbatim): {latest_message.strip()}",
@@ -421,3 +602,14 @@ def wants_repeat(t: str) -> bool:
     if not t or len(t.split()) > 6:
         return False
     return bool(re.search(r"\b(repeat|again|once more|yes|yeah|yep|yup|sure|please do|go ahead)\b|दोबारा|फिर से|हाँ|हां", t))
+
+
+_ADVICE_Q = re.compile(r"\?|^\s*(what|which|should|can|could|is|are|do|does|how|why|will|would|kya)\b|\b(should (i|we|she|he|they)|what (should|can|do)|is it (safe|serious|normal|ok)|tell me)\b"
+                       r"|\b(medicin\w*|tablets?|pills?|dos(e|es|age)|insulin|prescri\w*|drugs?|dawa\w*|goli|results?|reports?|scans?|tests?|ecg|mri|ct|x-?ray|"
+                       r"blood|surgery|procedure|operation|treatment|stop|increase|decrease|skip|reduce)\b|[\u0900-\u097f]", re.I)   # any Devanagari: keep the full refusal
+
+
+def asks_advice(text: str) -> bool:
+    """A question that seeks medical advice ("should I stop my medicine?"), not a statement ("my daughter is sick"):
+    only a question needs the "I can't advise" clause; a statement just gets the handoff and the emergency line."""
+    return bool(_ADVICE_Q.search(text or ""))

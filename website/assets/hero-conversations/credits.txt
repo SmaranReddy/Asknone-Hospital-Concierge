@@ -1,0 +1,12 @@
+Hero conversation video: stock footage from Pexels (https://www.pexels.com/license/ : free for commercial use, editing allowed, no attribution required).
+Conversations, names and businesses are fictional.
+Avatars: each person's real face (and hijab/turban) is kept from a frame of their own clip; the outfit and the studio background
+around it are new, generated on this Mac with an open-source inpainting model (Lykon/dreamshaper-8-inpainting, CreativeML OpenRAIL-M).
+Pipeline: segment.swift (Apple Vision cut-out + face box) -> restyle.py (inpaint outfit/background, paste the real head back).
+
+Mariam (chat, healthcare; opens the video)         https://www.pexels.com/video/a-woman-using-cellphone-at-work-8178974/ (4K, zoomed in) used 1.0s-10.0s
+Harpreet (call, telecom)          https://www.pexels.com/video/a-man-and-a-woman-engaged-in-a-phone-call-4326530/    used 9.8s-20.8s
+Karim (chat, then call, banking)  https://www.pexels.com/video/a-man-making-a-phone-call-4988742/ used 0s-8.6s
+Ravi (call, real estate)          https://www.pexels.com/video/man-on-phone-call-4991698/                            used 0s-10.2s
+
+Rebuild the page: python3 -I build_convo.py ORIGINAL.html hero-convo.mp4 OUT.html poster.jpg .   (run inside this folder)

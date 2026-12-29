@@ -167,7 +167,7 @@ class IdentityMapping(_World):
 
     def test_email_group_and_role_claims_never_grant_anything(self):
         token = self.sign_in(sub="sub-st-005", email="rahul.supervisor@hospital.test.invalid", groups=["supervisor"],
-                             roles=["config_approver"], name="Rahul Verma")
+                             roles=["config_approver"], name="Harish Bhatt")
         scope = StaffScope(self.auth, self.store, token)
         self.assertEqual((scope.principal.staff_id, scope.principal.roles), ("ST-005", ("coordinator",)))
         with self.assertRaises(StaffForbidden):

@@ -10,15 +10,23 @@ Patterns cover English, Hindi and Hinglish; they were widened from the failures 
 import os
 import re
 
-from . import llm_router, ports, scheduling, tariff
+from . import llm_router, nlu, ports, scheduling, tariff
+from .constants import BILL_DISPUTE_PATTERN
 from .demo_data import HOSPITAL, PATIENT
 from .replies import say
 
 FRONT_DESK = "Front desk"
 # Intents the demo never takes over: the normal rules forward these to the right people.
-KEEP = {"urgent", "deterioration", "consent", "treatment_decision", "clinical_question", "symptom_report", "missed_medicine", "human",
-        "complaint", "distress", "conflicting", "checkin_report"}
+KEEP = {"urgent", "deterioration", "consent", "treatment_decision", "clinical_question", "symptom_report", "missed_medicine", "missed_checkin", "human",
+        "complaint", "distress", "conflicting", "checkin_report", "prescription", "ai_identity"}
 STAFF_ONLY = r"negotiat\w*|waive|discount|concession|bargain|reduce (the |my )?(bill|charges?|cost)|lower (the |my )?(bill|charges?)|छूट|माफ़|माफ कर|kam kar|ambulance|एम्बुलेंस"
+# PATIENT_JOURNEY.md "Bring in a person when": the demo never answers these from mock data, the rules open the owned request
+# (insurer rejects/cuts, affordability, cost dispute or overrun, pharmacy/transport to arrange, a long insurance wait, a missed check-in).
+NEEDS_PERSON = (r"\b(reject\w*|declin\w*|denied)\b|\bcut\b.{0,20}\b(amount|approval|claim)|\b(can'?t|cannot|unable to|not able to) afford|"
+                r"\b(that'?s|it'?s|this is) (a lot|too much) for us\b|"
+                r"financial (help|assistance|difficulty|trouble)|पैसे नहीं|खर्च नहीं उठा|paise nahi|" + BILL_DISPUTE_PATTERN + "|"
+                r"\barrange\b.{0,40}\b(medicines?|pharmacy|car|cab|taxi|transport|vehicle)|\b(car|cab|taxi|transport|vehicle) to take (me|him|her|us) home|"
+                r"\b(\d+|two|three|four|five|six) (hours?|hrs)\b.{0,40}\b(nobody|no one)\b")
 BOOKING = (r"\b(book|reschedule|cancel|postpone)\b|\b(want|need|would like|wanna) (to (see|meet|consult|visit)|(an? )?(appointment|slot|consultation))|"
            r"\bappointment (with|for)\b|\b(fix|get|make) (me )?(an? )?appointment|अपॉइंटमेंट (बुक|चाहिए|लेना)|appointment (chahiye|book|lena)|दिखाना है|dikhana hai")
 WANTS_VISIT = (BOOKING + r"|\bappt\b|\b(see|meet|consult)\b.{0,20}\b(dr|doctor|specialist|\w+(ologist|iatrician))\b|\b(see|meet) dr\b|"
@@ -44,7 +52,7 @@ GENERAL_FIRST = [
                   r"aadhaa?r|referral( letter)?|\bfast(ing)?\b|empty stomach|(prepare|preparation) .{0,15}(for|before)|(before|prepare for) (the |my )?(blood |)(test|scan|mri)|test se pehle|"
                   r"दस्तावेज़|दस्तावेज|काग़ज़|कागज|क्या (लाना|लाऊं|लाऊँ)|क्या ले ?(कर|के)|खाली पेट|documents?.{0,15}(kya|kaun)|kya (lana|laana|le k)|le (kar|ke) aa|khali pet"),
     ("food", r"diabetic (diet|food|meals?)|diet (food|menu|available)|canteen|cafeteria|\bfood\b|\bmeals?\b|lunch|dinner|breakfast|snacks|tiffin|\bcoffee\b|\bchai\b|\btea\b|खाना|भोजन|कैंटीन|चाय|khaana|khana (milta|milega|kahan|la)|ghar ka khana"),
-    ("visiting", r"coming to see (me|him|her|us)|(bachch?[ea]|kids?).{0,25}\b(mil|visit)|visit(ing|or)s?\b|visit (hours|time|timing)|\bcan (i|we) visit\b|(kids?|children).{0,30}(allowed|visit)|विज़िटिंग|विजिटिंग|रात.{0,15}रुक|attendant|overnight|stay (with|the night)|(wife|husband|family|son|daughter|relative|mother|father)s? .{0,15}stay (with|here|over|in the)|"
+    ("visiting", r"coming to see (me|him|her|us)|\b(son|daughter|child|children|kid|kids|wife|husband|father|mother|brother|sister|parents?|family|relatives?|friends?)\b.{0,30}\b(visit|come (and )?see|come to see)\b|\bvisit me\b|\bcome (and )?see me\b|(bachch?[ea]|kids?).{0,25}\b(mil|visit)|visit(ing|or)s?\b|visit (hours|time|timing)|\bcan (i|we) visit\b|(kids?|children).{0,30}(allowed|visit)|विज़िटिंग|विजिटिंग|रात.{0,15}रुक|attendant|overnight|stay (with|the night)|(wife|husband|family|son|daughter|relative|mother|father)s? .{0,15}stay (with|here|over|in the)|"
                  r"मिलने (का|के|आ)|परिचारक|रात (में|को)? ?रुक|साथ (रह|रुक)|milne|raat (ko|mein|me) ruk|saath ruk"),
     ("accommodation", r"accommodation|relatives? .{0,12}stay|stay facility|(facility|place) for famil|\bhotels?\b|guest ?house|lodge|lodging|dharamshala|place to stay|where (can|do|should|to) .{0,20}stay|(room|stay)s? (nearby|near)|"
                       r"ठहरने|ठहर|रुकने की|कहाँ रुक|कहां रुक|होटल|धर्मशाला|गेस्ट हाउस|rukne|thehar|kahan ruk"),
@@ -95,8 +103,8 @@ SMALLTALK_TEXT = {
     "can": ("I can book appointments, share prices and your bill, check insurance and reports, and answer questions about doctors, visiting hours, parking, food and directions.", "मैं अपॉइंटमेंट बुक कर सकता हूँ, शुल्क और आपका बिल बता सकता हूँ, बीमा और रिपोर्ट देख सकता हूँ, और डॉक्टर, मिलने के समय, पार्किंग, खाने और रास्ते के बारे में बता सकता हूँ।"),
     "how": ("I'm doing well, thank you. How can I help you today?", "मैं ठीक हूँ, धन्यवाद। आज मैं कैसे मदद करूँ?"),
     "bye": ("Take care. I'm here whenever you need me.", "ध्यान रखिए। जब ज़रूरत हो, मैं यहीं हूँ।"),
-    "thanks": ("You're welcome. Is there anything else I can help with?", "आपका स्वागत है। और कुछ मदद चाहिए?"),
-    "ok": ("Glad to help. Is there anything else you need?", "ठीक है। और कुछ चाहिए?"),
+    "thanks": ("You're welcome. I'm here if anything else comes up.", "आपका स्वागत है। और कुछ मदद चाहिए?"),
+    "ok": ("I'm glad I could help. Is there anything else you need?", "ठीक है। और कुछ चाहिए?"),
 }
 DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 DOCTOR_WORDS = {  # words patients use that nlu's department patterns do not cover
@@ -246,8 +254,7 @@ def _topic(turn, topic: str, verified: bool, intent: str):
         return "DOCTOR_SCHEDULE", "If you're not sure which doctor you need, start with General Medicine and they'll refer you. Say \"book General Medicine\" and I'll find a time."
     if topic in RECORD_TOPICS:
         if not verified:
-            turn.open("identity_verification", intent)
-            return "IDENTITY_VERIFICATION", say(turn.lang, "privacy_verify", ack=turn.last_ack)
+            return turn.ask_identity(intent)
         if topic == "bill":
             return _bill(turn)
         if topic == "plan":
@@ -327,7 +334,7 @@ def answer(turn, intent: str, verified: bool):
         return _smalltalk(turn, "who")
     # "will someone call me after discharge" is a question about follow-up, not a request for a person now
     after_discharge = intent == "human" and re.search(r"\b(will|would|does|do) (someone|anyone|somebody|you|they)\b.{0,20}\b(call|contact).{0,30}after (the |my )?discharge", t)
-    if (intent in KEEP and not after_discharge) or re.search(STAFF_ONLY, t):
+    if (intent in KEEP and not after_discharge) or re.search(STAFF_ONLY, t) or re.search(NEEDS_PERSON, t):
         return None
     booking = bool(re.search(WANTS_VISIT, t)) and not re.search(f"{MY_APPT}|{WAIT_QUESTION}", t)
     asks_price = bool(re.search(PRICE_WORDS, t))
@@ -379,6 +386,6 @@ def answer(turn, intent: str, verified: bool):
             turn.store.audit(turn.patient["id"], turn.conv_id, None, "system", "routing.llm_topic", {"topic": guess})
             if guess == "medical":
                 turn.open("clinical_question", intent)
-                return "CLINICAL_ESCALATION", say(turn.lang, "clinical", ack=turn.last_ack)
+                return "CLINICAL_ESCALATION", say(turn.lang, "clinical" if nlu.asks_advice(turn.text) else "clinical_note", ack=turn.last_ack)
             return _topic(turn, guess, verified, intent)
     return None

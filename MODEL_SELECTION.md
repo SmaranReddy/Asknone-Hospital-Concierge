@@ -24,6 +24,7 @@ The administrator demonstration runs with Claude **on** (`discovery/ASKNONE_DEMO
   - `llm_extract` proposes administrative facts;
   - `llm_writer.rewrite` words informational replies when the turn opened no request.
 - **Where Claude is never used:** danger signs (decided before any model call; measured: 0 calls, 0.1 s), replies that open a request, clinical questions, identity and privacy, ownership, routing to a team or person, SLAs, escalation and every state change.
+- **Opening lines on fixed replies (23 Dec 2026, owner request):** a fixed reply (a request opened, a booking confirmed, a clinical refusal, also in the visitor chat) may get one short Haiku-written line on top that acknowledges the person's own situation. The fixed text below it is unchanged, and the model only writes the line: it never answers a clinical question or decides anything. The line is rejected if it has a digit, a promise, a team, desk or person, or a clinical label. Outside escalations a rejected or missing line means no line. There is never a line on emergencies, prompt-injection and privacy refusals, the doctor's own text (prescriptions, plans, discharge instructions), identity steps, repeats or Hindi replies (`agent.NO_OPENER`).
 - **Measured on the synthetic hospitals** (live API, `DEMO_TEST_REPORT.md` §4–5):
   - 37 calls per 16-message matrix on B, 31 on A, 0 failed;
   - AI-worded replies 3.6–18.8 s observed, mostly about 5–9 s (the slowest was the first message after start-up); turns that open a request 1.0–6.2 s; danger signs 0.06–0.14 s.

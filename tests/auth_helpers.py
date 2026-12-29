@@ -19,8 +19,17 @@ def auth_service(db_path=None):
     return auth
 
 
-def mint_token(patient_id, db_path=None, kind="patient", delegation_id=None) -> str:
-    return auth_service(db_path)._issue_session(patient_id, kind, delegation_id)
+def mint_token(patient_id, db_path=None, kind="patient", delegation_id=None, confirmed=True) -> str:
+    """confirmed: the member ID and date of birth were already checked in the chat (ADR-018), as most UI tests are not about that check."""
+    auth = auth_service(db_path)
+    return confirm(auth, auth._issue_session(patient_id, kind, delegation_id)) if confirmed else auth._issue_session(patient_id, kind, delegation_id)
+
+
+def confirm(auth, token) -> str:
+    """Pass the identity check of this session with the details on record, through the real comparison."""
+    member, birth = auth.resolver.identifiers(auth.authenticate(token).patient_id)
+    assert auth.confirm_identity(token, "".join(c for c in member if c.isdigit()), birth) == "ok"
+    return token
 
 
 def sign_in(at, patient_id, kind="patient", delegation_id=None, view="app"):
@@ -52,7 +61,7 @@ def otp_sign_in(at, patient_id):
     return at
 
 
-SUPERVISOR = "ST-012"            # Rahul Verma (demo): supervisor of the demo hospital (any team, scheduler, audit)
+SUPERVISOR = "ST-012"            # Harish Bhatt (demo): supervisor of the demo hospital (any team, scheduler, audit)
 
 
 def mint_staff_token(staff_id=SUPERVISOR, db_path=None) -> str:

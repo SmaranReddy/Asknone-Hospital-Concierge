@@ -33,7 +33,7 @@ from pathlib import Path
 from playwright.sync_api import expect, sync_playwright
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from demo_signin import oidc_sign_in, settle, sign_in, staff_console  # noqa: E402
+from demo_signin import confirm_identity, oidc_sign_in, settle, sign_in, staff_console  # noqa: E402
 
 HOSP = sys.argv[1]
 ALL, STAFF = sys.argv[2].rstrip("/"), sys.argv[3].rstrip("/")
@@ -207,6 +207,7 @@ def run_main(ctx, staff_as, patient_as):
 
     def p2_information_from_the_hospitals_own_ports():
         page = st["aditi"]
+        confirm_identity(page, "Aditi Menon")
         chat(page, "what is the running bill so far?")
         expect(page.get_by_text(inr(fact("PT-1001", "estimate_inr"))).first).to_be_visible()     # from the synthetic billing feed
         shot(page, "P2_billing_from_feed")

@@ -3,6 +3,8 @@
 For a teammate picking up the demo build. Branch: **`feat/synthetic-hospital-env`** (the demo was frozen at commits `7bedb7a`,
 `1dcad79` and `54d44fb`; see `DEMO_TEST_REPORT.md`).
 
+> **The newer hospital demo** (patient website, chat and staff dashboard, branch `feat/maa-ent-patient-management`) has its own set-up: [`DEMO_RUNBOOK.md`](DEMO_RUNBOOK.md) Part A.
+
 ## 1. Get the code
 
 ```powershell

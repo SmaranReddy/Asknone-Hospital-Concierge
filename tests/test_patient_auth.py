@@ -19,6 +19,7 @@ from asknone_hospital.auth.phone import InvalidPhone, mask_phone, normalise_phon
 from asknone_hospital.auth.scope import AccessDenied, AuthRequired, PatientScope
 from asknone_hospital.auth.service import MAX_ATTEMPTS, PatientAuth
 from asknone_hospital.storage import Store
+from tests.auth_helpers import confirm
 
 A, B = "PT-1001", "PT-1002"
 PHONE_A, PHONE_B = "+12025550101", "+12025550102"
@@ -401,6 +402,8 @@ class Delegations(AuthBase):
         self.assertEqual((p.kind, p.patient_id, p.delegation_id, p.role), ("attendant", A, did, "family"))
         scope = PatientScope(self.auth, self.store, token)
         conv = scope.conversation_to_open()
+        self.assertEqual(scope.send_message(conv, "What is my insurance status?")["status"], "IDENTITY_CHECK")     # ADR-018
+        confirm(self.auth, token)
         out = scope.send_message(conv, "What is my insurance status?")
         self.assertEqual(out["status"], "INSURANCE_STATUS")
         self.assertEqual(self.store.get_conversation(conv)["speaker_name"], "Rohan Menon (demo)")   # from the delegation record
@@ -449,11 +452,13 @@ class Delegations(AuthBase):
 
 # ------------------------------------------------------------------------------------ continuity, handoff and the model
 class ChatAfterLogin(AuthBase):
-    def test_existing_conversation_with_an_open_request_is_reopened_after_login(self):
+    def test_a_staff_owned_conversation_is_reopened_after_login(self):
         conv = self.store.create_conversation(A)
-        agent.handle_message(self.store, self.store.get_patient(A), conv, "I'd like to talk to a human")
+        h = agent.handle_message(self.store, self.store.get_patient(A), conv, "I'd like to talk to a human")["handoff_id"]
+        self.assertTrue(self.store.accept_handoff(h, "Demo coordinator"))            # a person is in the chat (an open request alone starts fresh)
         scope = PatientScope(self.auth, self.store, self.login())
         self.assertEqual(scope.conversation_to_open(), conv)
+        self.assertFalse(scope.earlier_hidden(conv))                                                 # the signed-in patient sees it at once
         self.assertIn("talk to a human", " ".join(m["body"] for m in scope.list_messages(conv)))
 
     def test_human_takeover_pauses_the_ai_for_a_signed_in_patient(self):

@@ -114,6 +114,7 @@ def main():
         # 5. Chat: send a message and get the concierge's reply.
         open_full_chat(page)
         expect(page.get_by_text(NOTICE).first).to_be_visible()
+        chat(page, "AN-4827-1936, 14/03/1980")            # the identity check (ADR-018), synthetic details
         chat(page, f"{SECRET} What is my insurance status?")
         expect(page.get_by_text("Cashless pre-approval pending").first).to_be_visible(timeout=60000)
         shot(page, "chat_A"); step("message sent and answered")
@@ -179,7 +180,7 @@ def main():
         ops = browser.new_context(viewport={"width": 1400, "height": 1000}).new_page()
         ops.goto(URL)
         expect(ops.get_by_text("Sign in to AskNone").first).to_be_visible(timeout=60000)
-        ops.get_by_role("button", name="Hospital staff: internal console (not authenticated)").click()
+        ops.get_by_role("button", name="Hospital staff: internal console (staff sign-in required)").click()
         settle(ops)
         ops.get_by_text("🔑 Demo sign-in codes (operator)").first.click()
         settle(ops)

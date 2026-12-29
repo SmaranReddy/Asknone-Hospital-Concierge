@@ -1,4 +1,5 @@
 import hmac
+import os
 import html
 
 import streamlit as st
@@ -7,7 +8,7 @@ from asknone_hospital import config as _config
 _config.load(secrets=st.secrets)   # .env / Streamlit secrets -> os.environ (server-side only), before anything reads settings
 from datetime import datetime, timezone
 
-from asknone_hospital import demo, llm_client, mimic
+from asknone_hospital import demo, demo_access, llm_client, mimic, public_demo
 from asknone_hospital.agent import handle_message
 from asknone_hospital.auth import runtime as auth_runtime, settings as auth_settings
 from asknone_hospital.auth.scope import AuthRequired, PatientScope
@@ -17,18 +18,37 @@ from asknone_hospital.storage import Store
 from asknone_hospital.staff import runtime as staff_runtime
 from asknone_hospital.staff.scope import StaffAuthRequired, StaffForbidden, StaffScope
 from asknone_hospital.mimic import link as mimic_link
-from ui import components, concierge, config_admin, insights_dashboard, ops_dashboard, roster_admin, landing, mimic_view, patient_login, staff_login, visitor_widget
+from ui import components, concierge, config_admin, demo_control as demo_panel, insights_dashboard, ops_dashboard, patients as patients_view, prescriptions_admin, roster_admin, landing, mimic_view, patient_login, staff_login, visitor_widget
 from ui.theme import inject_css
 
-st.set_page_config(page_title="Full screen Model website", page_icon="🏥", layout="wide")
+PUBLIC_DEMO = public_demo.requested()                      # the hosted synthetic demonstration (ADR-019)
+SITE_NAME = "AskNone demo hospital" if PUBLIC_DEMO else "Full screen Model website"
+st.set_page_config(page_title=SITE_NAME, page_icon="🏥", layout="wide")
+
+# Hosted demo: nothing renders without an access account. The gate in front (scripts/demo_gate.py) already refuses such a request; this is
+# the app's own check of the same signed cookie, on every run, so it also ends an expired session.
+access = None
+if PUBLIC_DEMO:
+    access = demo_access.current(st.context.cookies)
+    if access is None:
+        st.error("Please sign in to the demonstration again.")
+        st.link_button("Sign in", "/__gate/login")
+        st.stop()
+    public_demo.load_clock()                                # this database's own simulation clock, before anything reads the time
 
 # Startup guard: a configuration that must not serve patients (e.g. production with the development OTP provider) serves nothing.
 _startup_problems = auth_settings.validate_startup()
+if _startup_problems and PUBLIC_DEMO and not access.operator:
+    st.error("The demonstration is not available right now. Please ask the presenter.")
+    st.stop()
 if _startup_problems:
     st.error("AskNone refused to start: " + "; ".join(_startup_problems))
     st.stop()
 SURFACE = auth_settings.app_surface()      # "all" (local demo: both), "patient" (patient surface only) or "staff" (staff surface only)
 STAFF_ONLY = SURFACE == "staff"            # a separate staff deployment (ADR-009): no patient sign-in, landing page or patient chat
+# Hosted demo: past the gate, a new load opens the AskNone front page. ?view=app (a presenter's refresh or bookmark) reopens the control
+# panel. It only picks the first screen: the panel, patient data and staff sections check the account or session themselves.
+DEMO_START = "app" if access is not None and access.operator and st.query_params.get("view") == "app" else "landing"
 
 st.markdown("""
 <style>
@@ -69,7 +89,7 @@ if config_registry.source() == "registry":
 try:
     store = Store(hospital=_hospital)
 except Exception as exc:  # database cannot be opened/migrated: show a clear message instead of a traceback
-    st.error(f"The local demo database could not be opened: {exc}")
+    st.error("The demonstration database could not be opened." if PUBLIC_DEMO else f"The local demo database could not be opened: {exc}")
     st.stop()
 
 # A synthetic demonstration may run on SIMULATION TIME (ADR-016). Say so on every page of both surfaces, with the simulated and the
@@ -77,9 +97,18 @@ except Exception as exc:  # database cannot be opened/migrated: show a clear mes
 if store.clock.simulated:
     from asknone_hospital.scheduling import to_local as _to_local
     _sim = store.now()
+    _sim_text = f"simulated time {_to_local(_sim):%d %b %Y %H:%M} IST, real time {_to_local(datetime.now(timezone.utc)):%d %b %Y %H:%M} IST"
+if PUBLIC_DEMO:
+    demo_panel.ribbon(store.hospital.hospital_name, _sim_text, st.session_state.get("view", DEMO_START) != "app")
+elif store.clock.simulated:
     st.warning(f"**SIMULATION TIME: {_to_local(_sim):%d %b %Y %H:%M} IST ({_sim:%H:%M} UTC)** · real time "
                f"{datetime.now(timezone.utc):%d %b %Y %H:%M} UTC. Synthetic demonstration: data freshness, SLAs and the roster are judged "
                "on the simulated clock. Never hospital data.", icon="⏱")
+
+
+def failure_text(what, exc):
+    """An unexpected failure. The hosted demo shows no internal detail on a public address."""
+    return f"{what}. Please try again." if PUBLIC_DEMO else f"{what}: {exc}"
 
 
 def safe_send(patient, conv_id, text, role, speaker):
@@ -89,7 +118,7 @@ def safe_send(patient, conv_id, text, role, speaker):
     except PermissionError as exc:
         st.error(f"Blocked: {exc}")
     except Exception as exc:
-        st.error(f"The message could not be processed: {exc}")
+        st.error(failure_text("The message could not be processed", exc))
     return None
 
 
@@ -100,15 +129,24 @@ def fmt_ts(value):
 
 # Staff-side SLA check on every render: overdue open handoffs escalate to the next person in the chain.
 try:
-    store.escalate_overdue()
+    if PUBLIC_DEMO:
+        public_demo.escalate_overdue(store)
+    else:
+        store.escalate_overdue()
 except Exception as exc:
-    st.warning(f"SLA check failed: {exc}")
+    st.warning(failure_text("The overdue-request check failed", exc) if PUBLIC_DEMO else f"SLA check failed: {exc}")
 
 
 def set_view(view):
     st.session_state["view"] = view
     st.query_params["view"] = view      # only the view name: never a patient ID or a token
 
+
+# ?embed=true&widget=1 (the company landing page's floating agent; Streamlit hides "embed" from query_params, so "widget" is ours): just
+# the chat window, as a visitor. Signing in uses the normal one-time-code screen: a patient id is never read from the URL.
+CHAT_FIRST = os.environ.get("ASKNONE_CHAT_FIRST") == "1"      # the pilot: after sign-in go straight to the chat window, no landing page
+EMBED = st.query_params.get("widget") in ("1", "glass") or CHAT_FIRST       # "glass": the website's floating panel draws the frame, the chat is transparent inside it
+EMBED_STYLE = st.query_params.get("widget") or ("1" if CHAT_FIRST else None)
 
 # ---------- Patient authentication (asknone_hospital/auth, PATIENT_AUTHENTICATION.md) ----------
 # The session token lives only in this browser session's server-side state (Streamlit keeps session_state on the server, one per
@@ -195,7 +233,7 @@ def patient_send(_patient, conv_id, text, _role, _speaker):
     except PermissionError as exc:
         st.error(f"Blocked: {exc}")
     except Exception as exc:
-        st.error(f"The message could not be processed: {exc}")
+        st.error(failure_text("The message could not be processed", exc))
     return None
 
 
@@ -217,6 +255,10 @@ def ensure_conversation(*_ignored):
         st.session_state["conversation_id"] = conv_id
         st.session_state["conversation_patient_id"] = scope.patient_id
         conv = scope.get_conversation(conv_id)
+    if st.session_state.get("greeted_conversation") != conv_id:      # a new session opens with the assistant's greeting
+        st.session_state["greeted_conversation"] = conv_id
+        if scope.greet(conv_id):
+            conv = scope.get_conversation(conv_id)
     return conv_id, conv
 
 
@@ -277,10 +319,50 @@ def start_live_updates(live_conv_id):
     _live_watch()
 
 
+DEMO_CONTROL_NAV = "🎬 Demo control"
+
+
+def open_demo_control():
+    st.session_state["_nav_next"] = DEMO_CONTROL_NAV
+    set_view("app")
+    st.rerun()
+
+
+def show_as_patient(token, patient_id, conversation_id):
+    """Presenter: this tab becomes the patient's, in the scenario's conversation. The session is a normal one-time-code session."""
+    clear_patient_state()
+    st.session_state.pop("staff_token", None)
+    st.session_state.update(auth_token=token, conversation_id=conversation_id, conversation_patient_id=patient_id,
+                            greeted_conversation=conversation_id, _nav_next=NAV[0])
+    set_view("app")
+    st.rerun()
+
+
+def show_as_staff(token):
+    """Presenter: this tab becomes a staff member's console."""
+    st.session_state.update(staff_token=token, _nav_next=NAV[1])
+    set_view("app")
+    st.rerun()
+
+
+def demo_was_reset():
+    clear_patient_state()
+    st.session_state.pop("staff_token", None)
+    open_demo_control()
+
+
 # Three views of one app: sign-in (first screen of every new load), the AskNone landing page, and the full-screen model website.
 # Switching is done in-session (not by a link) so the signed-in session and the conversation carry over.
 if STAFF_ONLY:
     st.session_state["view"] = "app"         # the staff surface has no patient sign-in or landing page
+elif "view" not in st.session_state and EMBED and not CHAT_FIRST:      # chat first still starts at sign-in
+    st.session_state.update(view="landing", widget_open=True)      # the widget opens straight into the chat, as a visitor
+elif "view" not in st.session_state and PUBLIC_DEMO and not CHAT_FIRST:
+    st.session_state["view"] = DEMO_START
+    if DEMO_START == "app":
+        st.session_state["nav"] = DEMO_CONTROL_NAV
+    else:
+        st.query_params.clear()              # a reload is a new session: the old screen's name no longer applies
 elif "view" not in st.session_state:
     st.session_state["view"] = "select"      # a reload is a new session: always start at sign-in
     st.query_params.clear()
@@ -289,11 +371,14 @@ if st.session_state["view"] == "select" and principal is not None:
 
 if st.session_state["view"] == "select":
     patient_login.render(auth, auth_error, signed_in, continue_as_visitor,
-                         on_staff=(lambda: (set_view("app"), st.rerun())) if SURFACE == "all" else None)
+                         on_staff=(lambda: (set_view("app"), st.rerun())) if SURFACE == "all" else None,
+                         on_control=open_demo_control if access is not None and access.operator else None)
     st.stop()
 if st.session_state["view"] == "landing":
     landing.render(scope, patient, ensure_conversation, patient_send, lambda: (set_view("app"), st.rerun()), sign_out,
-                   lambda: (set_view("select"), st.rerun()))
+                   lambda: (set_view("select"), st.rerun()),
+                   embed=EMBED_STYLE if EMBED else False, chat_first=CHAT_FIRST,
+                   on_control=open_demo_control if access is not None and access.operator else None)
     if principal is not None:            # a signed-in family: keep the floating chat live (a visitor has no conversation to watch)
         start_live_updates(st.session_state.get("conversation_id"))
     st.stop()
@@ -306,23 +391,29 @@ CONFIG_NAV = "⚙️ Hospital configuration"
 ROSTER_NAV = "🗓️ Roster"
 OPS_NAV = "📈 Operations"
 INSIGHTS_NAV = "📊 Insights"
-NAV += [ROSTER_NAV, INSIGHTS_NAV, OPS_NAV, CONFIG_NAV]
+PATIENTS_NAV = "👥 Patients"
+NAV += [PATIENTS_NAV, ROSTER_NAV, INSIGHTS_NAV, OPS_NAV, CONFIG_NAV]
 DEMO_CODES_NAV = "🔑 Demo sign-in codes (operator)"
-if SURFACE == "all" and auth_settings.otp_mode_or_none() == "demo":   # local demo only; never on a patient-only or staff surface
+if access is not None and access.operator:            # hosted demo: codes are in the presenter's panel, not behind a second key
+    NAV.append(DEMO_CONTROL_NAV)
+elif SURFACE == "all" and not PUBLIC_DEMO and auth_settings.otp_mode_or_none() == "demo":   # local demo only; never on a patient-only or staff surface
     NAV.append(DEMO_CODES_NAV)
 MIMIC_NAV = "🗂️ MIMIC test data (internal)"
 if mimic.enabled():   # only when ASKNONE_MIMIC_DB_PATH points at an imported database; the default app is unchanged
     NAV.append(MIMIC_NAV)
 NAV_SHOWN = (NAV[1:] if STAFF_ONLY else NAV) if staff_allowed else NAV[:1]
+if st.session_state.get("_nav_next"):
+    st.session_state["nav"] = st.session_state.pop("_nav_next")
 if st.session_state.get("nav") not in NAV_SHOWN:             # a planted or stale section never renders: back to the patient chat
     st.session_state["nav"] = NAV_SHOWN[0]
+st.session_state["nav"] = st.session_state["nav"]            # send the section to the browser on EVERY run: one that missed it shows, and returns, the first
 
 # Staff and internal sections read patient data, so they need a staff session (StaffScope filters what this person may see).
 patients = staff.list_patients() if staff else []
 patient_map = {f"{p['name']} · {p['id']} · {p['specialty']}": p["id"] for p in patients}
 
 with st.sidebar:
-    st.markdown("<div class='an-side-title'>Full screen Model website</div>", unsafe_allow_html=True)
+    st.markdown(f"<div class='an-side-title'>{SITE_NAME}</div>", unsafe_allow_html=True)
     if not STAFF_ONLY and st.button("← Hospital website", key="back_to_landing", width="stretch"):
         set_view("landing")
         st.rerun()
@@ -344,10 +435,11 @@ with st.sidebar:
                if principal.kind == "attendant" else "Signed in")
         st.markdown(f"<div class='an-side-card'><div class='n'>{html.escape(patient['name'])}</div>"
                     f"<div class='s'>{html.escape(who)}</div>"
-                    + (f"<div class='s'><b>{html.escape(auth_settings.DEMO_NOTICE)}</b></div>" if auth_settings.is_demo() else "") +
-                    f"<div class='s'>{html.escape(patient['specialty'])}</div>"
-                    f"<div class='s'>Stage {patient['stage']} of 8 · {html.escape(patient['stage_name'])}</div>"
-                    f"<div class='s'>Accountable: {html.escape(patient['stage_owner'])}</div></div>", unsafe_allow_html=True)
+                    + (f"<div class='s'><b>{html.escape(auth_settings.DEMO_NOTICE)}</b></div>" if auth_settings.is_demo() else "")
+                    + (f"<div class='s'>{html.escape(patient['specialty'])}</div>"
+                     f"<div class='s'>Stage {patient['stage']} of 8 · {html.escape(patient['stage_name'])}</div>"
+                     f"<div class='s'>Accountable: {html.escape(patient['stage_owner'])}</div>" if patient["stage"] else "")       # blank until the identity check
+                    + "</div>", unsafe_allow_html=True)
         st.toggle("Detailed view (journey, memory, requests)", key="detailed_view")
         st.markdown("---")
         if st.button("＋ New conversation", width="stretch"):
@@ -385,7 +477,7 @@ if nav == NAV[0]:
             concierge.render(scope, patient, conv_id, role, speaker, patient_send,
                              simple=not st.session_state.get("detailed_view", False))
 
-STAFF_SECTIONS = [n for n in NAV[1:] if n != DEMO_CODES_NAV]
+STAFF_SECTIONS = [n for n in NAV[1:] if n not in (DEMO_CODES_NAV, DEMO_CONTROL_NAV)]
 if staff_allowed and staff is None and nav in STAFF_SECTIONS:
     staff_login.render(staff_auth, staff_auth_error, staff_signed_in, idp_user)
 
@@ -471,6 +563,7 @@ if staff and nav == NAV[1]:
                 st.dataframe([{"Time": e["created_at"], "Actor": e["actor"], "Event": e["event_type"], "Details": e["details"]}
                               for e in reversed(staff.handoff_audit(h["id"]))], hide_index=True, width="stretch")
             st.caption(f"Created {h['created_at']} · Reference {h['id']} · patient {p['id']}")
+            st.button("Open the patient's record", key=f"record_{h['id']}", on_click=lambda pid=p["id"]: st.session_state.update({patients_view.KEY: pid, "_nav_next": PATIENTS_NAV}))
             if p["id"] in case_links:
                 st.caption(f"Internal test case linked to MIMIC-IV demo test encounter {case_links[p['id']]['test_encounter_id']} "
                            "(historical record: see the MIMIC test data section; no MIMIC data is held in this request).")
@@ -539,6 +632,8 @@ if staff and nav == NAV[1]:
                 st.rerun() if staff.review_content(d["id"], "edit", edited) else st.error(staff.last_error)
             if c3.button("Reject", key=f"reject_{d['id']}"):
                 st.rerun() if staff.review_content(d["id"], "reject") else st.error(staff.last_error)
+
+    prescriptions_admin.render(staff)          # doctors record medicines; the chat only reads them back
 
     closed = [h for h in staff.list_handoffs(["RESOLVED"])][:10]
     if closed:
@@ -633,7 +728,7 @@ if staff and nav == NAV[3]:
         {"System": "Billing / payments", "Status": "Not connected · synthetic estimates and running bills"},
         {"System": "Lab / radiology critical-result feed", "Status": "Simulated · raised manually from the staff console"},
         {"System": "Staff directory / on-call roster", "Status": "Synthetic roster (names marked demo) · no real paging or notification"},
-        {"System": "SLA escalation", "Status": "Runs when the console renders or on 'Run scheduler tick' · no background scheduler"},
+        {"System": "SLA escalation", "Status": "Runs when the console renders, on 'Run scheduler tick', or from the optional worker (scripts/worker.py, ADR-013); nothing starts the worker automatically"},
         {"System": "Languages", "Status": "English and Hindi only · other languages are routed to a person"},
         {"System": "Human handoff", "Status": "Functional inside this demo · local SQLite queue and same-thread replies"},
         {"System": "Hospital mock data (ASKNONE_DEMO)", "Status": "ON · everyday answers come from INVENTED demo data" if demo.enabled()
@@ -658,6 +753,10 @@ if staff and nav == NAV[3]:
             st.caption(f"Last problem ({llm['last_error_at']} UTC): {llm['last_error']}")
     st.markdown("### Patient records")
     st.dataframe([{"ID":p["id"],"Patient":p["name"],"Specialty":p["specialty"],"Stage":f"{p['stage']}/8 · {p['stage_name']}","Accountable role":p["stage_owner"]} for p in patients], width="stretch", hide_index=True)
+
+# ---------- Patients: search, clinical history and coordination (ADR-021) ----------
+if staff and nav == PATIENTS_NAV:
+    patients_view.render(staff, lambda: st.session_state.update(_nav_next=NAV[1]))
 
 # ---------- Roster (ADR-012) ----------
 if staff and nav == ROSTER_NAV:
@@ -731,6 +830,16 @@ if staff_allowed and DEMO_CODES_NAV in NAV and nav == DEMO_CODES_NAV:
             st.info("No unexpired codes. Ask for a code on the sign-in screen, then refresh this panel.")
         if st.button("Refresh", key="demo_codes_refresh"):
             st.rerun()
+
+# ---------- Presenter's control panel (hosted demo, operator access accounts only; the service checks the role again) ----------
+if staff_allowed and access is not None and access.operator and nav == DEMO_CONTROL_NAV:
+    from asknone_hospital.demo_control import DemoControl
+    if auth is None or staff_auth is None:
+        st.error("Demo sign-in is not available: " + (auth_error or staff_auth_error))
+    else:
+        _ai = components.ai_status(llm_client.status())[0]
+        demo_panel.render(DemoControl(store, auth, staff_auth, access), store, {"ok": "On", "idle": "On, not used yet", "off": "Off", "degraded": "Failing"}[_ai],
+                          show_as_patient, show_as_staff, demo_was_reset)
 
 # ---------- Live updates (polling): the full-screen site and the staff console (the landing page starts it above) ----------
 start_live_updates(conv_id if nav == NAV[0] else None)

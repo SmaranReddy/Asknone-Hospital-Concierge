@@ -12,7 +12,7 @@ RECORD = (SYSTEM, "Patient Record Lookup")
 # (status prefixes/names, journey title, steps). First match wins.
 RULES = [
     (("GREETING", "LANGUAGE_SET", "UNSUPPORTED_LANGUAGE"), "Welcome", []),
-    (("PRIVACY_BLOCKED", "PROMPT_INJECTION_BLOCKED", "IDENTITY_VERIFICATION"), "Privacy Check", [(SYSTEM, "Verify Requester")]),
+    (("PRIVACY_BLOCKED", "PROMPT_INJECTION_BLOCKED", "IDENTITY_VERIFICATION", "IDENTITY_CHECK", "IDENTITY_CONFIRMED"), "Privacy Check", [(SYSTEM, "Verify Requester")]),
     (("URGENT", "DETERIORATION", "SYMPTOM", "DISTRESS", "MISSED_MEDICINE"), "Safety Escalation", [(SYSTEM, "Raise Urgent Handoff")]),
     (("APPOINTMENT_BOOKED",), "Book Appointment", [RECORD, (SYSTEM, "Doctor Schedule Lookup"), (SYSTEM, "Book Slot")]),
     (("APPOINTMENT_CANCEL",), "Book Appointment", [RECORD, (SYSTEM, "Cancel Slot")]),
@@ -21,11 +21,13 @@ RULES = [
     (("INSURANCE", "AFFORDABILITY", "COST", "BILLING"), "Insurance and Billing", [RECORD]),
     (("PRE_VISIT", "DOCUMENTS", "HISTORY", "TRAVEL"), "Pre-visit Preparation", [(KNOWLEDGE, "Preparation Checklist")]),
     (("PLAN", "DISCHARGE", "DIAGNOSTICS"), "Care Plan and Discharge", [RECORD, (KNOWLEDGE, "Approved Content")]),
+    (("PRESCRIPTION",), "Doctor-recorded Medicines", [RECORD, (SYSTEM, "Prescription Lookup")]),
     (("FOLLOWUP", "CHECKIN"), "Follow-up", [RECORD]),
     (("MEMORY_RECORDED",), "Remember Details", [(SYSTEM, "Save to Memory")]),
     (("REPEAT",), "Repeat Answer", []),
     (("RESOLUTION", "REQUEST_REOPENED"), "Request Update", [(SYSTEM, "Update Handoff")]),
     (("WAITING", "STATUS_CHECK", "REPORT_DELAY", "LOGISTICS", "BED", "PHARMACY"), "Status and Logistics", [RECORD]),
+    (("HUMAN",), "Talk to a Person", []),       # front-door visitor only: the patient chat reports HANDOFF_* instead
 ]
 
 
@@ -65,5 +67,17 @@ def build_trace(store, conversation_id: str) -> list:
         for kind, label in steps:
             if (kind, label) not in have:
                 journeys[-1]["steps"].append({"kind": kind, "label": label})
+    journeys[-1]["current"] = True
+    return journeys
+
+
+def build_visitor_trace(chat: list) -> list:
+    """The same journeys for the front-door visitor chat (session messages, no record): one per topic change, from the status
+    visitor.answer gave each reply. Titles only: a visitor's chat looks nothing up and hands nothing over, so no steps are claimed."""
+    journeys = [{"title": "Welcome", "steps": [], "msg_id": None}]
+    for i, m in enumerate(chat):
+        title = _rule(m["status"])[0] if m.get("status") else "Welcome"
+        if title not in ("Welcome", journeys[-1]["title"]):
+            journeys.append({"title": title, "steps": [], "msg_id": i - 1})   # starts at the visitor's message just before this reply
     journeys[-1]["current"] = True
     return journeys

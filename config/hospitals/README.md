@@ -46,6 +46,12 @@ A second, fictional hospital used by the tests lives in `tests/fixtures/hospital
 - Production refuses both manifests: approval is `demo`, and their adapters are synthetic.
 - `synthea_fhir_r4` may serve only `visit` and `diagnostics`. The validator rejects it for any other domain.
 
+## The hospital demo (ADR-024)
+
+- `maa-ent-hospitals/` and `sunrise-ent-clinic/` hold a manifest and `demo_data.json`: invented patients, doctors, staff, history, bills. `scripts/seed_hospital_demo.py` loads them; it refuses any number outside +1 NXX 555-01XX.
+- The optional `website` section holds the brand, colours, texts, specialities, UHID prefix and approved answers of the public website. The code has no hospital name in it (static test).
+- Production refuses both. The hours, fees and answers are invented, not facts about any hospital.
+
 ## What a manifest cannot change
 
 These are core code, enforced by the validator, so that no hospital configuration can weaken them:

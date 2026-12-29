@@ -367,7 +367,7 @@ Record every significant technical decision here: what was decided, why, and wha
 
 ## ADR-014: Production backend (revisits ADR-002): when, not whether
 
-- **Status:** Accepted as the direction, **build deferred** behind explicit triggers (2026-12-14). Supersedes ADR-002's "pending".
+- **Status:** Accepted as the direction, **build deferred** behind explicit triggers (2026-12-14). Supersedes ADR-002's "pending". **Option (c) was built on 2026-12-28 for multi-tenancy, see ADR-022.**
 - **Requirement:** ADR-002 proposed FastAPI, PostgreSQL, a Postgres job queue and SSE without evaluating them. We need to decide whether and when to build them, and how, without rewriting working, tested logic or running two diverging implementations.
 - **What changed since ADR-002:**
   - The platform model (manifest, ports, registry, roster, metrics) and both service boundaries (`PatientScope`, `StaffScope`) now exist as **framework-free Python**.
@@ -486,3 +486,164 @@ Record every significant technical decision here: what was decided, why, and wha
   - Aggregation is O(requests) in Python per filter change (0.53 s for 6,000 requests), cached per data version. At hospital scale the production backend needs SQL aggregation or summary tables (ADR-014); the definitions carry over.
   - Port read health on the page is process-local (`ports.HEALTH`); the persisted availability signal is the information-request count. Persisting read outcomes is planned.
   - Fixed along the way: `handoff.duplicate_suppressed` was stamped with `store.now()` instead of the caller's `now`, so on a replayed or simulated timeline it landed at the wrong time.
+
+## ADR-018: Member ID and date of birth check inside the patient chat
+
+- **Revised 2026-12-22 (same day):** the owner removed the check for a signed-in patient: their own session (the one-time code, or the demo picker) is enough. It now applies only to an attendant with `view_record`. `PatientAuth.session` marks a patient session confirmed; the attempt limits, masking and staff fallback are unchanged for attendants.
+
+- **Status:** Accepted (2026-12-22), demo mode. The founder asked for it: the assistant must ask for a member ID, so that someone pretending to be the patient cannot pull out their information.
+- **Problem:** After sign-in nothing checked who was typing. A phone left unlocked, or the demo picker (which skips the code), opened the whole record.
+- **Options considered:** (a) let the front-door chat find a patient by a typed ID: rejected, identity would then come from typed text (CLAUDE.md §4.6); (b) ask on the sign-in screen: less natural, and general questions would need an ID too; (c) **a second check inside the signed-in chat, only when the record is needed. Chosen.**
+- **Decision:**
+  - The session still decides which patient this is. The typed details are only compared with that patient's own, in code and in constant time. The model never asks for, sees or judges them.
+  - Everything that says nothing about the patient stays open: emergencies, symptoms, complaints, a person, hospital information, listed prices. Any other intent, including a new one, asks first (`agent.OPEN_INTENTS`). The original question is answered straight after the check.
+  - The result is stored on `auth_sessions`, never on the conversation, because conversations are reopened by later sessions. Until it passes, `PatientScope` hides the record, memory, bookings, requests and earlier messages.
+  - 3 wrong answers per session and 6 per patient per hour, then staff verify (`identity_verification`). The reply never says which detail was wrong.
+  - `auth/idcheck.py` masks both details before the message is stored, logged or sent to a model.
+  - An attendant is asked for the patient's details and still needs `view_record`.
+- **Consequences:**
+  - A member ID and a date of birth can be known by family or by anyone holding the card. The one-time code is the stronger proof; this check adds to it and does not replace it.
+  - Someone with a signed-in session can use up the hourly attempts and send the real patient to staff for up to an hour.
+  - The details are synthetic (`identity.DEMO_ACCOUNTS`). Which details to use, where they come from and the limits are hospital decisions. Without a source the check fails closed.
+  - The Hindi wording has not been reviewed by a native speaker.
+
+## ADR-019: Hosted synthetic demonstration: one server, an access gate and a presenter's control panel
+
+- **Status:** Accepted (2026-12-23), demonstrations only. Built and tested locally; not deployed.
+- **Problem:** Show the real application to hospitals from an iPad, over a public address, with data that survives restarts and can be reset between meetings. Demo sign-in alone cannot face the internet: its accounts are listed on screen. Simulated feeds also go stale 78 minutes after the clock starts, and the clock was fixed when the process started.
+- **Options considered:** (a) FastAPI and PostgreSQL: no demo needs them, ADR-014 still holds; (b) `ASKNONE_ENV=production`: refuses synthetic adapters, rightly, and must keep doing so; (c) HTTP basic authentication: no sign-out or roles, and unreliable for Safari WebSockets; (d) **the existing app and worker in Docker Compose, behind Caddy and a small cookie gate. Chosen.**
+- **Decision:**
+  - `ASKNONE_PUBLIC_DEMO=1` marks the deployment. Start-up then refuses any configuration that is not this exact demo (`public_demo.problems`): synthetic manifest and marked database, strong separate secrets, no code in the logs, no picker, both Claude caps.
+  - **Two locks.** The gate (`scripts/demo_gate.py`) checks every request, and the app verifies the same signed cookie before it draws anything. Staff and patient sign-in stay unchanged behind it. Roles: `operator` and `guest`.
+  - **The clock lives in the database** (`deployment_meta.simulated_time`), so app and worker agree without a restart. A reset copies the untouched baseline back and starts a new clock. No timestamp in the data is rewritten.
+  - A lock file shared by worker tick, page escalation, reset and restore stops an old clock from escalating a new baseline. A second lock allows one worker.
+  - **Scenarios act through the real services** (`demo_control.py`): one-time-code sign-in, `PatientScope`, `StaffScope`. Each step checks its result in the database before it is shown as done. Steps are audited as simulated.
+- **Consequences:**
+  - One shared hospital: a reset affects every viewer.
+  - The presenter can read all demo codes. That is acceptable only because every account is invented.
+  - This says nothing about production readiness. ADR-014 is unchanged.
+
+## ADR-020: The hosted demo uses only AskNone-generated data and Always Free hosting
+
+- **Status:** Data source superseded by ADR-021 (2026-12-25); hosting still applies. Accepted 2026-12-23, project owner. Changes ADR-019's data source and hosting. Not deployed.
+- **Problem:** ADR-019 needed a paid server and an upload of a Synthea-derived file. The owner allows neither.
+- **Options considered:** (a) strip the Synthea rows from Hospital B's file: easy to get wrong, and leaves its links and labels; (b) switch Hospital B to other adapters: breaks the local environment; (c) **a separate fictional hospital served only by AskNone's generator, built on the server. Chosen.**
+- **Decision:**
+  - `hospital-cloud-demo` copies Hospital B's invented teams and targets, but serves visit and diagnostics from `synthetic_ops`. It is defined in `manifests.HOSTED`, outside `HOSPITALS`, so the A/B tooling never sees it.
+  - `demo_env.py init` generates the source itself. The compose file mounts no dataset.
+  - The start-up guard refuses the Synthea adapter and any source with FHIR or Synthea content. `pack_demo.py` uploads an allowlist.
+  - Host: one Oracle Always Free A1 (ARM64) server, never upgraded to Pay As You Go, with an `sslip.io` name.
+- **Consequences:**
+  - The hosted demo no longer shows the FHIR adapter. That stays a local demonstration.
+  - Free hosting has no guarantee: capacity may be missing, and Oracle may reclaim an idle server. Data can be regenerated in seconds, and backups can be copied off.
+
+- **Update, 25 Dec 2026 (gate limits, Quick Tunnel):** behind a tunnel every visitor had one address, so one person's wrong passwords locked out all. Caddy now passes the visitor address to the gate in `X-Demo-Client`, taken from `Cf-Connecting-Ip` only when the sender is in `TRUSTED_PROXY` (default: nobody). Limits are per visitor and account, per visitor, and in total. Attempts are counted before the password check, so parallel guesses cannot pass, and one account's sign-in no longer clears another's count. Trade-off: about 100 wrong passwords from several addresses can still pause new sign-ins for up to 10 minutes. Accepted, because removing the total would remove the bound on guessing.
+- **Update, 25 Dec 2026 (first screen):** past the gate, everybody now lands on the AskNone front page instead of the sign-in card (visitors) or the dark control panel (presenter). Presenters open the panel with one button, or `?view=app`; the URL only picks a screen, every role and session check is unchanged. Streamlit shows its own placeholder and controls before `app.py` runs, so the image build puts an AskNone loading screen in Streamlit's `index.html` (`scripts/demo_loading_page.py`; the build fails if a new version no longer fits). Rejected: another frontend framework, since the page already existed and only the starting view was wrong. The minimum access password is 8 characters for the temporary demo (owner's request); use 14 or more on a server that stays up.
+
+## ADR-021: The hosted demo runs on Synthea-backed patients
+
+- **Status:** Accepted (2026-12-25, project owner's request). Replaces ADR-020's data source.
+- **Problem:** the hosted demo showed eight hand-written patients with no medical history. The owner asked for the existing Synthea dataset to be the clinical foundation of the demo people actually open, with no silent fallback to invented patients.
+- **Options considered:** (a) import the clinical rows into AskNone's own database: needs a migration, and a reset could lose or duplicate them; (b) pair the old invented names with Synthea records by age, as Hospital B does: the name and the history would describe different people; (c) **make the patients the Synthea people, and extend the existing read-only per-hospital source. Chosen.**
+- **Decision:**
+  - `synthetic_env/cohort.json` names 20 of the 40 patients. `curate.py` writes a reduced copy of their records into the source that already serves insurance, billing and beds. Dataset ids, links and dates are kept. The original dataset is only read.
+  - `asknone_hospital/clinical_record.py` reads it, fail-closed, through `StaffScope.clinical_record` (same rule as the patient record, audited). The family chat, `PatientScope` and every module that can call Claude cannot reach it (static test).
+  - A database records where its patients come from (`deployment_meta.patient_source`) before first use, so the prototype's sample patients never enter it.
+  - `demo_env.py init` checks the supplied file with the full validator, installs a copy, and builds the baseline. Missing or incomplete data stops the start with the command that fixes it. A database built from other data is kept under another name, never deleted.
+  - Operational facts (stage, admission, bed, insurance, bill, requests) stay AskNone's own, and the screens keep the two apart.
+  - SNOMED CT and ICD-10 text is replaced by our own wording, and ADA codes, copyrighted questionnaires, social history, notes, names of real hospitals and costs are left out. A term nobody has reviewed fails the build.
+- **Consequences:**
+  - The dataset is not in Git, the image or the upload package. Whoever runs the demo builds it (same pinned Synthea release, same digest) or receives the file.
+  - ADR-020 said no Synthea-derived file may go to a server. This decision covers the owner's PC, with or without the tunnel. **Copying the file to a rented server needs the owner's explicit confirmation first.**
+  - The histories are American: names, vaccines and medicines follow Synthea's US model.
+
+## ADR-022: Multi-tenant backend: shared PostgreSQL, row-level security, hospital-level roles
+
+- **Status:** Accepted (2026-12-28, project owner's request). Built and tested locally with synthetic data. Not deployed; refuses production. Carries out ADR-014 option (c).
+- **Problem:** Hospital A and B were separate SQLite files with separate processes. Nothing could create a hospital, employees came from a JSON file, roles were fixed in code, and no layer could show that one hospital cannot read another. The owner asked for one backend that onboards and manages many hospitals with enforced isolation. That is the trigger ADR-014 waited for.
+- **Options considered:**
+  - (a) One database or schema per hospital: strong separation, but every migration, pool and backup multiplies, and one person working at two hospitals has no natural place.
+  - (b) A tenant column filtered only by the application: one forgotten filter is a leak.
+  - (c) **Shared tables with the tenant in every key, forced row-level security, and a second, independent filter in the application. Chosen.**
+  - For the core: rewriting the 1,100-line `Store` for PostgreSQL would create two versions of tested rules. **`PgStore` inherits it, and a strict translator adapts its SQL. Chosen.** It refuses any statement it does not know.
+- **Decision:**
+  - Three database roles: owner (migrations), app (hospital data, bound by row-level security), control (sign-in and registry, no privilege on patient data). Platform administrators work only through control.
+  - A user is separate from a membership. A session token belongs to one hospital; switching issues a new token. The hospital is never read from a request.
+  - Permissions are a fixed catalogue in the database. Roles are rows the hospital owns. Attributes (request, care team, site, department, ward, on duty) decide which patients.
+  - A platform administrator reaches one patient record only through an elevation that the hospital approves, limited in time and written to both audit logs.
+  - Writes of one hospital run one after another (advisory lock), because the core's rules were written and tested for that.
+  - The Streamlit demo stays on SQLite, unchanged, until the backend has real sign-in and screens. Import copies; it never moves.
+- **Consequences:**
+  - Two storage engines until the demo moves. The same tests run against both (`tests/test_tenancy_parity.py`).
+  - Row-level security trusts the hospital the application names. It does not protect against a stolen database password.
+  - Doctors now need a relationship to a patient to prescribe or review a draft. The prototype allowed any patient.
+  - One busy hospital is limited by its write lock. Load is not measured.
+  - Real sign-in (SSO, MFA) is the first production blocker. The full list is in `MULTI_TENANCY.md` §8.
+
+## ADR-023: Patient access needs a second, separately identified person; administration screens
+
+- **Status:** Accepted (2026-12-29, project owner's request). Built and tested locally, synthetic data only. Changes ADR-022: a role alone no longer opens patient data.
+- **Problem:** A Hospital Super Admin could invite a second login of their own and give it patient permissions. Reproduced in four ways. Platform administrators could only be disabled in the database, and there were no screens.
+- **Options considered:**
+  - (a) Two-person approval of role changes: every present and future way to change a role needs its own gate, and one forgotten gate is the hole again.
+  - (b) Approval by a second *account*, or a link by e-mail: the same person can own both.
+  - (c) **A ledger of approved permissions per person, checked in one place on every request, and proof from the identity provider that requester, approver and recipient are three people. Chosen.**
+  - Screens: a section in `app.py` (opens the demo database when it starts and ships with the hosted demo), a new frontend (against ADR-004), or **a second Streamlit app that only calls the API. Chosen.**
+- **Decision:**
+  - Roles stay freely editable. Sensitive permissions without a live approval do nothing.
+  - A verified person comes only from a claim in a validated ID token. Demo codes never give one, so approval fails closed in demo mode.
+  - The approver is a role of its own. The platform invites a hospital's first one only.
+  - Platform administrators: a second one approves adding and reactivating; ending access takes one person and is immediate.
+  - Database triggers repeat the rules for the service's own database roles. Audit rows cannot be changed.
+- **Consequences:**
+  - New employees and reactivated ones get no patient access in demo mode. The hosted SQLite demo is not affected.
+  - Every hospital needs at least three identified people before patient access works.
+  - Access from before the change stays for synthetic hospitals, marked as not reviewed.
+  - Going back to migration 0001 opens the hole again.
+  - Limits and blockers: `MULTI_TENANCY.md` §4a and §8.
+
+## ADR-024: Hospital website, patient chat and patient desk as static pages on the multi-tenant API
+
+- **Status:** Accepted (2026-12-29, project owner's request). Built and tested locally, synthetic data only. Revises ADR-004: Streamlit is no longer the only frontend.
+- **Problem:** A hospital has to see its own branded website with a working chat, and a dense staff dashboard that follows two reference designs. Streamlit cannot be a public website, redraws the whole page, and has no per-hospital look.
+- **Options considered:**
+  - Streamlit again: does not reach the design or the responsiveness.
+  - React with a build: a second toolchain and many dependencies for about a dozen screens.
+  - **Plain HTML, CSS and JavaScript modules served by the existing API. Chosen.** One address, no cross-origin rules, no build, no new dependency.
+- **Decision:**
+  - The pages only call the API. Permissions, relationships and the hospital are decided there.
+  - Branding, texts and approved answers are configuration of the hospital, not code.
+  - Bookings go through one module, whoever makes them. A database trigger keeps the ledger, so the older assistant's bookings are in it as well.
+  - Finding a patient (front desk) and reading the record (care team) are separate. Where the reference design showed clinical details to reception, the permission rule wins.
+  - What a hospital system owns is read-only for the service, enforced by database grants.
+  - The demo runs on a private PostgreSQL that its launcher starts. Seeds and fixtures are in Git, databases never.
+- **Left out on purpose:** file upload and voice in the chat (nothing behind them), patient photos, payments, writing clinical records.
+- **Consequences:**
+  - Two frontends until the Streamlit demo moves.
+  - Three more sensitive permissions. No existing hospital's roles get them by themselves.
+  - Whoever sees the presenter's window sees the codes. Good for a demonstration only.
+  - Before hosting: request limits, real patient sign-in, a real identity provider.
+
+## ADR-025: Staff and administrators sign in with a user ID and a password in the demo
+
+- **Status:** Accepted (2026-12-29, project owner's request). Built and tested locally, synthetic data only. Replaces the staff one-time codes of ADR-022 and ADR-023. Single sign-on and its rules stay.
+- **Problem:** A presenter had to request a code, find another window and copy six digits for every role. A demonstration needs an ID, a password and one button.
+- **Options considered:**
+  - Hide the code step in the pages: the API would still work with codes, or worse, without any check.
+  - `argon2-cffi`: one more dependency. **Argon2id from `cryptography`, which Authlib already installs. Chosen.**
+  - Passwords set by the operator only: administrators could not invite anybody in a demonstration. **A generated first password, shown once, and the ID then belongs to that hospital. Chosen.**
+  - Token in the page's storage, as before: any injected script could read it. **An HttpOnly cookie per sign-in, chosen by a number the page sends. Chosen.** The number is also what a foreign page cannot send, and it lets two tabs hold two people.
+- **Decision:** `MULTI_TENANCY.md` §4e. The account decides what is allowed, never the door on the screen. The demo password is public and only in `DEMO_RUNBOOK.md`; code and fixtures hold hashes.
+- **Consequences:**
+  - A password proves nobody's identity, so approvals still need single sign-on.
+  - Anybody who reaches a running demo can sign in. API and administration screens listen on this computer only (the screens refuse otherwise), and it must not be put on the internet like this.
+  - Demo databases from before have other logins. The launcher starts a new one and leaves the old one on disk.
+  - Not built: changing one's own password, password rules beyond a length, a limit per address. Production needs single sign-on instead.
+
+## ADR-026: The hospital demo's chat shows a synthetic patient without a code
+
+- **Status:** Accepted (2026-12-29, project owner's request: "remove phone code complications for now"). Local demonstration only.
+- **Problem:** The reference design goes from the request straight to the patient card. The number and the one-time code broke that in a presentation.
+- **Decision:** `scripts/hospital_demo.py` sets the existing `ASKNONE_DEMO_PICKER=1`. `POST /h/{hospital}/patient/auth/demo` then opens a normal, audited patient session for the hospital's example patient (`deployment_meta.demo_patient`) or for a typed number or UHID. Everything after that is unchanged: `PatientScope`, one hospital, emergency first.
+- **Limits:** needs the setting, demo mode, a synthetic hospital and registration details. Production refuses the setting. Off everywhere else; the sign-in with a code stays (`--patient-codes`).
+- **Consequence:** in this demo anybody at the computer sees every synthetic patient. The presenter must say that real patients prove who they are.

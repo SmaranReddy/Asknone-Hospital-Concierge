@@ -87,7 +87,11 @@ def window(now: Optional[datetime]) -> List[date]:
 # ------------------------------------------------------------------------------------------------ preference parsing
 def parse_preference(text: str, date_phrase: Optional[str], now: Optional[datetime]) -> Dict:
     """Day / part of day / clock time the patient asked for. Never raises; unknown parts are None."""
-    t = f"{date_phrase or ''} {text or ''}".lower()
+    body = (text or "").lower()
+    refused = re.sub(r"\b(that'?s|that is|it'?s|not|can'?t|cannot|won'?t|isn'?t|no)\s+(\w+\s+){0,2}(today|tonight)\b", " ", body)   # "that's today, I can't make it" refuses today
+    if refused != body and (date_phrase or "").lower() in ("today", "tonight", "आज"):
+        date_phrase = None                       # the remembered "today" came from that same refused phrase
+    t = f"{date_phrase or ''} {refused}"
     today = to_local(now).date()
     pref: Dict = {"date": None, "range": None, "part": None, "time": None}
 

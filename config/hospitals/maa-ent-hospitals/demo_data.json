@@ -1,0 +1,1061 @@
+{
+ "version": 1,
+ "synthetic": true,
+ "note": "Authored demo fixture (ADR-024). Every person, number, finding, medicine, bill and date is invented. Not medical guidance.",
+ "departments": ["Nose & Sinus", "Ear & Hearing", "Throat & Voice"],
+ "doctors": [
+  {
+   "id": "DR-MAA-1",
+   "name": "Dr. Arvind S (demo)",
+   "staff_id": "ST-M02",
+   "title": "Senior Consultant, ENT",
+   "qualification": "MS (ENT), fictional",
+   "focus": ["nose"],
+   "department": "Nose & Sinus",
+   "about": "Sinus, allergy and nasal conditions.",
+   "languages": "English, Tamil",
+   "room": "Room 1",
+   "token_prefix": "N",
+   "slot_minutes": 20,
+   "hours": {
+    "mon": [
+     ["09:00", "13:00"],
+     ["16:00", "19:00"]
+    ],
+    "tue": [
+     ["09:00", "13:00"],
+     ["16:00", "19:00"]
+    ],
+    "wed": [
+     ["09:00", "13:00"],
+     ["16:00", "19:00"]
+    ],
+    "thu": [
+     ["09:00", "13:00"],
+     ["16:00", "19:00"]
+    ],
+    "fri": [
+     ["09:00", "13:00"],
+     ["16:00", "19:00"]
+    ],
+    "sat": [
+     ["09:00", "13:00"],
+     ["16:00", "19:00"]
+    ]
+   }
+  },
+  {
+   "id": "DR-MAA-2",
+   "name": "Dr. Nandhini Raj (demo)",
+   "staff_id": "ST-M03",
+   "title": "Consultant, Ear and Hearing",
+   "qualification": "MS (ENT), fictional",
+   "focus": ["ear"],
+   "department": "Ear & Hearing",
+   "about": "Hearing, balance and ear conditions, adults and children.",
+   "languages": "English, Tamil, Telugu",
+   "room": "Room 2",
+   "token_prefix": "E",
+   "slot_minutes": 20,
+   "hours": {
+    "mon": [
+     ["10:00", "13:00"],
+     ["16:00", "19:00"]
+    ],
+    "tue": [
+     ["10:00", "13:00"],
+     ["16:00", "19:00"]
+    ],
+    "wed": [
+     ["10:00", "13:00"],
+     ["16:00", "19:00"]
+    ],
+    "thu": [
+     ["10:00", "13:00"],
+     ["16:00", "19:00"]
+    ],
+    "fri": [
+     ["10:00", "13:00"],
+     ["16:00", "19:00"]
+    ],
+    "sat": [
+     ["10:00", "13:00"],
+     ["16:00", "19:00"]
+    ]
+   }
+  },
+  {
+   "id": "DR-MAA-3",
+   "name": "Dr. Farooq Basha (demo)",
+   "staff_id": "ST-M04",
+   "title": "Consultant, Throat and Voice",
+   "qualification": "MS (ENT), fictional",
+   "focus": ["throat"],
+   "department": "Throat & Voice",
+   "about": "Voice, swallowing, tonsil and sleep conditions.",
+   "languages": "English, Tamil, Urdu, Hindi",
+   "room": "Room 3",
+   "token_prefix": "T",
+   "slot_minutes": 20,
+   "hours": {
+    "mon": [
+     ["11:00", "13:00"],
+     ["16:00", "19:00"]
+    ],
+    "tue": [
+     ["11:00", "13:00"],
+     ["16:00", "19:00"]
+    ],
+    "wed": [
+     ["11:00", "13:00"],
+     ["16:00", "19:00"]
+    ],
+    "thu": [
+     ["11:00", "13:00"],
+     ["16:00", "19:00"]
+    ],
+    "fri": [
+     ["11:00", "13:00"],
+     ["16:00", "19:00"]
+    ],
+    "sat": [
+     ["11:00", "13:00"]
+    ]
+   }
+  }
+ ],
+ "staff": [
+  {
+   "id": "ST-M01",
+   "login": "maa-reception",
+   "password_hash": "$argon2id$v=19$m=19456,t=2,p=1$hHL1XnPlW6187+NomxnjEw$vfo55eZeluAUdoVnuP/S2RFIJMf9juvG3uV0KWPZoy4",
+   "name": "Ravi Kumar (demo)",
+   "template": "receptionist",
+   "departments": ["Patient relations"]
+  },
+  {
+   "id": "ST-M02",
+   "login": "maa-doctor",
+   "password_hash": "$argon2id$v=19$m=19456,t=2,p=1$bNLF4DUA7xkoUzCYwG/Fxw$rfj7ZntTwG5Cf9hT27MuPlIAbX2gYbmejjFNEHjf67I",
+   "name": "Dr. Arvind S (demo)",
+   "template": "doctor",
+   "departments": ["Nose & Sinus", "Treating consultant"]
+  },
+  {
+   "id": "ST-M03",
+   "login": "maa-ear-doctor",
+   "password_hash": "$argon2id$v=19$m=19456,t=2,p=1$6NRxSIW3y1bzl0DX9YsgLA$6Ty9l+V9ov+DxKULvqlbmqk5hs94ww6r7iirVrjwFYo",
+   "name": "Dr. Nandhini Raj (demo)",
+   "template": "doctor",
+   "departments": ["Ear & Hearing", "Treating consultant"]
+  },
+  {
+   "id": "ST-M04",
+   "login": "maa-throat-doctor",
+   "password_hash": "$argon2id$v=19$m=19456,t=2,p=1$Lf6/Gp28+Vw4P6a+7Ee7Ww$zE7b3cCreTDMsgKrqRzB/+bgVDTsn9Vtp8y4TbZ0NNw",
+   "name": "Dr. Farooq Basha (demo)",
+   "template": "doctor",
+   "departments": ["Throat & Voice", "Treating consultant"]
+  },
+  {
+   "id": "ST-M05",
+   "login": "maa-nurse",
+   "password_hash": "$argon2id$v=19$m=19456,t=2,p=1$SiSVuKay2JLjVuG/FzSXpw$xFFUZPUxAKz6BHvdIMcTQkfMkCaXtU8lKgWnLvu+nr4",
+   "name": "Mary Selvi (demo)",
+   "template": "nurse",
+   "departments": ["Nose & Sinus", "OPD nursing"]
+  },
+  {
+   "id": "ST-M06",
+   "login": "maa-billing",
+   "password_hash": "$argon2id$v=19$m=19456,t=2,p=1$jeyFtZ9ptfG7h/RmMJFW0g$ijax3mu2lyLnPfIwK9s099Mis7ZR0edE3DP/s7I5tfk",
+   "name": "Deepa Venkat (demo)",
+   "template": "billing",
+   "departments": ["Billing"]
+  },
+  {
+   "id": "ST-M07",
+   "login": "maa-supervisor",
+   "password_hash": "$argon2id$v=19$m=19456,t=2,p=1$bqNoxHjUNTkmJYjdMKSKFQ$ndnSO2AjtZDbm/YJpA+Cakvh12VtfiOs0YMpuI+aaeM",
+   "name": "Prakash Iyer (demo)",
+   "template": "department_supervisor",
+   "departments": ["Duty manager"]
+  },
+  {
+   "id": "ST-M08",
+   "login": "maa-coordinator",
+   "password_hash": "$argon2id$v=19$m=19456,t=2,p=1$7ShRPbf+KA1WR1++hk2nGg$vUgztzLqlfV4q2RTk5VUcIKZrTuyqfRSruropXuw+1s",
+   "name": "Anitha Joseph (demo)",
+   "template": "care_coordinator",
+   "departments": ["Care navigation"]
+  },
+  {
+   "id": "ST-M09",
+   "login": "maa-admin",
+   "password_hash": "$argon2id$v=19$m=19456,t=2,p=1$wpyxc7xDGJinwew6+LLDsw$V0FCrEjhhNU//m/5wHEqxiLbAQJnPVptdyj3an17Bfw",
+   "name": "Suresh Menon (demo)",
+   "template": "hospital_super_admin",
+   "departments": []
+  },
+  {
+   "id": "ST-M10",
+   "login": "maa-approver",
+   "password_hash": "$argon2id$v=19$m=19456,t=2,p=1$Vu6EXOdL76rIqsJQz/dHYA$N8/0bAXupXOXIkkc1UwUedS+54ffk4Rt0qFUMunxfBE",
+   "name": "Radha Krishnan (demo)",
+   "template": "access_approver",
+   "departments": []
+  },
+  {
+   "id": "ST-M11",
+   "login": "relief-reception",
+   "password_hash": "$argon2id$v=19$m=19456,t=2,p=1$SRR4hZYrLrUmgqlijdd3zQ$sezq54jBPZYPmLclEps9n63stwjQDzH5l7PifB/XBGY",
+   "name": "Leela Thomas (demo)",
+   "template": "receptionist",
+   "departments": ["Patient relations"]
+  }
+ ],
+ "today": [
+  {"patient": "PT-1010", "doctor": "DR-MAA-1", "arrived_minutes_ago": 95, "status": "DONE", "reason": "Sinus review"},
+  {"patient": "PT-1020", "doctor": "DR-MAA-1", "arrived_minutes_ago": 40, "status": "IN_CONSULTATION", "reason": "Seasonal allergy"},
+  {"patient": "PT-1024", "doctor": "DR-MAA-1", "arrived_minutes_ago": 25, "status": "WAITING", "reason": "Nose review"},
+  {"patient": "PT-1012", "doctor": "DR-MAA-2", "arrived_minutes_ago": 50, "status": "CALLED", "reason": "Hearing review"},
+  {"patient": "PT-1017", "doctor": "DR-MAA-2", "arrived_minutes_ago": 15, "status": "WAITING", "reason": "Ear discharge again"},
+  {"patient": "PT-1013", "doctor": "DR-MAA-3", "arrived_minutes_ago": 10, "status": "WAITING", "reason": "Voice review"}
+ ],
+ "upcoming": [
+  {"patient": "PT-1008", "doctor": "DR-MAA-1", "days": 0, "type": "followup", "reason": "Yearly review"},
+  {"patient": "PT-1006", "doctor": "DR-MAA-1", "days": 0, "type": "followup", "reason": "Allergy review"},
+  {"patient": "PT-1011", "doctor": "DR-MAA-2", "days": 0, "type": "followup", "reason": "Tinnitus review"},
+  {"patient": "PT-1019", "doctor": "DR-MAA-3", "days": 0, "type": "followup", "reason": "Throat review"},
+  {"patient": "PT-1002", "doctor": "DR-MAA-2", "days": 1, "type": "followup", "reason": "Check after the adjustment"},
+  {"patient": "PT-1014", "doctor": "DR-MAA-3", "days": 1, "type": "followup", "reason": "Sleep device check"},
+  {"patient": "PT-1016", "doctor": "DR-MAA-1", "days": 2, "type": "followup", "reason": "Nose bleeds: second visit"},
+  {"patient": "PT-1005", "doctor": "DR-MAA-2", "days": 3, "type": "followup", "reason": "Balance exercises"},
+  {"patient": "PT-1009", "doctor": "DR-MAA-3", "days": 5, "type": "followup", "reason": "Questions about surgery"}
+ ],
+ "messages": [
+  {"patient": "PT-1003", "text": "I'd like to talk to a person about my bill"},
+  {"patient": "PT-1009", "text": "I want to talk to a human before I decide"},
+  {"patient": "PT-1005", "text": "The waiting time last week was unacceptable, I want to complain"}
+ ],
+ "patients": [
+  {
+   "id": "PT-1001",
+   "name": "Kavitha R",
+   "title": "Mrs.",
+   "sex": "female",
+   "birth_date": "1984-06-12",
+   "mobile": "+13125550101",
+   "uhid": "ENT0345678",
+   "city": "Chennai",
+   "state": "TN",
+   "blood_group": "O+",
+   "patient_type": "Chronic / Follow-up",
+   "doctor": "DR-MAA-1",
+   "registered_on": "2022-03-12",
+   "tags": ["Chronic Patient"],
+   "visits": [
+    {"date": "2022-03-12", "time": "09:30", "type": "New Consultation", "doctor": "DR-MAA-1", "reason": "Blocked nose", "note": "First visit. Diagnosis recorded as chronic rhinosinusitis with nasal polyps."},
+    {"date": "2022-04-02", "time": "10:00", "type": "Follow-up Consultation", "doctor": "DR-MAA-1", "reason": "Sinus review", "note": "Review after CT scan. Maintenance treatment started."},
+    {"date": "2022-06-11", "time": "09:40", "type": "Follow-up Consultation", "doctor": "DR-MAA-1", "reason": "Sinus review", "note": "Symptoms partly improved."},
+    {"date": "2022-09-10", "time": "11:00", "type": "Follow-up Consultation", "doctor": "DR-MAA-1", "reason": "Sinus review", "note": "Symptoms improved. Continue maintenance treatment."},
+    {"date": "2023-03-14", "time": "16:20", "type": "Follow-up Consultation", "doctor": "DR-MAA-1", "reason": "Sinus review", "note": "Seasonal flare recorded. Review planned."},
+    {"date": "2023-09-16", "time": "10:20", "type": "Follow-up Consultation", "doctor": "DR-MAA-1", "reason": "Sinus review", "note": "Stable. Continue maintenance treatment."},
+    {"date": "2024-03-12", "time": "16:40", "type": "Follow-up Consultation", "doctor": "DR-MAA-1", "reason": "Sinus review", "note": "Stable."},
+    {"date": "2024-09-14", "time": "09:20", "type": "Follow-up Consultation", "doctor": "DR-MAA-1", "reason": "Sinus review", "note": "Stable. Annual review."},
+    {"date": "2025-03-15", "time": "10:40", "type": "Follow-up Consultation", "doctor": "DR-MAA-1", "reason": "Sinus review", "note": "Mild flare recorded. Review in 6 months."},
+    {"date": "2025-09-13", "time": "11:20", "type": "Follow-up Consultation", "doctor": "DR-MAA-1", "reason": "Sinus review", "note": "Symptoms improved."},
+    {"date": "2026-03-10", "time": "16:00", "type": "CT PNS (Review)", "doctor": "DR-MAA-1", "reason": "CT scan review", "note": "Chronic sinusitis - stable"},
+    {"date": "2026-06-02", "time": "16:20", "type": "Follow-up Consultation", "doctor": "DR-MAA-1", "reason": "Sinus review", "note": "Advised continuation of therapy"},
+    {"date": "2026-09-18", "time": "10:00", "type": "Nasal Endoscopy", "doctor": "DR-MAA-1", "reason": "Planned endoscopy", "note": "Mild inflammation, no new polyps"},
+    {"date": "2026-12-15", "time": "16:40", "type": "Follow-up Consultation", "doctor": "DR-MAA-1", "reason": "Sinus review", "note": "Symptoms improved. Continue current medication. Review in 3 months."}
+   ],
+   "conditions": [
+    ["Chronic Rhinosinusitis (with Nasal Polyps)", "2022-03-12", "Active"]
+   ],
+   "allergies": ["Dust", "Pollen"],
+   "alerts": ["On long-term medication", "Follow-up every 3 months"],
+   "summary": ["Known case of Chronic Rhinosinusitis with recurrent exacerbations. On maintenance therapy. Last review stable.", "2026-12-15"],
+   "medicines": [
+    ["Mometasone Nasal Spray", "2 sprays OD", "2022-04-02"],
+    ["Montelukast 10 mg", "1 tab HS", "2023-03-14"],
+    ["Levocetirizine 5 mg", "1 tab OD", "2023-03-14"]
+   ],
+   "investigations": [
+    ["2026-03-10", "CT PNS (Review)", "Chronic sinusitis - stable"],
+    ["2022-03-26", "CT PNS", "Baseline scan. Read by the consultant on 2 April 2022."],
+    ["2025-09-13", "Allergy panel (skin prick)", "Reactions recorded: dust, pollen."]
+   ],
+   "procedures": [
+    ["2026-09-18", "Nasal Endoscopy", "Mild inflammation, no new polyps"],
+    ["2022-03-12", "Diagnostic Nasal Endoscopy", "Findings recorded at first visit."]
+   ],
+   "followup": ["2027-03-15", "ENT Review (Chronic Care)"],
+   "reports": [
+    ["RPT-1001-1", "2026-09-18", "Nasal Endoscopy Report", "Procedure", "RELEASED", "Procedure: diagnostic nasal endoscopy.\nRecorded finding: mild inflammation, no new polyps.\nPlan recorded by the consultant: continue current treatment, review in 3 months."],
+    ["RPT-1001-2", "2026-03-10", "CT PNS Report", "Imaging", "RELEASED", "Study: CT of the paranasal sinuses.\nRecorded finding: chronic sinusitis, stable compared with the earlier study.\nReviewed with the patient on 10 March 2026."],
+    ["RPT-1001-3", "2026-12-15", "Allergy Review Report", "Laboratory", "AWAITING_RELEASE", "Study: allergy review.\nRecorded reactions: dust, pollen.\nWaiting for the consultant's release."]
+   ],
+   "bills": [
+    [
+     "INV-1001-3",
+     "2026-12-15",
+     [
+      {"item": "Consultation", "amount": 800}
+     ],
+     800
+    ],
+    [
+     "INV-1001-2",
+     "2026-09-18",
+     [
+      {"item": "Consultation", "amount": 800},
+      {"item": "Nasal endoscopy", "amount": 2500}
+     ],
+     2000
+    ],
+    [
+     "INV-1001-1",
+     "2026-06-02",
+     [
+      {"item": "Consultation", "amount": 800}
+     ],
+     800
+    ]
+   ]
+  },
+  {
+   "id": "PT-1002",
+   "name": "Senthil Murugan",
+   "title": "Mr.",
+   "sex": "male",
+   "birth_date": "1971-02-08",
+   "mobile": "+13125550102",
+   "uhid": "ENT0345701",
+   "city": "Chennai",
+   "state": "TN",
+   "blood_group": "B+",
+   "patient_type": "Chronic / Follow-up",
+   "doctor": "DR-MAA-2",
+   "registered_on": "2023-07-04",
+   "tags": ["Chronic Patient"],
+   "visits": [
+    {"date": "2023-07-04", "time": "10:20", "type": "New Consultation", "doctor": "DR-MAA-2", "reason": "Hearing difficulty", "note": "Hearing assessment planned."},
+    {"date": "2026-06-23", "time": "10:40", "type": "Follow-up Consultation", "doctor": "DR-MAA-2", "reason": "Hearing review", "note": "Hearing aid fitted earlier this year. Comfortable."},
+    {"date": "2026-12-17", "time": "10:00", "type": "Follow-up Consultation", "doctor": "DR-MAA-2", "reason": "Hearing-aid review", "note": "Hearing aid adjusted. Review in 6 months."}
+   ],
+   "conditions": [
+    ["Bilateral Sensorineural Hearing Loss", "2023-07-04", "Active"]
+   ],
+   "allergies": ["Penicillin"],
+   "alerts": ["Uses hearing aids: face the patient when speaking"],
+   "summary": ["Known hearing loss in both ears, managed with hearing aids. Adjusted at the last review.", "2026-12-17"],
+   "investigations": [
+    ["2026-06-23", "Pure Tone Audiometry", "Recorded and filed. See the report."]
+   ],
+   "followup": ["2027-06-17", "Hearing-aid Review"],
+   "reports": [
+    ["RPT-1002-1", "2026-06-23", "Pure Tone Audiometry Report", "Audiology", "RELEASED", "Test: pure tone audiometry, both ears.\nThe audiogram was reviewed with the patient by the consultant on 23 June 2026."]
+   ],
+   "bills": [
+    [
+     "INV-1002-1",
+     "2026-12-17",
+     [
+      {"item": "Consultation", "amount": 800},
+      {"item": "Hearing-aid adjustment", "amount": 600}
+     ],
+     1400
+    ]
+   ]
+  },
+  {
+   "id": "PT-1003",
+   "name": "Fathima Begum",
+   "title": "Mrs.",
+   "sex": "female",
+   "birth_date": "1959-11-21",
+   "mobile": "+13125550103",
+   "uhid": "ENT0345702",
+   "city": "Chennai",
+   "state": "TN",
+   "blood_group": "A+",
+   "patient_type": "Follow-up",
+   "doctor": "DR-MAA-3",
+   "registered_on": "2025-01-18",
+   "tags": [],
+   "visits": [
+    {"date": "2025-01-18", "time": "11:00", "type": "New Consultation", "doctor": "DR-MAA-3", "reason": "Hoarse voice", "note": "Voice assessment planned."},
+    {"date": "2026-12-18", "time": "11:20", "type": "Follow-up Consultation", "doctor": "DR-MAA-3", "reason": "Voice review", "note": "Voice therapy sessions completed. Review in 3 months."}
+   ],
+   "conditions": [
+    ["Vocal Cord Nodules", "2025-01-18", "Active"]
+   ],
+   "summary": ["Under follow-up for vocal cord nodules. Voice therapy completed.", "2026-12-18"],
+   "procedures": [
+    ["2025-02-01", "Laryngoscopy", "Findings recorded by the consultant."]
+   ],
+   "followup": ["2027-03-18", "Voice Review"],
+   "reports": [
+    ["RPT-1003-1", "2025-02-01", "Laryngoscopy Report", "Procedure", "RELEASED", "Procedure: flexible laryngoscopy.\nFindings recorded by the consultant and explained to the patient on 1 February 2025."]
+   ],
+   "bills": [
+    [
+     "INV-1003-1",
+     "2026-12-18",
+     [
+      {"item": "Consultation", "amount": 800}
+     ],
+     0
+    ]
+   ]
+  },
+  {
+   "id": "PT-1004",
+   "name": "Arjun Prakash",
+   "title": "Master",
+   "sex": "male",
+   "birth_date": "2018-04-30",
+   "mobile": "+13125550104",
+   "uhid": "ENT0345703",
+   "city": "Chennai",
+   "state": "TN",
+   "blood_group": "O+",
+   "patient_type": "Follow-up",
+   "doctor": "DR-MAA-2",
+   "registered_on": "2026-08-11",
+   "tags": [],
+   "visits": [
+    {"date": "2026-08-11", "time": "16:20", "type": "New Consultation", "doctor": "DR-MAA-2", "reason": "Repeated ear infections", "note": "Parents counselled. Hearing test planned."},
+    {"date": "2026-12-19", "time": "10:20", "type": "Follow-up Consultation", "doctor": "DR-MAA-2", "reason": "Ear review", "note": "Ear examination recorded. Review in 6 weeks."}
+   ],
+   "conditions": [
+    ["Recurrent Otitis Media", "2026-08-11", "Active"]
+   ],
+   "alerts": ["Child: a parent is the contact person"],
+   "summary": ["Child with recurrent ear infections, under observation.", "2026-12-19"],
+   "followup": ["2027-01-30", "Ear Review"],
+   "bills": [
+    [
+     "INV-1004-1",
+     "2026-12-19",
+     [
+      {"item": "Consultation", "amount": 800}
+     ],
+     800
+    ]
+   ]
+  },
+  {
+   "id": "PT-1005",
+   "name": "Lakshmi Narasimhan",
+   "title": "Mr.",
+   "sex": "male",
+   "birth_date": "1952-09-15",
+   "mobile": "+13125550105",
+   "uhid": "ENT0345704",
+   "city": "Kanchipuram",
+   "state": "TN",
+   "blood_group": "AB+",
+   "patient_type": "Chronic / Follow-up",
+   "doctor": "DR-MAA-2",
+   "registered_on": "2021-10-05",
+   "tags": ["Chronic Patient"],
+   "visits": [
+    {"date": "2021-10-05", "time": "10:00", "type": "New Consultation", "doctor": "DR-MAA-2", "reason": "Dizziness", "note": "Balance assessment planned."},
+    {"date": "2025-12-20", "time": "10:40", "type": "Follow-up Consultation", "doctor": "DR-MAA-2", "reason": "Balance review", "note": "Fewer episodes recorded."},
+    {"date": "2026-12-21", "time": "16:20", "type": "Follow-up Consultation", "doctor": "DR-MAA-2", "reason": "Balance review", "note": "Stable. Exercises to continue as taught."}
+   ],
+   "conditions": [
+    ["Benign Positional Vertigo", "2021-10-05", "Active"]
+   ],
+   "allergies": ["Sulfa medicines"],
+   "alerts": ["Fall risk: offer a wheelchair at arrival"],
+   "summary": ["Recurrent positional vertigo. Fewer episodes over the last year.", "2026-12-21"],
+   "followup": ["2027-06-21", "Balance Review"],
+   "bills": [
+    [
+     "INV-1005-1",
+     "2026-12-21",
+     [
+      {"item": "Consultation", "amount": 800}
+     ],
+     800
+    ]
+   ]
+  },
+  {
+   "id": "PT-1006",
+   "name": "Divya Shankar",
+   "title": "Ms.",
+   "sex": "female",
+   "birth_date": "1996-01-27",
+   "mobile": "+13125550106",
+   "uhid": "ENT0345705",
+   "city": "Chennai",
+   "state": "TN",
+   "blood_group": "B-",
+   "patient_type": "Follow-up",
+   "doctor": "DR-MAA-1",
+   "registered_on": "2026-05-14",
+   "tags": [],
+   "visits": [
+    {"date": "2026-05-14", "time": "09:40", "type": "New Consultation", "doctor": "DR-MAA-1", "reason": "Sneezing and blocked nose", "note": "Allergy testing planned."},
+    {"date": "2026-09-22", "time": "16:00", "type": "Follow-up Consultation", "doctor": "DR-MAA-1", "reason": "Allergy review", "note": "Allergy plan reviewed. Review in 3 months."}
+   ],
+   "conditions": [
+    ["Allergic Rhinitis", "2026-05-14", "Active"]
+   ],
+   "allergies": ["House dust mite"],
+   "summary": ["Allergic rhinitis, plan reviewed in September 2026.", "2026-09-22"],
+   "medicines": [
+    ["Fluticasone Nasal Spray", "1 spray each side OD", "2026-05-14"]
+   ],
+   "reports": [
+    ["RPT-1006-1", "2026-05-20", "Allergy Panel Report", "Laboratory", "RELEASED", "Study: allergy panel.\nRecorded reaction: house dust mite.\nReviewed with the patient by the consultant."]
+   ],
+   "bills": [
+    [
+     "INV-1006-1",
+     "2026-09-22",
+     [
+      {"item": "Consultation", "amount": 800}
+     ],
+     400
+    ]
+   ]
+  },
+  {
+   "id": "PT-1007",
+   "name": "Mohammed Irfan",
+   "title": "Mr.",
+   "sex": "male",
+   "birth_date": "1988-07-19",
+   "mobile": "+13125550107",
+   "uhid": "ENT0345706",
+   "city": "Chennai",
+   "state": "TN",
+   "blood_group": "O-",
+   "patient_type": "New",
+   "doctor": "DR-MAA-3",
+   "registered_on": "2026-12-23",
+   "tags": [],
+   "visits": [
+    {"date": "2026-12-23", "time": "11:00", "type": "New Consultation", "doctor": "DR-MAA-3", "reason": "Sore throat for two weeks", "note": "Throat examination recorded. Swab sent."}
+   ],
+   "reports": [
+    ["RPT-1007-1", "2026-12-23", "Throat Swab Culture", "Laboratory", "IN_PROGRESS", null]
+   ],
+   "bills": [
+    [
+     "INV-1007-1",
+     "2026-12-23",
+     [
+      {"item": "Consultation", "amount": 1000},
+      {"item": "Throat swab culture", "amount": 650}
+     ],
+     1650
+    ]
+   ]
+  },
+  {
+   "id": "PT-1008",
+   "name": "Revathi Balan",
+   "title": "Mrs.",
+   "sex": "female",
+   "birth_date": "1978-12-03",
+   "mobile": "+13125550108",
+   "uhid": "ENT0345707",
+   "city": "Tambaram",
+   "state": "TN",
+   "blood_group": "A-",
+   "patient_type": "Follow-up",
+   "doctor": "DR-MAA-1",
+   "registered_on": "2024-02-20",
+   "tags": [],
+   "visits": [
+    {"date": "2024-02-20", "time": "10:00", "type": "New Consultation", "doctor": "DR-MAA-1", "reason": "Nose block on one side", "note": "Imaging planned."},
+    {"date": "2024-04-16", "time": "10:20", "type": "Post-operative Review", "doctor": "DR-MAA-1", "reason": "After septoplasty", "note": "Healing as expected."},
+    {"date": "2025-12-24", "time": "10:20", "type": "Follow-up Consultation", "doctor": "DR-MAA-1", "reason": "Yearly review", "note": "Breathing comfortable. Review in one year."}
+   ],
+   "conditions": [
+    ["Deviated Nasal Septum (operated)", "2024-02-20", "Resolved"]
+   ],
+   "procedures": [
+    ["2024-04-02", "Septoplasty", "Operation recorded in the hospital notes."]
+   ],
+   "summary": ["Septoplasty in April 2024. Comfortable at the yearly review.", "2025-12-24"],
+   "bills": [
+    [
+     "INV-1008-1",
+     "2025-12-24",
+     [
+      {"item": "Consultation", "amount": 800}
+     ],
+     800
+    ]
+   ]
+  },
+  {
+   "id": "PT-1009",
+   "name": "Gokul Raj",
+   "title": "Mr.",
+   "sex": "male",
+   "birth_date": "2001-03-11",
+   "mobile": "+13125550109",
+   "uhid": "ENT0345708",
+   "city": "Chennai",
+   "state": "TN",
+   "blood_group": "B+",
+   "patient_type": "Follow-up",
+   "doctor": "DR-MAA-3",
+   "registered_on": "2026-11-05",
+   "tags": [],
+   "visits": [
+    {"date": "2026-11-05", "time": "16:20", "type": "New Consultation", "doctor": "DR-MAA-3", "reason": "Repeated tonsillitis", "note": "Options discussed."},
+    {"date": "2026-12-26", "time": "11:40", "type": "Follow-up Consultation", "doctor": "DR-MAA-3", "reason": "Tonsil review", "note": "Patient is considering surgery. Counselling offered."}
+   ],
+   "conditions": [
+    ["Recurrent Tonsillitis", "2026-11-05", "Active"]
+   ],
+   "summary": ["Recurrent tonsillitis. Considering tonsillectomy.", "2026-12-26"],
+   "followup": ["2027-01-25", "Decision Review"],
+   "bills": [
+    [
+     "INV-1009-1",
+     "2026-12-26",
+     [
+      {"item": "Consultation", "amount": 800}
+     ],
+     0
+    ]
+   ]
+  },
+  {
+   "id": "PT-1010",
+   "name": "Sumathi Venkatesan",
+   "title": "Mrs.",
+   "sex": "female",
+   "birth_date": "1966-05-25",
+   "mobile": "+13125550110",
+   "uhid": "ENT0345709",
+   "city": "Chennai",
+   "state": "TN",
+   "blood_group": "O+",
+   "patient_type": "Chronic / Follow-up",
+   "doctor": "DR-MAA-1",
+   "registered_on": "2020-08-17",
+   "tags": ["Chronic Patient"],
+   "visits": [
+    {"date": "2020-08-17", "time": "10:00", "type": "New Consultation", "doctor": "DR-MAA-1", "reason": "Sinus headache", "note": "Assessment planned."},
+    {"date": "2025-12-29", "time": "16:20", "type": "Follow-up Consultation", "doctor": "DR-MAA-1", "reason": "Sinus review", "note": "Stable."},
+    {"date": "2026-06-29", "time": "09:40", "type": "Follow-up Consultation", "doctor": "DR-MAA-1", "reason": "Sinus review", "note": "Stable. Review in 6 months."}
+   ],
+   "conditions": [
+    ["Chronic Sinusitis", "2020-08-17", "Active"]
+   ],
+   "allergies": ["Aspirin"],
+   "alerts": ["On long-term medication"],
+   "summary": ["Chronic sinusitis, stable.", "2026-06-29"],
+   "medicines": [
+    ["Saline Nasal Rinse", "Twice a day", "2020-08-17"]
+   ],
+   "bills": [
+    [
+     "INV-1010-1",
+     "2026-06-29",
+     [
+      {"item": "Consultation", "amount": 800}
+     ],
+     800
+    ]
+   ]
+  },
+  {
+   "id": "PT-1011",
+   "name": "Karthik Subramaniam",
+   "title": "Mr.",
+   "sex": "male",
+   "birth_date": "1990-10-09",
+   "mobile": "+13125550111",
+   "uhid": "ENT0345710",
+   "city": "Chennai",
+   "state": "TN",
+   "blood_group": "A+",
+   "patient_type": "Follow-up",
+   "doctor": "DR-MAA-2",
+   "registered_on": "2026-09-01",
+   "tags": [],
+   "visits": [
+    {"date": "2026-09-01", "time": "10:20", "type": "New Consultation", "doctor": "DR-MAA-2", "reason": "Ringing in the ear", "note": "Hearing test planned."},
+    {"date": "2026-10-28", "time": "16:20", "type": "Follow-up Consultation", "doctor": "DR-MAA-2", "reason": "Tinnitus review", "note": "Sound therapy started. Review in 2 months."}
+   ],
+   "conditions": [
+    ["Tinnitus", "2026-09-01", "Active"]
+   ],
+   "summary": ["Tinnitus under follow-up.", "2026-10-28"],
+   "bills": [
+    [
+     "INV-1011-1",
+     "2026-10-28",
+     [
+      {"item": "Consultation", "amount": 800}
+     ],
+     800
+    ]
+   ]
+  },
+  {
+   "id": "PT-1012",
+   "name": "Meenakshi Sundaram",
+   "title": "Mrs.",
+   "sex": "female",
+   "birth_date": "1949-08-14",
+   "mobile": "+13125550112",
+   "uhid": "ENT0345711",
+   "city": "Chengalpattu",
+   "state": "TN",
+   "blood_group": "B+",
+   "patient_type": "Follow-up",
+   "doctor": "DR-MAA-2",
+   "registered_on": "2024-06-10",
+   "tags": [],
+   "visits": [
+    {"date": "2024-06-10", "time": "10:40", "type": "New Consultation", "doctor": "DR-MAA-2", "reason": "Hearing difficulty", "note": "Hearing assessment recorded."},
+    {"date": "2026-10-12", "time": "16:00", "type": "Follow-up Consultation", "doctor": "DR-MAA-2", "reason": "Hearing review", "note": "Hearing-aid trial offered."}
+   ],
+   "conditions": [
+    ["Age-related Hearing Loss", "2024-06-10", "Active"]
+   ],
+   "followup": ["2027-01-12", "Hearing-aid Trial"],
+   "bills": []
+  },
+  {
+   "id": "PT-1013",
+   "name": "Nithya Ramesh",
+   "title": "Ms.",
+   "sex": "female",
+   "birth_date": "1993-02-17",
+   "mobile": "+13125550113",
+   "uhid": "ENT0345712",
+   "city": "Chennai",
+   "state": "TN",
+   "blood_group": "O+",
+   "patient_type": "Follow-up",
+   "doctor": "DR-MAA-3",
+   "registered_on": "2026-10-20",
+   "tags": [],
+   "visits": [
+    {"date": "2026-10-20", "time": "11:20", "type": "New Consultation", "doctor": "DR-MAA-3", "reason": "Voice strain (teacher)", "note": "Voice hygiene advice recorded."},
+    {"date": "2026-11-24", "time": "16:40", "type": "Follow-up Consultation", "doctor": "DR-MAA-3", "reason": "Voice review", "note": "Improving."}
+   ],
+   "conditions": [
+    ["Voice Strain", "2026-10-20", "Active"]
+   ],
+   "bills": [
+    [
+     "INV-1013-1",
+     "2026-11-24",
+     [
+      {"item": "Consultation", "amount": 800}
+     ],
+     800
+    ]
+   ]
+  },
+  {
+   "id": "PT-1014",
+   "name": "Joseph Antony",
+   "title": "Mr.",
+   "sex": "male",
+   "birth_date": "1963-03-29",
+   "mobile": "+13125550114",
+   "uhid": "ENT0345713",
+   "city": "Chennai",
+   "state": "TN",
+   "blood_group": "A+",
+   "patient_type": "Chronic / Follow-up",
+   "doctor": "DR-MAA-3",
+   "registered_on": "2022-11-08",
+   "tags": ["Chronic Patient"],
+   "visits": [
+    {"date": "2022-11-08", "time": "11:00", "type": "New Consultation", "doctor": "DR-MAA-3", "reason": "Snoring", "note": "Sleep study planned."},
+    {"date": "2026-08-25", "time": "16:20", "type": "Follow-up Consultation", "doctor": "DR-MAA-3", "reason": "Sleep review", "note": "Uses the device every night."}
+   ],
+   "conditions": [
+    ["Obstructive Sleep Apnoea", "2022-12-01", "Active"]
+   ],
+   "alerts": ["Uses a CPAP device at night"],
+   "followup": ["2027-02-25", "Sleep Review"],
+   "bills": []
+  },
+  {
+   "id": "PT-1015",
+   "name": "Harini Vasudevan",
+   "title": "Baby",
+   "sex": "female",
+   "birth_date": "2022-09-02",
+   "mobile": "+13125550115",
+   "uhid": "ENT0345714",
+   "city": "Chennai",
+   "state": "TN",
+   "blood_group": "AB-",
+   "patient_type": "Follow-up",
+   "doctor": "DR-MAA-3",
+   "registered_on": "2026-11-17",
+   "tags": [],
+   "visits": [
+    {"date": "2026-11-17", "time": "11:00", "type": "New Consultation", "doctor": "DR-MAA-3", "reason": "Mouth breathing", "note": "Observation planned."}
+   ],
+   "conditions": [
+    ["Adenoid Enlargement", "2026-11-17", "Active"]
+   ],
+   "alerts": ["Child: a parent is the contact person"],
+   "followup": ["2027-01-17", "Adenoid Review"],
+   "bills": []
+  },
+  {
+   "id": "PT-1016",
+   "name": "Ramesh Chandran",
+   "title": "Mr.",
+   "sex": "male",
+   "birth_date": "1980-06-06",
+   "mobile": "+13125550116",
+   "uhid": "ENT0345715",
+   "city": "Chennai",
+   "state": "TN",
+   "blood_group": "B+",
+   "patient_type": "New",
+   "doctor": "DR-MAA-1",
+   "registered_on": "2026-12-26",
+   "tags": [],
+   "visits": [
+    {"date": "2026-12-26", "time": "10:00", "type": "New Consultation", "doctor": "DR-MAA-1", "reason": "Nose bleeds last month", "note": "Examination recorded. No bleeding on the day."}
+   ],
+   "bills": [
+    [
+     "INV-1016-1",
+     "2026-12-26",
+     [
+      {"item": "Consultation", "amount": 1000}
+     ],
+     1000
+    ]
+   ]
+  },
+  {
+   "id": "PT-1017",
+   "name": "Selvi Manickam",
+   "title": "Mrs.",
+   "sex": "female",
+   "birth_date": "1974-01-19",
+   "mobile": "+13125550117",
+   "uhid": "ENT0345716",
+   "city": "Tiruvallur",
+   "state": "TN",
+   "blood_group": "O+",
+   "patient_type": "Follow-up",
+   "doctor": "DR-MAA-2",
+   "registered_on": "2025-05-06",
+   "tags": [],
+   "visits": [
+    {"date": "2025-05-06", "time": "10:20", "type": "New Consultation", "doctor": "DR-MAA-2", "reason": "Ear discharge", "note": "Treatment recorded."},
+    {"date": "2025-06-10", "time": "10:20", "type": "Follow-up Consultation", "doctor": "DR-MAA-2", "reason": "Ear review", "note": "Dry ear."}
+   ],
+   "conditions": [
+    ["Chronic Otitis Media", "2025-05-06", "Active"]
+   ],
+   "bills": []
+  },
+  {
+   "id": "PT-1018",
+   "name": "Vignesh Kumar",
+   "title": "Mr.",
+   "sex": "male",
+   "birth_date": "1999-11-30",
+   "mobile": "+13125550118",
+   "uhid": "ENT0345717",
+   "city": "Chennai",
+   "state": "TN",
+   "blood_group": "A+",
+   "patient_type": "New",
+   "doctor": "DR-MAA-1",
+   "registered_on": "2026-12-21",
+   "tags": [],
+   "visits": [
+    {"date": "2026-12-21", "time": "09:20", "type": "New Consultation", "doctor": "DR-MAA-1", "reason": "Loss of smell after a cold", "note": "Observation planned."}
+   ],
+   "bills": [
+    [
+     "INV-1018-1",
+     "2026-12-21",
+     [
+      {"item": "Consultation", "amount": 1000}
+     ],
+     0
+    ]
+   ]
+  },
+  {
+   "id": "PT-1019",
+   "name": "Padma Srinivasan",
+   "title": "Mrs.",
+   "sex": "female",
+   "birth_date": "1969-07-07",
+   "mobile": "+13125550119",
+   "uhid": "ENT0345718",
+   "city": "Chennai",
+   "state": "TN",
+   "blood_group": "B+",
+   "patient_type": "Follow-up",
+   "doctor": "DR-MAA-3",
+   "registered_on": "2023-12-12",
+   "tags": [],
+   "visits": [
+    {"date": "2023-12-12", "time": "16:20", "type": "New Consultation", "doctor": "DR-MAA-3", "reason": "Lump in the throat feeling", "note": "Examination recorded."},
+    {"date": "2026-06-09", "time": "16:20", "type": "Follow-up Consultation", "doctor": "DR-MAA-3", "reason": "Throat review", "note": "No change."}
+   ],
+   "bills": []
+  },
+  {
+   "id": "PT-1020",
+   "name": "Aravind Krishnan",
+   "title": "Mr.",
+   "sex": "male",
+   "birth_date": "1985-04-04",
+   "mobile": "+13125550120",
+   "uhid": "ENT0345719",
+   "city": "Chennai",
+   "state": "TN",
+   "blood_group": "O+",
+   "patient_type": "Follow-up",
+   "doctor": "DR-MAA-1",
+   "registered_on": "2026-07-28",
+   "tags": [],
+   "visits": [
+    {"date": "2026-07-28", "time": "16:40", "type": "New Consultation", "doctor": "DR-MAA-1", "reason": "Seasonal allergy", "note": "Plan recorded."}
+   ],
+   "allergies": ["Pollen"],
+   "bills": []
+  },
+  {
+   "id": "PT-1021",
+   "name": "Shanthi Devi",
+   "title": "Mrs.",
+   "sex": "female",
+   "birth_date": "1957-10-10",
+   "mobile": "+13125550121",
+   "uhid": "ENT0345720",
+   "city": "Chennai",
+   "state": "TN",
+   "blood_group": "A+",
+   "patient_type": "Follow-up",
+   "doctor": "DR-MAA-2",
+   "registered_on": "2025-08-19",
+   "tags": [],
+   "visits": [
+    {"date": "2025-08-19", "time": "16:00", "type": "New Consultation", "doctor": "DR-MAA-2", "reason": "Wax in the ear", "note": "Cleaned."},
+    {"date": "2026-12-23", "time": "10:00", "type": "Follow-up Consultation", "doctor": "DR-MAA-2", "reason": "Hearing check", "note": "Hearing check recorded."}
+   ],
+   "bills": [
+    [
+     "INV-1021-1",
+     "2026-12-23",
+     [
+      {"item": "Consultation", "amount": 800},
+      {"item": "Hearing check", "amount": 500}
+     ],
+     1300
+    ]
+   ]
+  },
+  {
+   "id": "PT-1022",
+   "name": "Bala Murali",
+   "title": "Mr.",
+   "sex": "male",
+   "birth_date": "1976-12-25",
+   "mobile": "+13125550122",
+   "uhid": "ENT0345721",
+   "city": "Chennai",
+   "state": "TN",
+   "blood_group": "B-",
+   "patient_type": "New",
+   "doctor": "DR-MAA-2",
+   "registered_on": "2026-12-24",
+   "tags": [],
+   "visits": [
+    {"date": "2026-12-24", "time": "16:20", "type": "New Consultation", "doctor": "DR-MAA-2", "reason": "Blocked ear after a flight", "note": "Examination recorded."}
+   ],
+   "bills": [
+    [
+     "INV-1022-1",
+     "2026-12-24",
+     [
+      {"item": "Consultation", "amount": 1000}
+     ],
+     1000
+    ]
+   ]
+  },
+  {
+   "id": "PT-1023",
+   "name": "Zeenath Parveen",
+   "title": "Ms.",
+   "sex": "female",
+   "birth_date": "2004-05-16",
+   "mobile": "+13125550123",
+   "uhid": "ENT0345722",
+   "city": "Chennai",
+   "state": "TN",
+   "blood_group": "O+",
+   "patient_type": "New",
+   "doctor": "DR-MAA-3",
+   "registered_on": "2026-12-19",
+   "tags": [],
+   "visits": [
+    {"date": "2026-12-19", "time": "11:20", "type": "New Consultation", "doctor": "DR-MAA-3", "reason": "Frequent sore throat", "note": "Examination recorded."}
+   ],
+   "bills": [
+    [
+     "INV-1023-1",
+     "2026-12-19",
+     [
+      {"item": "Consultation", "amount": 1000}
+     ],
+     1000
+    ]
+   ]
+  },
+  {
+   "id": "PT-1024",
+   "name": "Thomas Mathew",
+   "title": "Mr.",
+   "sex": "male",
+   "birth_date": "1961-08-23",
+   "mobile": "+13125550124",
+   "uhid": "ENT0345723",
+   "city": "Chennai",
+   "state": "TN",
+   "blood_group": "AB+",
+   "patient_type": "Follow-up",
+   "doctor": "DR-MAA-1",
+   "registered_on": "2024-10-01",
+   "tags": [],
+   "visits": [
+    {"date": "2024-10-01", "time": "10:00", "type": "New Consultation", "doctor": "DR-MAA-1", "reason": "Blocked nose", "note": "Plan recorded."},
+    {"date": "2026-06-22", "time": "09:20", "type": "Follow-up Consultation", "doctor": "DR-MAA-1", "reason": "Nose review", "note": "Comfortable."}
+   ],
+   "bills": [
+    [
+     "INV-1024-1",
+     "2026-06-22",
+     [
+      {"item": "Consultation", "amount": 800}
+     ],
+     800
+    ]
+   ]
+  }
+ ]
+}

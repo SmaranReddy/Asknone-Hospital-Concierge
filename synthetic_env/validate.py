@@ -14,11 +14,11 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 from pathlib import Path
 
-from asknone_hospital import hospital_config
+from asknone_hospital import hospital_config, public_demo
 from asknone_hospital.ports import DOMAIN_FIELDS, fhir_r4_mapping as fm, synthetic_source as ss
 from asknone_hospital.staff import directory as staff_directory
 
-from . import build, fhir_import, manifests, operational
+from . import build, curate, fhir_import, manifests, operational
 
 UCUM = "http://unitsofmeasure.org"
 MONEY_WORDS = ("₹", "INR", "USD", "$", "Rs.", "rupee")
@@ -92,7 +92,7 @@ def validate_synthea(fhir_dir, as_of=operational.AS_OF) -> list:
 
 # ---------------------------------------------------------------------------------------------------------------- source
 def validate_source(hospital_id: str, source_path, as_of=operational.AS_OF) -> list:
-    out = []
+    out, stage = [], operational.stages(hospital_id)
     cfg = build.manifest_for(hospital_id)
     con = sqlite3.connect(f"{Path(source_path).resolve().as_uri()}?mode=ro", uri=True)
     con.row_factory = sqlite3.Row
@@ -101,7 +101,7 @@ def validate_source(hospital_id: str, source_path, as_of=operational.AS_OF) -> l
         _c(out, "provenance", "source is marked synthetic, schema 1, for this hospital",
            meta.get("synthetic") == "true" and meta.get("schema_version") == ss.SCHEMA_VERSION and meta.get("hospital_id") == hospital_id, meta)
         links = {r["asknone_patient_id"]: r["source_patient_ref"] for r in con.execute("SELECT * FROM patient_links")}
-        _c(out, "referential", "every demo patient is linked exactly once", set(links) == set(operational.DEMO_PATIENTS)
+        _c(out, "referential", "every demo patient is linked exactly once", set(links) == set(stage)
            and len(set(links.values())) == len(links), sorted(links))
         fhir_domains = [d for d, p in cfg.data_domains.items() if p.adapter == "synthea_fhir_r4"]
         if fhir_domains:
@@ -110,19 +110,23 @@ def validate_source(hospital_id: str, source_path, as_of=operational.AS_OF) -> l
             mismatched = []
             for r in con.execute("SELECT resource_type, resource_id, patient_ref, json FROM fhir_resources"):
                 body = json.loads(r["json"])
-                if not fm.same_patient(fm._ref_patient(body), r["patient_ref"].split("/", 1)[1]):
+                owner = f"Patient/{body['id']}" if r["resource_type"] == "Patient" else fm._ref_patient(body)
+                if not fm.same_patient(owner, r["patient_ref"].split("/", 1)[1]):
                     mismatched.append(f"{r['resource_type']}/{r['resource_id']}")
             _c(out, "isolation", "every FHIR resource's subject matches the patient it is filed under", not mismatched, mismatched[:5])
-            ages = build.demo_ages()
-            gaps = {}
-            births = {}
-            for r in con.execute("SELECT resource_id, json FROM fhir_resources WHERE resource_type='Patient'"):
-                births[r[0]] = json.loads(r[1]).get("birthDate")
-            report = json.loads(Path(source_path).with_suffix(".report.json").read_text(encoding="utf-8")) \
-                if Path(source_path).with_suffix(".report.json").is_file() else {}
-            for pid, info in (report.get("links") or {}).items():
-                gaps[pid] = abs(info["synthea_age"] - ages[pid])
-            _c(out, "consistency", f"linked ages agree within {build.TOLERANCE_YEARS} years", gaps and max(gaps.values()) <= build.TOLERANCE_YEARS, gaps)
+            if hospital_id in manifests.HOSTED:
+                _curated(out, con, meta, links, as_of)
+            else:
+                ages = build.demo_ages()
+                gaps = {}
+                births = {}
+                for r in con.execute("SELECT resource_id, json FROM fhir_resources WHERE resource_type='Patient'"):
+                    births[r[0]] = json.loads(r[1]).get("birthDate")
+                report = json.loads(Path(source_path).with_suffix(".report.json").read_text(encoding="utf-8")) \
+                    if Path(source_path).with_suffix(".report.json").is_file() else {}
+                for pid, info in (report.get("links") or {}).items():
+                    gaps[pid] = abs(info["synthea_age"] - ages[pid])
+                _c(out, "consistency", f"linked ages agree within {build.TOLERANCE_YEARS} years", gaps and max(gaps.values()) <= build.TOLERANCE_YEARS, gaps)
             origins = dict(con.execute("SELECT origin, COUNT(*) FROM fhir_resources GROUP BY origin").fetchall())
             _c(out, "provenance", "FHIR resources are labelled by origin (synthea | asknone_ops)", set(origins) <= {"synthea", "asknone_ops"}, origins)
             tagged = all("asknone_ops" in r[0] for r in con.execute("SELECT json FROM fhir_resources WHERE origin='asknone_ops'"))
@@ -130,7 +134,7 @@ def validate_source(hospital_id: str, source_path, as_of=operational.AS_OF) -> l
             inprog = [r[0] for r in con.execute("""SELECT f.patient_ref FROM fhir_resources f WHERE resource_type='Encounter'
                 AND json LIKE '%"status":"in-progress"%'""")]
             inv = {v: k for k, v in links.items()}
-            stages = [operational.STAGES.get(inv.get(ref)) for ref in inprog]
+            stages = [stage.get(inv.get(ref)) for ref in inprog]
             _c(out, "admission", "a current (in-progress) admission exists only for stages 6-7", all(s in (6, 7) for s in stages), stages)
         # ops facts
         rows = con.execute("SELECT * FROM ops_facts").fetchall()
@@ -163,10 +167,10 @@ def validate_source(hospital_id: str, source_path, as_of=operational.AS_OF) -> l
            not any(w in str(v) for v in ins for w in MONEY_WORDS), len(ins))
         payer = [v for v in ins if any(w in str(v).lower() for w in ("medicare", "medicaid", "government", "private", "self-pay"))]
         _c(out, "insurance_vs_billing", "insurance status is a workflow status, never a payer category", not payer, payer[:3])
-        bed_stage = [(r["asknone_patient_id"], operational.STAGES[r["asknone_patient_id"]]) for r in rows if r["field"] == "bed_note"]
+        bed_stage = [(r["asknone_patient_id"], stage[r["asknone_patient_id"]]) for r in rows if r["field"] == "bed_note"]
         _c(out, "admission", "bed facts exist only for stages 5-7", all(s in (5, 6, 7) for _, s in bed_stage), bed_stage)
         final = [r["asknone_patient_id"] for r in rows if r["field"] == "bill_note" and "Final bill issued" in r["value_json"]]
-        _c(out, "admission", "a final bill exists only after discharge (stage 8)", all(operational.STAGES[p] == 8 for p in final), final)
+        _c(out, "admission", "a final bill exists only after discharge (stage 8)", all(stage[p] == 8 for p in final), final)
         # freshness at as_of under the manifest's limits
         fresh, stale = [], []
         for (pid, domain), times in _times_by(rows).items():
@@ -181,6 +185,27 @@ def validate_source(hospital_id: str, source_path, as_of=operational.AS_OF) -> l
     finally:
         con.close()
     return out
+
+
+def _curated(out, con, meta, links, as_of):
+    """The hosted demo's Synthea-backed records (ADR-021): complete, linked, in the past, and free of content that may not be shown."""
+    cohort = curate.load_cohort()
+    _c(out, "provenance", "built from the dataset the patients were chosen from", meta.get("synthea_dataset_id") == cohort["dataset_id"], meta.get("synthea_dataset_id"))
+    rows = [(r["patient_ref"], json.loads(r["json"])) for r in con.execute("SELECT patient_ref, json FROM fhir_resources WHERE origin='synthea'")]
+    people = {ref for ref, b in rows if b["resourceType"] == "Patient"}
+    _c(out, "referential", "every patient has one Synthea patient record and at least one encounter",
+       people == set(links.values()) == {ref for ref, b in rows if b["resourceType"] == "Encounter"}, len(people))
+    have = {(ref, f"{b['resourceType']}/{b['id']}") for ref, b in rows}
+    lost = [b["id"] for ref, b in rows for x in [b.get("encounter"), *(b.get("result") or [])] if x and (ref, x["reference"]) not in have]
+    _c(out, "referential", "every encounter and result link stays inside the same patient's record", not lost, lost[:5])
+    births = {ref: b["birthDate"] for ref, b in rows if b["resourceType"] == "Patient"}
+    dated = [(ref, b["id"], fm.parse_time(t)) for ref, b in rows for t in ((b.get("period") or {}).get("start"), b.get("onsetDateTime"), b.get("authoredOn"),
+             b.get("effectiveDateTime"), b.get("occurrenceDateTime"), (b.get("performedPeriod") or {}).get("start")) if t]
+    odd = [i for ref, i, t in dated if t is None or t > as_of or t.date().isoformat() < births.get(ref, "")]
+    _c(out, "consistency", "no clinical record is dated in the future or before birth", not odd, odd[:5])
+    text = "\n".join(json.dumps(b) for _ref, b in rows).lower()
+    found = [w for w in public_demo.NOT_SHOWN if w in text]
+    _c(out, "licence", "no SNOMED CT, ICD-10 or ADA content, identifiers, addresses, providers or costs", not found, found)
 
 
 def _times_by(rows):

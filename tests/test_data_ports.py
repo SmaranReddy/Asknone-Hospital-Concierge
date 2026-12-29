@@ -15,6 +15,7 @@ from asknone_hospital.agent import handle_message
 from asknone_hospital.ports.contract import contract_problems
 from asknone_hospital.storage import Store, TenantMismatch
 
+from tests.auth_helpers import confirm
 from tests.helpers import T0
 
 HOSPITAL_B = os.path.join(os.path.dirname(__file__), "fixtures", "hospital_b", "manifest.json")
@@ -227,7 +228,7 @@ class SecondHospital(_Db):
         from asknone_hospital.auth.scope import PatientScope
         auth, err = runtime.build(self.store, {})
         self.assertIsNotNone(auth, err)
-        scope = PatientScope(auth, self.store, auth._issue_session(PID, "patient", None))
+        scope = PatientScope(auth, self.store, confirm(auth, auth._issue_session(PID, "patient", None)))
         seen = scope.get_patient()
         self.assertIsNotNone(self.store.get_patient(PID)["insurance_status"])
         for domain, spec in ports.DOMAIN_FIELDS.items():

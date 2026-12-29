@@ -1,6 +1,19 @@
 # Test Report
 
-## Current baseline (17 Dec 2026: AI-enabled demo polish; uncommitted tree on `feat/synthetic-hospital-env`)
+## Current baseline (29 Dec 2026: sign-in with a user ID and a password, ADR-025; chat without a code, ADR-026)
+
+| Kind | Command | Result |
+|---|---|---|
+| Complete suite, PostgreSQL 18.4 | `python -m unittest discover -s tests`, split into units, three at a time | **1,949 tests, 0 failures, 0 skipped** (1,372 plus 577 repeated on PostgreSQL) |
+| Sign-in, Chromium: every account, refusals, lock, cookie, two tabs, logout | `tests/browser/password_login_smoke.py` | 26/26 staff page, 16/16 administration screens |
+| The same on a fresh clone (new folder, new `.venv`, own data folder, same computer) | as in `DEMO_RUNBOOK.md` A1 to A3 | 26/26 and 16/16 |
+| Patient journey, chat, desk, roles, tenants, layout, every button; Chromium | `tests/browser/hospital_demo_smoke.py`, all parts | All passed. `desk` failed once on the busy laptop: the check opened a menu while the page was being redrawn. The check now waits for that. All parts again after ADR-026, and `codes` on a demo started with `--patient-codes` |
+| Administration with single sign-on, Chromium | `tests/browser/admin_smoke.py` | 15/15 |
+| Administration workflows, 1400, 820 and 390 px | `tests/browser/admin_workflows.py`, parts `platform hospital` | 23 and 19, 24 and 19, 24 and 19; no problem |
+
+Layout, buttons and the administration checks ran on commit `8031685`. The one after it changes only how the staff page keeps its session number, the listening address of the administration screens, and tests. WebKit was last run before this change.
+
+## Earlier baseline (17 Dec 2026: AI-enabled demo polish; uncommitted tree on `feat/synthetic-hospital-env`)
 
 Full detail, evidence paths and the scenario tables are in `DEMO_TEST_REPORT.md`.
 

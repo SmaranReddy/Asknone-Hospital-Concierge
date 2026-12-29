@@ -26,12 +26,14 @@ ENV_VAR = "ASKNONE_STAFF_DIRECTORY"
 # What each role may do. Permissions are checked by StaffScope (the service boundary), never only by hiding a button.
 ROLE_PERMISSIONS = {
     # front-line staff: their own teams' requests, and the patients of those requests
-    "coordinator": {"handoff.view_team", "handoff.act", "patient.view_assigned"},
-    # as coordinator, plus review of AI-drafted clinical content (CLAUDE.md §4.4: only doctor-approved content reaches families)
-    "doctor": {"handoff.view_team", "handoff.act", "patient.view_assigned", "content.review"},
+    # (prescriptions.read: the doctor-recorded medicine list of those patients, read-only)
+    "coordinator": {"handoff.view_team", "handoff.act", "patient.view_assigned", "prescriptions.read"},
+    # as coordinator, plus review of AI-drafted clinical content (CLAUDE.md §4.4: only doctor-approved content reaches families),
+    # plus recording and stopping prescriptions (prescriptions.write: ONLY doctors; the assistant never prescribes)
+    "doctor": {"handoff.view_team", "handoff.act", "patient.view_assigned", "content.review", "prescriptions.read", "prescriptions.write"},
     # every team in the hospital, reassignment, the roster, the scheduler, simulated events (development only) and operations
     "supervisor": {"handoff.view_team", "handoff.view_all", "handoff.act", "handoff.act_any_team", "handoff.reassign_any",
-                   "patient.view_all", "audit.view", "ops.view", "scheduler.run", "events.simulate", "roster.manage"},
+                   "patient.view_all", "audit.view", "ops.view", "scheduler.run", "events.simulate", "roster.manage", "prescriptions.read"},
     # read-only oversight; no patient conversations
     "auditor": {"audit.view", "ops.view", "config.view"},
     # hospital configuration lifecycle (config_registry): propose and activate approved versions / approve them

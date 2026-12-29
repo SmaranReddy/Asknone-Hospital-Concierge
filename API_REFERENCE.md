@@ -1,7 +1,7 @@
 # API Reference
 
 > **Status: Draft v1 (`1.0.0-draft.1`). Not implemented. Pending frontend review and approval.**
-> No endpoint below exists in code. The frontend teammate has **not** reviewed this contract yet. The design decisions behind it are in ADR-003 (`ARCHITECTURE_DECISIONS.md`, Proposed). Decisions D2 (staff authentication), D4 (ownership), D8 (billing and insurance) and D11 (privacy) were applied on 9 Dec 2026. Remaining open decisions are in §15; the frontend review checklist is §17.
+> No endpoint of this draft exists in code (a separate multi-tenant backend does, see §1). The frontend teammate has **not** reviewed this contract yet. The design decisions behind it are in ADR-003 (`ARCHITECTURE_DECISIONS.md`, Proposed). Decisions D2 (staff authentication), D4 (ownership), D8 (billing and insurance) and D11 (privacy) were applied on 9 Dec 2026. Remaining open decisions are in §15; the frontend review checklist is §17.
 
 ## 0. Sources of truth
 
@@ -18,7 +18,9 @@
 
 ## 1. Current implementation: in-process interface only
 
-There is no HTTP API today. The Streamlit UI (`app.py`, `ui/`) calls Python functions in the same process.
+The Streamlit UI (`app.py`, `ui/`) calls Python functions in the same process.
+
+**Since 28 Dec 2026 a multi-tenant HTTP backend exists** (ADR-022, `asknone_hospital/tenancy/api.py`, local only). Its endpoints are listed in `MULTI_TENANCY.md` §5 and at `/docs`. Its staff sign-in is `POST /auth/login` with a user ID and a password; the earlier `auth/code` and `auth/verify` are gone (ADR-025, `MULTI_TENANCY.md` §4e). Since 29 Dec 2026 it also serves the patient desk and the hospital website (ADR-024): only additions, no existing endpoint changed. Since 29 Dec 2026 it also has single sign-on, access requests and platform administrators (ADR-023). **Changed:** adding an employee returns an object with `staff_id` and `access_request`, saving roles or places returns `awaiting_approval`, and sensitive permissions do nothing until approved. It covers sign-in, platform and hospital administration, operations and requests, and it is **not** an implementation of the draft v1 contract below: no SSE, idempotency keys, `ETag` or RFC 9457 errors yet, and some paths differ.
 
 | Call | Purpose |
 |---|---|
@@ -26,9 +28,9 @@ There is no HTTP API today. The Streamlit UI (`app.py`, `ui/`) calls Python func
 | `PatientAuth.request_code(phone)` → `RequestOutcome(status, retry_after, phone)` | `status`: `sent` (also for unknown numbers: no enumeration), `invalid_phone`, `cooldown`, `rate_limited`, `unavailable` (delivery failed; nothing was sent). |
 | `PatientAuth.verify_code(phone, code)` → `VerifyOutcome(status, token, attempts_left)` | `ok` (with a session token), `invalid`, `expired`, `locked`, `invalid_phone`; after a correct code: `none`, `ambiguous`, `inactive`. |
 | `PatientAuth.authenticate(token, touch=True)` → `Principal` or `None` / `logout(token)` | Server-side session check (idle and absolute expiry, delegation still active) and sign-out. |
-| `PatientScope(auth, store, token)` | **The patient UI's only data access.** Methods mirror the read calls below (`get_patient`, `get_conversation`, `conversation_to_open`, `list_messages`, `get_memory`, `list_handoffs`, …) plus `send_message(conversation_id, text)`. Each re-authenticates, checks the ID against the session's patient, and raises `AuthRequired` or `AccessDenied` (audited). No staff methods. |
+| `PatientScope(auth, store, token)` | **The patient UI's only data access.** Methods mirror the read calls below (`get_patient`, `get_conversation`, `conversation_to_open`, `list_messages`, `get_memory`, `list_handoffs`, …) plus `send_message(conversation_id, text)` and `greet(conversation_id)` (the assistant's greeting at the start of a new, empty session). Each re-authenticates, checks the ID against the session's patient, and raises `AuthRequired` or `AccessDenied` (audited). No staff methods. |
 | `auth.delegations.create_delegation(store, patient_id, attendant_phone, attendant_name, permissions, verified_by, …)` / `revoke_delegation` | Verified family/attendant access (`chat`, `view_record`). Revoking ends the attendant's sessions. |
-| `agent.handle_message(store, patient, conversation_id, text, role=None, speaker_name=None, delegation_id=None, now=None)` | Process one patient or family message. Returns a dict `{reply, intent, handoff_id, status, notice, …}`. Raises `PermissionError` if the conversation belongs to another patient. A `family` requester is verified only by an active delegation with `view_record` for this patient (`delegation_id`); `speaker_name` is display text only. Patient screens call it only through `PatientScope.send_message`. |
+| `agent.handle_message(store, patient, conversation_id, text, role=None, speaker_name=None, delegation_id=None, now=None, identity=None, after_message=0)` | Process one patient or family message. Returns a dict `{reply, intent, handoff_id, status, notice, …}`. Raises `PermissionError` if the conversation belongs to another patient. A `family` requester is verified only by an active delegation with `view_record` for this patient (`delegation_id`); `speaker_name` is display text only. Patient screens call it only through `PatientScope.send_message`. |
 | `Store.create_conversation(patient_id, role, speaker_name)` / `get_conversation` / `list_messages` | Conversations and transcript |
 | `Store.get_memory` / `remember` / `correct_memory(…, by)` / `forget_memory(…, by)` | Patient memory with provenance |
 | `Store.list_handoffs(statuses, patient_id)` / `get_handoff` | Staff queue |
@@ -40,7 +42,7 @@ There is no HTTP API today. The Streamlit UI (`app.py`, `ui/`) calls Python func
 | `StaffScope.insights(filters=None, now=None)` → dict | Insights report (ADR-017, `INSIGHTS_DASHBOARD.md`). Needs `ops.view`. `filters` is an `insights.Filters(start, end, team, category, status, priority, granularity)`; invalid values raise `insights.FilterError`. Keys: `hospital`, `period`, `record`, `kpis`, `volume_change`, `trends`, `categories`, `teams`, `outcomes`, `data_availability`, `breakdowns`, `options`, `summary`, `definitions`. Aggregates only. Audited as `staff.viewed_insights`. |
 | `StaffScope.ask_insights(question, filters=None, now=None)` → dict | Ask your data. Needs `ops.view`. Returns `{question, topics, facts[{label, value}], answer, source: ai\|computed\|refused\|unanswerable, ai: off\|unavailable\|rejected\|used, period, filters, note, computed_answer}`. Read-only. Audited as `staff.asked_insights` without the question text. |
 
-`handle_message` statuses include `EMPTY`, `URGENT_ESCALATION`, `HUMAN_ACTIVE`, `HANDOFF_PENDING` and handler-specific values (read `agent.py`). The prototype function takes `role`, `speaker_name` and `delegation_id` as parameters, but the patient UI never passes them itself: `PatientScope` fills them from the signed-in session. **The HTTP API takes none of them**: sender identity always comes from the session. The `Store` calls above are unscoped and are used only by staff screens, jobs and tests.
+`handle_message` statuses include `EMPTY`, `IDENTITY_CHECK` (asking for the member ID and date of birth), `IDENTITY_CONFIRMED`, `IDENTITY_VERIFICATION` (staff must verify), `URGENT_ESCALATION`, `HUMAN_ACTIVE`, `HANDOFF_PENDING` and handler-specific values (read `agent.py`). The prototype function takes `role`, `speaker_name` and `delegation_id` as parameters, but the patient UI never passes them itself: `PatientScope` fills them from the signed-in session. **The HTTP API takes none of them**: sender identity always comes from the session. The `Store` calls above are unscoped and are used only by staff screens, jobs and tests.
 
 ## 2. Conventions
 

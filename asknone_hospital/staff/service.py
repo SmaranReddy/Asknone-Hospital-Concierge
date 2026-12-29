@@ -51,6 +51,13 @@ def dev_last_code(staff_id: str):
         return codes[-1][0] if codes else None
 
 
+def demo_recent_codes() -> list:
+    """Latest unexpired demo code per staff account, for the operator of the hosted demo only (ADR-019). Never logged or stored."""
+    now = datetime.now(timezone.utc)
+    with _LOCK:
+        return [{"staff_id": sid, "code": codes[-1][0], "expires_at": codes[-1][1]} for sid, codes in _OUTBOX.items() if codes and codes[-1][1] > now]
+
+
 @dataclass(frozen=True)
 class StaffPrincipal:
     staff_id: str

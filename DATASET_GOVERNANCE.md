@@ -30,7 +30,10 @@ Inventory: `DATASETS.md`. Environment: `SYNTHETIC_ENVIRONMENT.md`.
 | Software licence | Apache License 2.0 (`LICENSE` and README of github.com/synthetichealth/synthea, read 16 Dec 2026). |
 | Generated-data terms | **Not stated** in the README or LICENSE. The MITRE website (synthea.mitre.org, including /downloads) could not be read: it failed TLS certificate verification. We therefore make **no** claim such as "free of restrictions". |
 | What we do because of that | Generate locally. Do not commit or redistribute Synthea output. Unit tests use a hand-written fixture instead, which is not Synthea output. |
-| Open item | Confirm the generated-data terms with MITRE's published terms once the site can be read, or with MITRE directly, before any public redistribution of Synthea-generated records. |
+| Generated-data terms, 23 Dec 2026 | The Synthea project wiki (DPG page) states: "The synthetic open data is public domain." The NOTICE file lists terms for embedded SNOMED CT, LOINC and RxNorm content; their effect here is not reviewed. |
+| Decision, 23 Dec 2026 | The owner decided that no Synthea-derived file goes to any server. The hosted demo generates its own data (ADR-020, `DEMO_DATA_PROVENANCE.md`). |
+| Decision, 25 Dec 2026 | Replaces the row above. The owner asked for the hosted demo to use this dataset (ADR-021). It uses a reduced copy: SNOMED CT and ICD-10 text replaced by our own wording; ADA CDT records, questionnaires, notes and sensitive findings removed. The file stays out of Git, the image and the upload package. A rented server still needs the owner's confirmation. |
+| Open item | Before any redistribution of Synthea output, confirm the generated-data terms with MITRE's published terms once the site can be read, or with MITRE directly, before any public redistribution of Synthea-generated records. |
 | Content limits | US-modelled population (Massachusetts). Costs in **USD** from US data (Cost-Data wiki). Payers are US payers (Payer-Data wiki), and their default financial figures are "not accurate". Claims, costs and payers are **not mapped** into AskNone (see the mapping in `SYNTHETIC_ENVIRONMENT.md`). |
 | Reproducibility | Pinned: seed, clinician seed, reference date, population, state, configuration and **JVM time zone**. We found that Synthea writes timestamps in the machine's zone. Re-run on 16 Dec 2026: all 40 FHIR bundles and 14 of 16 CSV files were identical by content (CSV row order varies by thread). `claims_transactions.csv` and `payers.csv` differed and are not used. Determinism is not documented by Synthea; we record checksums and report drift. |
 
@@ -93,7 +96,7 @@ Verification on 16 Dec 2026 (demo-readiness review). Only file metadata was chec
 - Quarantined files: sizes and modification times unchanged since 12 Dec 2026. `git check-ignore` matches `data/quarantine/`. `.dockerignore` lists it. `git log --all` shows no commit of any quarantine, MIMIC or `*.sqlite` path.
 
 Open items as of 16 Dec 2026:
-1. Synthea generated-data terms (MITRE site unreadable).
+1. Synthea generated data: public domain per the project wiki (read 23 Dec 2026). Open before publishing the data: the LOINC licence page (could not be opened) and terms for CVX vaccine names (not found). SNOMED CT, ICD-10 and ADA content is removed from the hosted demo's copy (ADR-021, `DEMO_DATA_PROVENANCE.md` §3).
 2. MIMIC governance review.
 3. SPARCS terms.
 4. NidaanKosha-100k terms and provenance.

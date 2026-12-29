@@ -30,6 +30,7 @@ Fail-closed rules, each a test:
 The result's observed_at is the OLDEST fact's time, so the core's freshness limit judges the stalest value.
 """
 import json
+import re
 import os
 import sqlite3
 from pathlib import Path
@@ -38,6 +39,7 @@ from . import AVAILABLE, DOMAIN_FIELDS, UNAVAILABLE, DomainResult, Fact
 from . import fhir_r4_mapping as fhir
 
 SOURCE_ENV = "ASKNONE_SYNTHETIC_SOURCE_DB"
+SOURCE_DIR_ENV = "ASKNONE_SYNTHETIC_SOURCE_DIR"        # one process, several hospitals (ADR-022): <dir>/<hospital id>.sqlite
 SCHEMA_VERSION = "1"
 VERIFICATION = "synthetic"
 
@@ -56,9 +58,13 @@ INT_LIMITS = {"INR": (0, 100_000_000), "min": (0, 24 * 60)}
 MAX_TEXT = 600
 
 
-def source_path(env=None):
-    value = ((env if env is not None else os.environ).get(SOURCE_ENV) or "").strip()
-    return Path(value) if value else None
+def source_path(env=None, hospital_id=None):
+    env = env if env is not None else os.environ
+    value = (env.get(SOURCE_ENV) or "").strip()
+    if value:
+        return Path(value)
+    folder = (env.get(SOURCE_DIR_ENV) or "").strip()
+    return Path(folder) / f"{hospital_id}.sqlite" if folder and re.fullmatch(r"[a-z0-9][a-z0-9-]{1,62}", hospital_id or "") else None
 
 
 def _unavailable(domain, name, reason):
@@ -69,7 +75,7 @@ def _open(hospital_id):
     """(connection, None) or (None, reason). Read-only; checks schema, synthetic flag and tenant."""
     if not hospital_id:
         return None, "no hospital given to a tenant-aware synthetic source"
-    path = source_path()
+    path = source_path(hospital_id=hospital_id)
     if path is None:
         return None, f"synthetic source not configured ({SOURCE_ENV})"
     if not path.is_file():

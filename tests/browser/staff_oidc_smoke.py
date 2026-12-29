@@ -138,7 +138,7 @@ def main():
             page = ctx()
             before = db("SELECT COUNT(*) FROM staff_sessions WHERE staff_id='ST-012'")[0][0]
             provider_login(page, STAFF, "st-012", "staff")
-            expect(page.get_by_text("Rahul Verma (synthetic)").first).to_be_visible(timeout=30000)
+            expect(page.get_by_text("Harish Bhatt (synthetic)").first).to_be_visible(timeout=30000)
             shot(page, "C_confirm_account")
             page.locator(".st-key-staff_oidc_not_me button").click()
             settle(page)

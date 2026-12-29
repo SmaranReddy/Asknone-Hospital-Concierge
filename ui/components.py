@@ -8,6 +8,7 @@ import html
 from datetime import date, datetime, time, timezone
 from typing import Iterable, Optional
 
+from asknone_hospital import public_demo
 from asknone_hospital.scheduling import IST, to_local
 
 from .i18n import t
@@ -104,7 +105,7 @@ def handoff_card(h: dict, lang: str, awaiting: bool = False) -> str:
         kind, title, body = "", t("h_resolved_t", lang), t("h_resolved_b", lang, who=h.get("resolved_by") or t("staff", lang), ref=h["id"])
     urgent = h.get("priority") == "URGENT"
     tag = f" <span class='an-tag urgent'>{esc(t('urgent', lang))}</span>" if urgent else ""
-    who = [f"<span>{esc(t('h_team', lang))}: <b>{esc(h.get('assigned_to'))}</b></span>"]
+    who = [f"<span>{esc(t('h_team', lang))}: <b>{esc(h.get('assigned_to'))}</b></span>"] if h.get("assigned_to") else []      # hidden until the identity check
     if status == "HUMAN_ACTIVE" and staff:
         who.append(f"<span>{esc(t('h_with', lang))}: <b>{esc(staff)}</b></span>")
     elif h.get("assigned_person"):
@@ -249,7 +250,7 @@ def ai_status(llm: dict) -> tuple:
     - whether the latest reply was AI-worded comes from the reply writer's OWN last outcome;
     - an output that arrived but was not used (failed AskNone's checks; the rules decided) is a neutral note, never red."""
     if not llm.get("enabled"):
-        return "off", "Claude AI is OFF (ASKNONE_USE_LLM is not 1): every reply is a fixed, rule-decided template."
+        return "off", ("Claude AI is off" if public_demo.requested() else "Claude AI is OFF (ASKNONE_USE_LLM is not 1)") + ": every reply is a fixed, rule-decided template."
     models = f"understanding: {llm.get('fast_model')} · wording: {llm.get('model')}"
     if not llm.get("ok") and not llm.get("failed") and not llm.get("rejected"):
         return "idle", f"Claude AI is ON ({models}). No call yet in this server process."

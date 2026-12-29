@@ -7,6 +7,8 @@ interfaces, rostered assignment, SLAs and escalation across two fictional hospit
 > This environment tests software behaviour against invented data. It does **not** validate real hospital workflows,
 > clinical content or any hospital's policy. That still requires hospital staff and a design partner.
 
+> The two hospitals of the patient-management demo (MAA ENT, Sunrise ENT) are separate, small, hand-written fixtures: `config/hospitals/README.md`.
+
 ## 1. Architecture
 
 ```
@@ -50,6 +52,8 @@ interfaces, rostered assignment, SLAs and escalation across two fictional hospit
 | Escalation | Medical superintendent → Hospital administrator (90 min) | Duty manager → COO (45 min) |
 
 Both manifests are generated from the demo manifest's routing table by `synthetic_env/manifests.py`. A test proves the committed files equal the generator. Both are `approval: demo`. Production refuses them: not approved, and synthetic adapters.
+
+**Hosted demo (ADR-021):** `hospital-cloud-demo` uses the same Synthea dataset and tools, but its 20 patients **are** the Synthea people (`cohort.json`), with a reduced copy of their histories (`curate.py`, `clinical_labels.json`). It is separate from A and B. See `DEMO_DATA_PROVENANCE.md` and `DEPLOYMENT.md`.
 
 ## 3. Data mapping (explicit and tested)
 

@@ -99,7 +99,9 @@ class WireTest(Base):
             self.assertEqual(r["body"]["model"], "claude-haiku-5-5")
 
     def test_writer_and_visitor_requests_with_history_and_cache_breakpoints(self):
-        w = self.wire(lambda b: message("Your recorded bill so far is Rs 1,200.", model="claude-sonnet-5-5"))
+        # the visitor reply must not quote a figure outside the visitor facts (visitor.reply_facts_ok), so the two calls get different replies
+        w = self.wire(lambda b: message("Your recorded bill so far is Rs 1,200." if "recorded bill" in str(b) else "The OPD is on Level 1 of the main block.",
+                                        model="claude-sonnet-5-5"))
         msgs = [{"sender": "patient", "body": "hello"}, {"sender": "assistant", "body": "Hi, how can I help?"},
                 {"sender": "human", "body": "staff note"}, {"sender": "patient", "body": "what is my bill?"}]
         out = llm_writer.rewrite("The recorded bill is Rs 1,200.", "what is my bill?", msgs, "English")
@@ -112,7 +114,7 @@ class WireTest(Base):
             self.assert_valid_request(r)
             self.assertEqual(r["body"]["model"], "claude-sonnet-5-5")
             self.assertEqual(r["body"]["output_config"], {"effort": "low"})
-            self.assertEqual(r["body"]["system"][0]["cache_control"], {"type": "ephemeral"})
+            self.assertEqual(r["body"]["system"][0]["cache_control"], visitor.CACHE)
             self.assertNotIn("staff note", json.dumps(r["body"]))           # staff messages are not sent to the model
         self.assertEqual(llm_client.status()["ok"], 2)
 
@@ -226,6 +228,20 @@ class WireTest(Base):
         res = self.send("can you waive it?")
         self.assertIsNotNone(res["handoff_id"], res)
         self.assertEqual(self.store.get_handoff(res["handoff_id"])["handoff_type"], "billing_adjustment_request")
+
+    def test_a_prescription_read_back_is_identical_with_the_model_on_and_makes_no_call(self):
+        q = "what are the medicines prescribed by the doctor for me"
+        with mock.patch.dict(os.environ, {"ASKNONE_USE_LLM": "0"}):
+            off = self.send(q)
+            off_dose = self.send("when do I take atorvastatin")
+        w = self.wire(lambda b: message('{"message": "what medicine should I take?", "intent": "clinical_question"}', model="claude-sonnet-5-5"))
+        self.conv = self.store.create_conversation(self.pid)
+        on = self.send(q)
+        on_dose = self.send("when do I take atorvastatin")       # a follow-up turn: the rewriter is not asked either
+        self.assertEqual((on["status"], on["reply"]), (off["status"], off["reply"]))
+        self.assertEqual((on_dose["status"], on_dose["reply"]), (off_dose["status"], off_dose["reply"]))
+        self.assertEqual(on["status"], "PRESCRIPTION_INFO")
+        self.assertEqual(w.requests, [])
 
     def test_disabled_means_no_request_at_all(self):
         w = self.wire(lambda b: message("x"))

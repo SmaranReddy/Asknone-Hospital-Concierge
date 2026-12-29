@@ -125,7 +125,7 @@ def render(store, patient, conv_id, role, speaker, send, simple=False, plain=Fal
     # ---- header: eyebrow + language switch, greeting, identity strip
     head_l, head_r = st.columns([3, 1.1], vertical_alignment="bottom")
     with head_l:
-        st.markdown(f"<div class='an-eyebrow'>AskNone concierge · {c.esc(patient['specialty'])}</div>", unsafe_allow_html=True)
+        st.markdown(f"<div class='an-eyebrow'>AskNone concierge{' · ' + c.esc(patient['specialty']) if patient['specialty'] else ''}</div>", unsafe_allow_html=True)
     with head_r:
         st.segmented_control("Interface language", list(UI_LANGS.keys()), default="English", key="ui_lang",
                              label_visibility="collapsed", width="content")
@@ -140,14 +140,11 @@ def render(store, patient, conv_id, role, speaker, send, simple=False, plain=Fal
     pref = memory.get("preferred_language") if verified else None
     lang_val = (f"{c.esc(pref['value'])} <small>· {c.esc(t('you_told_us', lang))}</small>" if pref
                 else f"{c.esc(patient['language'])} <small>· {c.esc(t('on_record', lang))}</small>")
-    stage_name = _stage_names(lang)[patient["stage"] - 1]
-    st.markdown(c.identity_strip([
-        (t("k_patient", lang), c.esc(patient["name"])),
-        (t("k_id", lang), c.esc(pid)),
+    stage_name = _stage_names(lang)[patient["stage"] - 1] if patient["stage"] else ""
+    st.markdown(c.identity_strip([(t("k_patient", lang), c.esc(patient["name"])), (t("k_id", lang), c.esc(pid))] + ([
         (t("k_dept", lang), c.esc(patient["specialty"])),
         (t("k_stage", lang), f"{c.esc(t('stage_of', lang, n=patient['stage']))} <small>· {c.esc(stage_name)}</small>"),
-        (t("k_lang", lang), lang_val),
-    ]), unsafe_allow_html=True)
+    ] if verified else []) + [(t("k_lang", lang), lang_val)]), unsafe_allow_html=True)
 
     chat_col, rail_col = st.columns([1.75, 1], gap="large")
     with chat_col:
@@ -189,6 +186,8 @@ def _conversation(store, patient, conv_id, conv, role, speaker, send, lang, owne
 
         # transcript
         messages = store.list_messages(conv_id)
+        if store.earlier_hidden(conv_id):
+            st.caption(t("earlier_hidden", lang))
         if not messages and not simple:
             st.markdown(c.empty_state(lang), unsafe_allow_html=True)
         authors = _human_authors(store, pid, conv_id)
@@ -342,12 +341,15 @@ def _rail(store, patient, conv_id, role, speaker, lang, ctx, memory):
 
 
 def _locked():
-    st.markdown("<div class='an-none'>Record details are shown only to the patient, or to an attendant the hospital has verified "
-                "for them with permission to see the record.</div>", unsafe_allow_html=True)
+    st.markdown("<div class='an-none'>Record details are shown only after the member ID and date of birth are confirmed in the chat, "
+                "to the patient or to an attendant the hospital has given permission to see the record.</div>", unsafe_allow_html=True)
 
 
 def _journey(patient, lang, verified=True):
     n = patient["stage"]
+    if not n:                                # not confirmed yet: the stage itself is part of the record
+        _locked()
+        return
     st.markdown(f"<div class='an-rail-h'>{c.esc(t('j_h', lang))}</div><div class='an-rail-sub'>{c.esc(t('j_sub', lang, n=n))}</div>",
                 unsafe_allow_html=True)
     st.markdown(c.journey(_stage_names(lang), n, lang), unsafe_allow_html=True)

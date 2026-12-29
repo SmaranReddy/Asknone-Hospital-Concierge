@@ -72,8 +72,18 @@ MESSAGES = {
 DAILY = {"hospital-a-low-maturity": 9, "hospital-b-advanced": 16}           # mean family messages per weekday
 WEEKDAY = (1.0, 1.05, 1.0, 0.95, 1.0, 0.75, 0.55)                          # Monday .. Sunday
 HOURLY = [0.15] * 7 + [0.6, 1.0, 1.3, 1.3, 1.2, 1.0, 1.0, 1.1, 1.1, 1.0, 0.9, 0.8, 0.7, 0.6, 0.45, 0.3, 0.2]
+MESSAGES["hospital-cloud-demo"], DAILY["hospital-cloud-demo"] = MESSAGES["hospital-b-advanced"], DAILY["hospital-b-advanced"]    # hosted demo
+# the hosted demo's patients ask what fits their stage (message -> stages); a message that is not listed fits everybody
+SUITS = {"Insurance company rejected the claim, please follow up with the TPA": (6, 7, 8), "Is any document still pending for my pre-authorisation?": (4, 5, 6),
+         "What is my insurance status?": (2, 4, 5, 6, 7, 8), "Why is the bill higher than the estimate?": (6, 7, 8), "How much is my bill so far?": (3, 6, 7),
+         "We cannot afford this estimate": (4, 5), "Is my scan report ready?": (3, 6), "How long is the wait in the queue?": (3,),
+         "When will the patient be discharged?": (6, 7), "What is the status of the discharge?": (7,), "Can I get a copy of the discharge summary?": (7, 8),
+         "Is there a bed available for admission?": (4, 5), "When is the follow-up visit?": (8,)}
+# one request nobody picks up, for the supervisor to find (demo_control, scenario "escalation"): minutes before "now", patient, message
+UNANSWERED = {"hospital-cloud-demo": (165, "PT-1001", "Please follow up with the TPA, my pre-authorisation is still not approved")}
 # staff behaviour (invented): chance a request is picked up before its SLA, minutes to accept when it is, and resolution times
 PICKUP = {"hospital-a-low-maturity": 0.72, "hospital-b-advanced": 0.86}
+PICKUP["hospital-cloud-demo"] = PICKUP["hospital-b-advanced"]
 FAMILY = (("yes", 0.68), ("no", 0.09), (None, 0.23))                       # after a resolution: confirm, reopen, or no reply
 
 
@@ -121,7 +131,12 @@ def _generate(env, days, seed):
     shifts = _roster(env, days)
     q = _Clock()
     # family messages
-    msgs = MESSAGES[hid]
+    msgs, stages = MESSAGES[hid], operational.stages(hid)
+
+    def asks(text):
+        """Who writes this. Hospitals A and B keep their published history: any of the eight sample patients."""
+        fits = SUITS.get(text) if stages is not operational.STAGES else None
+        return rng.choice([p for p, s in stages.items() if not fits or s in fits])
     day, total_days = start, (end - start).days + 1
     while day < end:
         d = (day - start).days
@@ -131,13 +146,16 @@ def _generate(env, days, seed):
             hour = rng.choices(range(24), HOURLY)[0]
             at = day + timedelta(hours=hour, minutes=rng.randrange(60))
             if at < end:
-                q.at(at, "message", text=rng.choices([m for m, _w, _t in msgs], weights)[0],
-                     patient=rng.choice(operational.DEMO_PATIENTS))
+                text = rng.choices([m for m, _w, _t in msgs], weights)[0]
+                q.at(at, "message", text=text, patient=asks(text))
         day += timedelta(days=1)
     t = start
     while t < end:
         q.at(t, "tick")
         t += TICK
+    if hid in UNANSWERED:
+        before, pid, text = UNANSWERED[hid]
+        q.at(end - timedelta(minutes=before), "unanswered", patient=pid, text=text)
     sessions, counts = {}, {"messages": 0, "requests": 0, "accepted": 0, "resolved": 0, "confirmed": 0, "reopened": 0,
                             "roster_shifts": shifts}
 
@@ -184,6 +202,11 @@ def _generate(env, days, seed):
                 plan_accept(h["id"], at, env.hospital.profile(h["handoff_type"]))
                 if rng.random() < 0.08:                       # the family asks again while it is open (absorbed, not duplicated)
                     q.at(at + timedelta(minutes=rng.uniform(20, 180)), "again", conv=conv, patient=p["patient"], text=p["text"])
+            continue
+        if kind == "unanswered":
+            conv = store.create_conversation(p["patient"])
+            r = handle_message(store, store.get_patient(p["patient"]), conv, p["text"], now=at)
+            store.audit(p["patient"], conv, r["handoff_id"], "synthetic_env", "synthetic.unanswered_request", {"simulated": True})
             continue
         if kind == "again":
             handle_message(store, store.get_patient(p["patient"]), p["conv"], p["text"], now=at)

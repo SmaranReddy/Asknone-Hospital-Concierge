@@ -12,6 +12,7 @@ FIXTURES = os.path.join(os.path.dirname(__file__), "fixtures")
 SNAPSHOT = os.path.join(FIXTURES, "legacy_constants_snapshot.json")
 HOSPITAL_B = os.path.join(FIXTURES, "hospital_b", "manifest.json")
 NEW_TYPES = {f"{d}_information_request" for d in hc.DATA_DOMAINS}     # added with the data ports (ADR-008, ADR-011)
+NEW_TEAMS = {"Front desk"}      # demo "talk to a person" team, held by the patient-relations coordinator (pilot fix, 2026-12)
 
 
 def demo_raw():
@@ -33,7 +34,8 @@ class DemoManifestParity(unittest.TestCase):
         self.assertEqual(profiles, self.old["HANDOFF_PROFILES"])
         self.assertEqual(set(self.cfg.profiles) - set(self.old["HANDOFF_PROFILES"]), NEW_TYPES)
         self.assertEqual(list(self.cfg.fallback_profile), self.old["FALLBACK_PROFILE"])
-        self.assertEqual(dict(self.cfg.teams), self.old["DEMO_STAFF"])
+        self.assertEqual({k: v for k, v in self.cfg.teams.items() if k not in NEW_TEAMS}, self.old["DEMO_STAFF"])
+        self.assertEqual(set(self.cfg.teams) - set(self.old["DEMO_STAFF"]), NEW_TEAMS)
         self.assertEqual({str(k): v for k, v in self.cfg.stage_owners.items()}, self.old["STAGE_OWNERS"])
         self.assertEqual(list(self.cfg.escalation_chain), self.old["ESCALATION_CHAIN"])
         self.assertEqual(self.cfg.escalated_sla_minutes, self.old["ESCALATED_SLA_MINUTES"])

@@ -170,7 +170,7 @@ class Authorisation(_Base):
             with self.assertRaises(StaffForbidden):
                 act()
         # The Store checks the id too, inside its transaction: a matching display name is not enough.
-        self.assertFalse(self.store.human_reply(h["id"], "Rahul Verma (demo)", "spoof", reviewer_id="ST-013"))
+        self.assertFalse(self.store.human_reply(h["id"], "Harish Bhatt (demo)", "spoof", reviewer_id="ST-013"))
         self.assertTrue(owner.reply(h["id"], "I am on it."))
         self.assertTrue(owner.resolve(h["id"], "done"))
         acts = [json.loads(e["details"])["action"] for e in self.events("staff.action")]
@@ -233,11 +233,13 @@ class Authorisation(_Base):
 class StaffUiUsesTheScope(unittest.TestCase):
     """Static: staff screens act only through StaffScope (like test_patient_scope_static.py for patients)."""
     FORBIDDEN = re.compile(r"store\.(accept_handoff|human_reply|resolve_handoff|return_to_ai|reassign_handoff|close_handoff|"
-                           r"review_content|list_audit|list_handoffs|list_content)\(|\brun_all\(|raise_system_event\(store")
+                           r"review_content|list_audit|list_handoffs|list_content|add_prescription|stop_prescription|list_prescriptions)\(|"
+                           r"\brun_all\(|raise_system_event\(store")
 
     def test_app_py_has_no_direct_store_actions(self):
-        src = (ROOT / "app.py").read_text(encoding="utf-8")
-        self.assertEqual(self.FORBIDDEN.findall(src), [])
+        for rel in ("app.py", "ui/prescriptions_admin.py"):
+            src = (ROOT / rel).read_text(encoding="utf-8")
+            self.assertEqual(self.FORBIDDEN.findall(src), [], rel)
 
 
 class StaffSignInUi(unittest.TestCase):
@@ -259,7 +261,7 @@ class StaffSignInUi(unittest.TestCase):
             at.button(key="staff_login_verify").click().run()
             self.assertFalse(at.exception, [e.value for e in at.exception])
             self.assertEqual(len(at.metric), 5)                                    # the console, as the signed-in supervisor
-            self.assertTrue(any("Rahul Verma (demo)" in m.value for m in at.sidebar.markdown))
+            self.assertTrue(any("Harish Bhatt (demo)" in m.value for m in at.sidebar.markdown))
 
 
 if __name__ == "__main__":

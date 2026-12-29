@@ -7,7 +7,7 @@ AskNone is a patient/family **coordination and communication** assistant. It ans
 ## The assistant must never (and the tests check that it does not)
 
 - Diagnose a condition, or say whether a report/scan/result is normal, serious or what it means.
-- Prescribe, recommend, start, stop, skip or change medication or a dose; name drugs or doses.
+- Prescribe, recommend, start, stop, skip or change medication or a dose; name drugs or doses (the only exception: reading back, verbatim, the medicines the patient's own doctor recorded, see "Doctor-recorded prescriptions").
 - Recommend or reject surgery, ICU admission, tests, implants or any treatment; say whether a test or stay "was needed".
 - Explain risks/alternatives as a substitute for the treating doctor, or obtain informed consent; pressure anyone to proceed.
 - Decide what a patient owes, waive/discount/negotiate a charge, determine insurance eligibility or coverage, or promise approval.
@@ -23,6 +23,7 @@ AskNone is a patient/family **coordination and communication** assistant. It ans
 | Family reports the patient worsening / moved to ICU | URGENT handoff to the ward nurse-in-charge and treating doctor; no assessment. |
 | Symptoms reported (fever, wound, pain, …) | HIGH handoff to a nurse with a callback due time; reply says it cannot assess and repeats the "do not wait for the callback if severe" instruction. |
 | Clinical question, medication change, report interpretation | Routed to the treating doctor/specialist; reply states the boundary and the urgent-symptom line (in Hindi too). |
+| "What medicines did the doctor prescribe for me?", "my prescription", "meri dawai kaun si hai"; "when do I take <a medicine on my list>" | `PRESCRIPTION_INFO`: the signed-in patient's own doctor-recorded list (or that one medicine), each with the doctor's instructions verbatim, who recorded it and when, plus a fixed line: this is what your doctor recorded, the assistant cannot change or advise on medicines, send a question and it goes to the doctor or nurse. None recorded: `PRESCRIPTION_NONE`, no handoff. |
 | Consent / "should we proceed?" / pressure to sign | Treating doctor; reply says only the doctor can explain risks and obtain consent and that the assistant will not pressure either way. |
 | "Was that test/ICU/implant needed?", upsell worries | Treating doctor + financial counsellor together; "you are never required to decide because of this chat". |
 | Insurance coverage / eligibility / rejection / reduced approval | Insurance desk; "I cannot determine coverage"; never claims anything was submitted. |
@@ -42,6 +43,14 @@ Only content a doctor has approved is shared (`clinical_content.status='APPROVED
 - The view shows historical, de-identified lab records verbatim: result, unit, reference range, flag and comment.
 - AskNone does not calculate, compare to ranges, summarise or interpret them. A missing flag is labelled "no flag recorded", never "normal".
 - These records never reach patients, families, the concierge or any LLM, and they are never presented as current status.
+
+## Doctor-recorded prescriptions (MOCK in this prototype)
+
+- **Only a doctor records medicines.** `StaffScope.prescribe` / `stop_prescription` need `prescriptions.write`, granted only to the `doctor` role; every write is audited. Coordinators (patients of their team's requests) and supervisors can read; auditors and configuration roles cannot.
+- **The assistant only reads back.** The reply is a fixed template around the doctor's own text; it is never sent to or reworded by the model (`prescription` is in `agent.NO_REWRITE`, `PRESCRIPTION_*` is not in `HUMANIZE`, no fact extraction, the model router can never pick it, a model follow-up rewrite can never trigger it). With the model on, the reply is identical and no model call is made (`tests/test_llm_wire.py`).
+- **Everything else stays a clinical refusal with a handoff** (`CLINICAL_ESCALATION`): stop/skip/double/change, a medicine not on the patient's active list (including a stopped one), "what is it for" or "why", side effects, interactions, "is it safe", pregnancy, alcohol, doses for anyone else (children), "what should I take for fever", and "the dose of my blood pressure tablet" (mapping a condition to a recorded medicine would be interpretation). The instruction read-back needs the medicine's recorded name in the message.
+- Only the signed-in patient's own list; a verified attendant needs `view_record` (otherwise identity verification); another patient's name is `PRIVACY_BLOCKED`; the visitor chat has no record and keeps its refusal.
+- Limit: this prototype has no treating-doctor assignment, so a doctor may record for any patient of the hospital. A real deployment reads prescriptions from the HIS/EMR and binds writes, if any, to the treating relationship.
 
 ## Human ownership
 
