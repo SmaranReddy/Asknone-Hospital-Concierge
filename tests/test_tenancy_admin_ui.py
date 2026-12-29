@@ -127,6 +127,37 @@ class Screens(Base):
                              ("End all patient access", "", False))
         self.assertEqual({p["status"] for p in self.call(self.admin[self.a][1], "GET", "/hospital/employees") if p["staff_id"] in (one, two)}, {"ACTIVE"})
 
+    def test_a_form_somebody_else_changed_meanwhile_is_not_reported_as_saved(self):
+        """Found by the review: the form took over the other administrator's values, sent those and said "Saved"."""
+        admin = self.admin[self.a][1]
+        role = {r["template"] or r["name"]: r["id"] for r in self.call(admin, "GET", "/hospital/roles")}
+        staff_id = self.invite("nurse")[0]
+        held = lambda: {r["id"] for p in self.call(admin, "GET", "/hospital/employees") if p["staff_id"] == staff_id for r in p["roles"]}
+        before = held()
+        at = self.page(self.open(admin), "Employees")
+        self.ok(at.selectbox(key="emp_pick").set_value(staff_id).run())
+        self.field(at.multiselect, f"roles_{staff_id}").set_value([])                                # this administrator takes every role away
+        other = before | {role["receptionist"]}
+        self.call(admin, "PUT", f"/hospital/employees/{staff_id}/roles", role_ids=sorted(other))     # meanwhile another one adds a role
+        self.click(at, "roles_save")
+        self.assertIn("nothing was saved", self.said(at))
+        self.assertNotIn("Saved.", self.said(at))
+        self.assertEqual(held(), other)
+        self.field(at.multiselect, f"roles_{staff_id}").set_value([])                                # having seen it, the choice counts
+        self.click(at, "roles_save")
+        self.assertIn("Saved.", self.said(at))
+        self.assertEqual(held(), set())
+
+        rid = self.call(admin, "POST", "/hospital/roles", 201, name=f"Desk {self.tag}", permissions=["ops.view"])["id"]
+        at = self.page(self.open(admin), "Roles")
+        self.ok(at.selectbox(key="role_pick").set_value(rid).run())
+        self.field(at.checkbox, f"{rid}_ops.view").set_value(False)
+        self.field(at.checkbox, f"{rid}_config.view").set_value(True)
+        self.call(admin, "PATCH", f"/hospital/roles/{rid}", permissions=["ops.view", "audit.view"])
+        self.click(at, "role_save")
+        self.assertIn("nothing was saved", self.said(at))
+        self.assertEqual(set(next(r for r in self.call(admin, "GET", "/hospital/roles") if r["id"] == rid)["permissions"]), {"ops.view", "audit.view"})
+
     def test_a_sent_form_is_empty_and_the_selection_stays(self):
         at = self.page(self.open(self.admin[self.a][1]), "Departments")
         self.field(at.text_input, "dept_name").set_value(f"Dermatology {self.tag}")

@@ -29,7 +29,8 @@ def fresh(form, ident, **values):
 
     def key(name):
         return f"{name}~{n}" if n else name
-    if state.get(f"form_{form}") != ident or any(key(k) not in state for k in values):
+    state[f"reset_{form}"] = state.get(f"form_{form}") != ident or any(key(k) not in state for k in values)
+    if state[f"reset_{form}"]:
         n += f"opened_{form}" in state
         state[f"opened_{form}"], state[f"form_{form}"] = n, ident
         for k, value in values.items():
@@ -44,7 +45,13 @@ def panel(label, form):
 
 
 def attempt(action, done=None, form=None):
-    """Run one change. Success: say so, empty the form and reload. Refusal: show the API's reason and keep what was typed."""
+    """Run one change. Success: say so, empty the form and reload. Refusal: show the API's reason and keep what was typed.
+
+    Nothing is sent when the form was reset in this very run: somebody else changed the same thing while it was open, so its fields now hold THEIR
+    values. Sending those would change nothing and still say "Saved"."""
+    if st.session_state.get(f"reset_{form}"):
+        st.error("Somebody changed this in the meantime, so nothing was saved. You see the current values now: please check them and choose again.")
+        return None
     try:
         out = action()
     except ApiError as exc:

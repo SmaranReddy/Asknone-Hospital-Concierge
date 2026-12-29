@@ -116,10 +116,10 @@ class Person:
         (scope or self.main).get_by_role("combobox", name=label).first.click()
         self.p.keyboard.type(text)
         self.p.get_by_role("option").filter(has_text=text).first.click()
-        self.p.wait_for_timeout(150)
-        if self.p.get_by_role("listbox").count():         # a list of several choices stays open
-            self.p.keyboard.press("Escape")
         self.settle()
+        if self.p.get_by_role("option").count():          # a list of several choices stays open, over the page, until one taps beside it
+            self.p.mouse.click(3, HEIGHT - 3)
+        expect(self.p.get_by_role("option")).to_have_count(0)
 
     def tick(self, text):
         self.main.get_by_text(text).first.click()

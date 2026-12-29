@@ -163,6 +163,7 @@ A new hospital: *create → invite administrator and access approver (two people
 
 - **Reload:** it signs the person out of the page, on purpose: the session token is kept nowhere in the browser, and one login at the provider opens one session. The page says so and offers *Sign in again*.
 - **Deactivating** an employee or a platform administrator and deleting a role need a tick as confirmation.
+- **Changed meanwhile:** if somebody else changed the same employee, role or place while a form was open, nothing is saved and the page says so.
 - **For whoever changes these screens:** give every form field a key from `admin_console.fresh`. With a fixed key, the browser kept the unsent choice of an earlier opening, showed the new value and *sent the old one* (29 Dec 2026).
 - **On a phone** the menu covers part of the page until it is closed with «. Streamlit 1.54 offers no way to close it from code.
 
@@ -284,7 +285,7 @@ What changes on import:
 ## 8. Production blockers
 
 1. **No real identity provider.** Single sign-on is built and tested against a test provider only. A hospital must supply its provider and a claim that identifies the human. Until then no patient access can be approved. One backend knows **one** provider for all hospitals and AskNone staff; one per hospital is not built.
-2. **MFA is not enforced or checked.** It would come from the identity provider. Platform administrators, hospital administrators and approvers need it first.
+2. **MFA is not enforced or checked.** It would come from the identity provider. The administration screens do not force a new password either: after an ended session, *Sign in again* may pass silently while the provider still has its own session (no `prompt=login` or `max_age` is set). Platform administrators, hospital administrators and approvers need it first.
 3. **No real patient sign-in:** no SMS provider and no hospital identity source.
 4. **No real hospital integration.** New hospitals start with every data source "unavailable".
 5. **Not deployed or operated:** no TLS setup, managed secrets, tested `pg_dump` restore, point-in-time recovery, monitoring or alerting.
