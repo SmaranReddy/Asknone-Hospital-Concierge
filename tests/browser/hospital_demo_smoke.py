@@ -380,8 +380,10 @@ def desk(b):
     expect(s.locator(".tab table").first).to_contain_text("Asked by phone")
     check("book, move and cancel at the desk, with the history kept")
     s.get_by_role("button", name="Register Visit", exact=True).click()
-    s.get_by_role("button", name="Register and give token").click()
+    with s.expect_response(lambda r: r.request.method == "GET" and "/desk/patients/" in r.url):      # the page behind the token is drawn again and would close a menu opened before that
+        s.get_by_role("button", name="Register and give token").click()
     expect(s.locator(".token b")).to_have_text(re.compile(r"[NET]-\d{3}"))
+    s.wait_for_timeout(400)
     s.keyboard.press("Escape")
     s.get_by_role("button", name="More actions").click()
     s.get_by_role("button", name="Raise a request").click()

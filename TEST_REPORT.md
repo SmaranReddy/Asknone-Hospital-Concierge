@@ -1,16 +1,17 @@
 # Test Report
 
-## Current baseline (29 Dec 2026: administration screens fixed, on top of ADR-024)
+## Current baseline (29 Dec 2026: sign-in with a user ID and a password, ADR-025)
 
 | Kind | Command | Result |
 |---|---|---|
-| Complete suite, PostgreSQL 18.4 | `python -m unittest discover -s tests`, split into 150 units, three at a time | **1,934 tests, 0 failures, 0 skipped** |
-| Browser, Chromium, 1600x900 | `tests/browser/hospital_demo_smoke.py`, all parts | All passed |
-| Browser, Chromium, patient 390x844, staff 820x1180 | `ASKNONE_PATIENT_SIZE=mobile ASKNONE_STAFF_SIZE=tablet`, parts `journey chat` | 35/35 |
-| Browser, Chromium and WebKit, four sizes | part `layout` | 26/26 each (WebKit: run before the administration fixes, which do not touch these pages) |
-| Browser, WebKit, 1600x900 | `ASKNONE_BROWSER=webkit`, parts `journey chat` | 35/35 (before the administration fixes) |
-| Administration screens, Chromium | `tests/browser/admin_smoke.py` | 15/15 on five fresh servers in a row. The earlier "browser crash" was a time limit around the run |
-| Administration workflows, Chromium, 1400, 820 and 390 px | `tests/browser/admin_workflows.py`, parts `platform hospital` | 19/19 and 23/23; 19/19 and 24/24 on the two smaller sizes |
+| Complete suite, PostgreSQL 18.4 | `python -m unittest discover -s tests`, split into units, three at a time | **1,946 tests, 0 failures, 0 skipped** (1,369 plus 577 repeated on PostgreSQL) |
+| Sign-in, Chromium: every account, refusals, lock, cookie, two tabs, logout | `tests/browser/password_login_smoke.py` | 26/26 staff page, 16/16 administration screens |
+| The same on a fresh clone (new folder, new `.venv`, own data folder, same computer) | as in `DEMO_RUNBOOK.md` A1 to A3 | 26/26 and 16/16 |
+| Patient journey, chat, desk, roles, tenants, layout, every button; Chromium | `tests/browser/hospital_demo_smoke.py`, all parts | All passed. `desk` failed once on the busy laptop: the check opened a menu while the page was being redrawn. The check now waits for that |
+| Administration with single sign-on, Chromium | `tests/browser/admin_smoke.py` | 15/15 |
+| Administration workflows, 1400, 820 and 390 px | `tests/browser/admin_workflows.py`, parts `platform hospital` | 23 and 19, 24 and 19, 24 and 19; no problem |
+
+Layout, buttons and the administration checks ran on commit `8031685`. The one after it changes only how the staff page keeps its session number, the listening address of the administration screens, and tests. WebKit was last run before this change.
 
 ## Earlier baseline (17 Dec 2026: AI-enabled demo polish; uncommitted tree on `feat/synthetic-hospital-env`)
 
