@@ -1,15 +1,16 @@
 # Test Report
 
-## Current baseline (29 Dec 2026: patient desk and hospital website, ADR-024)
+## Current baseline (29 Dec 2026: administration screens fixed, on top of ADR-024)
 
 | Kind | Command | Result |
 |---|---|---|
-| Complete suite, PostgreSQL 18.4 | `python -m unittest discover -s tests`, split into 150 units, three at a time | **1,928 tests, 0 failures, 0 skipped** |
+| Complete suite, PostgreSQL 18.4 | `python -m unittest discover -s tests`, split into 150 units, three at a time | **1,933 tests, 0 failures, 0 skipped** |
 | Browser, Chromium, 1600x900 | `tests/browser/hospital_demo_smoke.py`, all parts | All passed |
 | Browser, Chromium, patient 390x844, staff 820x1180 | `ASKNONE_PATIENT_SIZE=mobile ASKNONE_STAFF_SIZE=tablet`, parts `journey chat` | 35/35 |
-| Browser, Chromium and WebKit, four sizes | part `layout` | 26/26 each |
-| Browser, WebKit, 1600x900 | `ASKNONE_BROWSER=webkit`, parts `journey chat` | 35/35 |
-| Administration screens, Chromium | `tests/browser/admin_smoke.py` | **Not fully passed:** 11/15 at best, then the browser crashed; cause not found |
+| Browser, Chromium and WebKit, four sizes | part `layout` | 26/26 each (WebKit: run before the administration fixes, which do not touch these pages) |
+| Browser, WebKit, 1600x900 | `ASKNONE_BROWSER=webkit`, parts `journey chat` | 35/35 (before the administration fixes) |
+| Administration screens, Chromium | `tests/browser/admin_smoke.py` | 15/15 on five fresh servers in a row. The earlier "browser crash" was a time limit around the run |
+| Administration workflows, Chromium, 1400, 820 and 390 px | `tests/browser/admin_workflows.py`, parts `platform hospital` | 19/19 and 23/23; 19/19 and 24/24 on the two smaller sizes |
 
 ## Earlier baseline (17 Dec 2026: AI-enabled demo polish; uncommitted tree on `feat/synthetic-hospital-env`)
 

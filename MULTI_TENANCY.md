@@ -347,7 +347,7 @@ Known smaller gap: if an employee is deactivated in the same instant as they acc
 | The database without the application; audit rows cannot change | `DatabaseRefuses` |
 | Platform administrators, last one, two at once, first approver | `PlatformAdministrators`, `Operator` |
 
-`tests/test_tenancy_admin_ui.py` drives the screens against the real API. `tests/test_tenancy_demo.py` checks migration 0001 → 0002 → 0001 → 0002 with data. `tests/browser/admin_workflows.py` runs every workflow of the screens, also at tablet and phone size. `tests/browser/admin_smoke.py` is a real-browser run with real single sign-on against the test provider: 15 of 15 checks on 29 Dec 2026.
+`tests/test_tenancy_admin_ui.py` drives the screens against the real API. `tests/test_tenancy_demo.py` checks migration 0001 → 0002 → 0001 → 0002 with data. `tests/browser/admin_workflows.py` runs every workflow of the screens, also at tablet and phone size. `tests/browser/admin_smoke.py` is a real-browser run with real single sign-on against the test provider: 15 of 15 checks on five fresh servers in a row on 29 Dec 2026.
 
 Last full run, 29 Dec 2026, on PostgreSQL 18.4: **1,861 tests, 0 failures, 0 skipped** (1,203 existing, 97 for this backend, 561 parity), in 3 parallel parts on unchanged code, 13 minutes. The complete run before it had 3 failures, all in test code: a comparison that relied on row order (2) and an outdated entry in the parity exclusion list (1).
 
