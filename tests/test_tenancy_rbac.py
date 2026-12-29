@@ -20,7 +20,7 @@ ADMIN = "hospital_super_admin"
 
 @th.needs_postgres
 class Api(unittest.TestCase):
-    """Two active hospitals with staff of every template, and a platform administrator, all signed in through the real one-time codes."""
+    """Two active hospitals with staff of every template, and a platform administrator, all signed in through the real password check."""
 
     @classmethod
     def setUpClass(cls):
@@ -75,7 +75,7 @@ class CrossTenant(Api):
     """1, 2, 3, 4: nothing of hospital B is reachable from a session in hospital A, whatever is put in the request."""
 
     def test_every_route_needs_the_right_kind_of_session(self):
-        open_ = {f"{V1}{door}/auth/{x}" for door in ("", "/platform") for x in ("code", "verify", "sso", "sso/preview")} | {f"{V1}/auth/methods"}
+        open_ = {f"{V1}{door}/auth/{x}" for door in ("", "/platform") for x in ("login", "sso", "sso/preview")} | {f"{V1}/auth/methods"}
         open_ |= {f"{V1}/h/{{hospital}}/{x}" for x in ("site", "doctors", "slots", "ask")}      # the hospital's public website: no patient (ADR-024)
         checked = 0
         for method, path in _paths(self.http.app):
@@ -292,9 +292,8 @@ class Memberships(Api):
         login = f"two-{self.tag}@people.example"
         th.employ(self.a, login, "doctor")
         in_b = th.employ(self.b, login, "receptionist")
-        self.assertEqual(self.ident.request_code(login), "sent")
-        from asknone_hospital.staff.service import dev_last_code
-        got = self.call(None, "POST", "/auth/verify", login=login, code=dev_last_code(login))
+        th.password(login)
+        got = self.call(None, "POST", "/auth/login", login=login, password=th.PASSWORD)
         self.assertIsNone(got["hospital_id"])               # two hospitals: the person chooses
         self.assertEqual({h["hospital_id"] for h in got["hospitals"]}, {self.a, self.b})
         self.call(got["token"], "GET", "/patients", 403)
@@ -343,7 +342,7 @@ class Memberships(Api):
             self.call(token, method, path, 401, **body)
         h = self.store[self.a].get_handoff(hid)
         self.assertEqual((h["status"], h["accepted_by_id"]), ("PENDING", None))
-        self.assertIsNone(self.ident.enter(th.sign_in(self.ident, login), self.a)) if self.ident.request_code(login) == "sent" else None
+        self.assertIsNone(self.ident.enter(th.sign_in(self.ident, login), self.a))
         self.assertEqual(self.ident.hospitals_of(th.user(login)), [])
         self.call(self.as_(ADMIN), "POST", f"/hospital/employees/{staff_id}/reactivate")
         self.call(token, "GET", "/me", 401)                # an old token never comes back to life
@@ -492,51 +491,214 @@ class RolesAndPermissions(Api):
 
 
 class SignIn(Api):
-    def test_codes_are_single_use_limited_and_do_not_reveal_accounts(self):
-        from asknone_hospital.staff.service import dev_last_code
-        login = f"codes-{self.tag}@people.example"
-        th.employ(self.a, login, "nurse")
-        self.assertEqual(self.call(None, "POST", "/auth/code", 202, login=login), self.call(None, "POST", "/auth/code", 202, login=f"nobody-{self.tag}@x.example"))
-        code = dev_last_code(login)
-        self.call(None, "POST", "/platform/auth/verify", 401, login=self.root_login, code="000000")
-        self.assertEqual(self.call(None, "POST", "/auth/verify", login=login, code=code)["hospital_id"], self.a)
-        self.call(None, "POST", "/auth/verify", 401, login=login, code=code)
+    """A user ID and a password (ADR-025). Nothing else opens a session in demo mode, and it never proves who somebody is."""
 
-    def test_a_staff_code_does_not_open_the_platform_door(self):
-        from asknone_hospital.staff.service import dev_last_code
-        login = f"door-{self.tag}@people.example"
-        th.employ(self.a, login, ADMIN)
-        self.call(None, "POST", "/auth/code", 202, login=login)
-        self.call(None, "POST", "/platform/auth/verify", 401, login=login, code=dev_last_code(login))
+    def person(self, name, template="nurse", hospital=None, **kw):
+        login = f"{name}-{self.tag}"
+        staff_id = th.employ(hospital or self.a, login, template, **kw)
+        th.password(login)
+        return login, staff_id
 
-    def test_tokens_and_codes_are_stored_only_as_hashes_and_codes_expire(self):
-        from asknone_hospital.staff.service import dev_last_code
-        login = f"hash-{self.tag}@people.example"
-        th.employ(self.a, login, "nurse")
-        self.call(None, "POST", "/auth/code", 202, login=login)
-        code, token = dev_last_code(login), self.as_("nurse")
+    def enter(self, login, password=th.PASSWORD, expect_=200, door="", **kw):
+        return self.call(None, "POST", f"{door}/auth/login", expect_, login=login, password=password, **kw)
+
+    def test_the_right_id_and_password_open_a_session_and_logout_ends_it(self):
+        login, staff_id = self.person("in")
+        got = self.enter(f"  {login.upper()} ")            # an ID is not case-sensitive; a password is
+        self.assertEqual((got["hospital_id"], len(got["hospitals"])), (self.a, 1))
+        me = self.call(got["token"], "GET", "/me")
+        self.assertEqual((me["staff_id"], me["roles"], me["verified_person"]), (staff_id, ["Nurse"], False))
+        self.enter(login, th.PASSWORD.upper(), 401)
+        self.call(got["token"], "POST", "/auth/logout")
+        self.call(got["token"], "GET", "/me", 401)
+
+    def test_every_refusal_looks_the_same(self):
+        login, staff_id = self.person("same")
+        gone, _ = self.person("gone")
         with self.db.control() as con:
-            rows = str(con.execute("SELECT * FROM asknone.login_codes").fetchall()) + str(con.execute("SELECT * FROM asknone.staff_sessions").fetchall())
-        self.assertNotIn(token, rows)
-        self.assertNotIn(login, rows)
-        self.assertNotIn(f"'{code}'", rows)
-        late = datetime.now(timezone.utc) + timedelta(hours=1)
-        with mock.patch.object(self.ident, "now", lambda: late):
-            self.call(None, "POST", "/auth/verify", 401, login=login, code=code)
+            con.execute("UPDATE asknone.users SET status='DISABLED' WHERE login=%s", (gone,))
+        none = f"nopass-{self.tag}"                         # an account nobody has given a password
+        th.employ(self.a, none, "nurse")
+        answers = {str(self.enter(who, pw, 401)) for who, pw in ((login, "wrong-password"), (f"nobody-{self.tag}", th.PASSWORD), (gone, th.PASSWORD), (none, th.PASSWORD), (none, "None"))}
+        answers.add(str(self.enter(login, th.PASSWORD, 401, "/platform")))                          # an employee at the platform's door
+        answers.add(str(self.enter(self.root_login, th.PASSWORD, 401)))                             # and the reverse
+        self.assertEqual(answers, {"{'detail': 'The user ID or the password is not correct.'}"})
+        self.enter(login, "", 422)
+        for odd in ("a\x00b", "' OR 1=1 --", "%", "ａｄｍｉｎ"):
+            self.enter(odd, th.PASSWORD, 401)
+            self.enter(login, odd, 401) if odd == "a\x00b" else None
 
-    def test_guessing_locks_the_code_and_sessions_expire(self):
-        from asknone_hospital.staff.service import dev_last_code
-        login = f"lock-{self.tag}@people.example"
-        th.employ(self.a, login, "nurse")
-        self.call(None, "POST", "/auth/code", 202, login=login)
-        code = dev_last_code(login)
-        for _ in range(5):
-            self.call(None, "POST", "/auth/verify", 401, login=login, code="999999" if code != "999999" else "999998")
-        self.call(None, "POST", "/auth/verify", 401, login=login, code=code)
-        t = self.as_("nurse")
-        later = datetime.now(timezone.utc) + timedelta(minutes=31)
+    def test_the_door_gives_nothing(self):
+        """Hospital and platform administrators stay apart, whichever door or field a browser sends."""
+        login, _ = self.person("door", ADMIN)
+        t = self.enter(login)["token"]
+        self.assertIn("staff.manage", self.call(t, "GET", "/me")["permissions"])
+        for path in ("/platform/hospitals", "/platform/administrators", "/platform/audit"):
+            self.call(t, "GET", path, 401)
+        th.password(self.root_login)
+        root = self.enter(self.root_login, door="/platform")["token"]
+        self.call(root, "GET", "/platform/hospitals")
+        for path in ("/me", "/hospital/employees", "/patients"):
+            self.call(root, "GET", path, 401)
+        for extra in ({"kind": "platform"}, {"hospital_id": self.b}, {"role": ADMIN}):
+            self.enter(login, th.PASSWORD, 422, **extra)
+
+    def test_deactivated_people_and_hospitals_are_out(self):
+        login, staff_id = self.person("left")
+        t = self.enter(login)["token"]
+        self.call(self.as_(ADMIN), "POST", f"/hospital/employees/{staff_id}/deactivate", reason="left")
+        self.call(t, "GET", "/me", 401)
+        got = self.enter(login)                             # the person exists, but works nowhere any more
+        self.assertEqual((got["hospital_id"], got["hospitals"]), (None, []))
+        self.call(got["token"], "GET", "/patients", 403)
+        self.call(got["token"], "POST", "/me/hospital", 403, hospital_id=self.a)
+        two, _ = self.person("other", hospital=self.b)
+        got = self.enter(two)
+        self.assertEqual(got["hospital_id"], self.b)
+        self.call(got["token"], "POST", "/me/hospital", 403, hospital_id=self.a)
+
+    def test_five_wrong_passwords_lock_the_id_for_fifteen_minutes(self):
+        login, _ = self.person("lock")
+        for who in (login, f"nobody-lock-{self.tag}"):      # a known and an unknown ID behave the same
+            for _ in range(5):
+                self.enter(who, "wrong-password", 401)
+            self.assertIn("15 minutes", self.enter(who, th.PASSWORD, 429)["detail"])
+        self.enter(login, th.PASSWORD, 429, "/platform")    # the other door does not help
+        self.enter(self.person("free")[0])                  # nobody else is locked
+        later = datetime.now(timezone.utc) + timedelta(minutes=16)
         with mock.patch.object(self.ident, "now", lambda: later):
+            self.enter(login)
+        with self.db.control() as con:
+            self.assertEqual(con.execute("SELECT count(*) AS n FROM asknone.login_attempts WHERE login_mac=%s", (self.ident._mac("login", login),)).fetchone()["n"], 0)
+
+    def test_guesses_sent_together_count_too(self):
+        login, _ = self.person("burst")
+        checked = []
+        from asknone_hospital.tenancy import passwords
+        real = passwords.matches
+        with mock.patch.object(passwords, "matches", lambda *a: checked.append(1) or real(*a)):
+            out = in_threads(*[lambda i=i: self.ident.sign_in_password(login, f"wrong-password-{i}") for i in range(16)])
+        self.assertEqual(len(checked), 5)
+        self.assertEqual(sorted(got[1] if got else repr(exc) for got, exc in out), ["invalid"] * 5 + ["locked"] * 11)
+
+    def test_secrets_are_stored_as_hashes_and_never_answered(self):
+        login, _ = self.person("hash")
+        other, _ = self.person("salt")
+        token = self.enter(login)["token"]
+        with self.db.control() as con:
+            stored = [r["password_hash"] for r in con.execute("SELECT password_hash FROM asknone.user_passwords WHERE password_hash IS NOT NULL").fetchall()]
+            rows = str(stored) + str(con.execute("SELECT * FROM asknone.staff_sessions").fetchall()) + str(con.execute("SELECT * FROM asknone.login_attempts").fetchall())
+        self.assertTrue(stored and all(h.startswith("$argon2id$v=19$m=19456,t=2,p=1$") for h in stored))
+        for secret in (th.PASSWORD, token, login):
+            self.assertNotIn(secret, rows)
+        from asknone_hospital.tenancy import passwords
+        self.assertNotEqual(*(passwords.hash_password(th.PASSWORD) for _ in range(2)))               # a salt of its own each time
+        text = "".join(str(self.call(t, "GET", p)) for t, p in (
+            (self.as_(ADMIN), "/hospital/employees"), (self.as_(ADMIN), "/hospital/audit"), (token, "/me"), (self.root, "/platform/administrators"), (self.root, "/platform/audit")))
+        self.assertNotIn("argon2", text)
+        self.assertNotIn("password_hash", text)
+
+    def test_sessions_expire_by_idle_time_and_altogether(self):
+        login, _ = self.person("time")
+        t = self.enter(login)["token"]
+        start = datetime.now(timezone.utc)
+        with mock.patch.object(self.ident, "now", lambda: start + timedelta(minutes=31)):
             self.call(t, "GET", "/me", 401)
+        for minutes in range(20, 12 * 60, 20):              # always in use
+            with mock.patch.object(self.ident, "now", lambda m=minutes: start + timedelta(minutes=m)):
+                self.assertIsNotNone(self.ident.session(t, touch=True))
+        with mock.patch.object(self.ident, "now", lambda: start + timedelta(hours=12, minutes=1)):
+            self.call(t, "GET", "/me", 401)
+
+    # ------------------------------------------------------------------ accounts made on the screens
+    def test_an_invited_person_gets_a_first_password_once_and_only_this_hospital(self):
+        """Whoever invited a new ID has seen its password. At another hospital that person could then act as the employee, so it stays here."""
+        login = f"new-{self.tag}"
+        out = self.call(self.as_(ADMIN), "POST", "/hospital/employees", 201, login=login, display_name="New (demo)", role_ids=[self.role_id(self.a, "nurse")], placements=[])
+        first = out["initial_password"]
+        self.assertGreaterEqual(len(first), 16)
+        self.assertEqual(self.call(self.enter(login, first)["token"], "GET", "/me")["staff_id"], out["staff_id"])
+        self.assertNotIn(first, str(self.call(self.as_(ADMIN), "GET", "/hospital/audit")) + str(self.call(self.as_(ADMIN), "GET", "/hospital/employees")))
+        self.call(self.as_(ADMIN, self.b), "POST", "/hospital/employees", 409, login=login, display_name="Same ID", role_ids=[], placements=[])
+        self.call(self.root, "POST", "/platform/hospitals", 201, id=f"new-{self.tag}", name="New (synthetic)")
+        self.call(self.root, "POST", f"/platform/hospitals/new-{self.tag}/first-admin", 409, login=login, display_name="Same ID")
+        made = self.call(self.root, "POST", f"/platform/hospitals/new-{self.tag}/first-admin", 201, login=f"boss-{self.tag}", display_name="Boss (demo)")
+        self.assertEqual(self.enter(f"boss-{self.tag}", made["initial_password"])["hospital_id"], f"new-{self.tag}")
+
+    def test_an_invitation_never_touches_the_password_of_somebody_who_exists(self):
+        login, _ = self.person("both", hospital=self.b)     # the operator's account: no hospital has seen its password
+        out = self.call(self.as_(ADMIN), "POST", "/hospital/employees", 201, login=login, display_name="Both (demo)", role_ids=[], placements=[])
+        self.assertIsNone(out["initial_password"])
+        self.assertEqual({h["hospital_id"] for h in self.enter(login)["hospitals"]}, {self.a, self.b})
+
+    def test_a_refused_invitation_can_be_repeated(self):
+        login = f"again-{self.tag}"
+        self.call(self.as_(ADMIN), "POST", "/hospital/employees", 404, login=login, display_name="Again (demo)", role_ids=["ROLE-NONE"], placements=[])
+        out = self.call(self.as_(ADMIN), "POST", "/hospital/employees", 201, login=login, display_name="Again (demo)", role_ids=[], placements=[])
+        self.assertEqual(self.enter(login, out["initial_password"])["hospital_id"], self.a)
+
+    def test_only_the_operator_replaces_a_password_and_that_ends_every_session(self):
+        import psycopg
+        from scripts import backend_db
+        login, _ = self.person("reset")
+        t = self.enter(login)["token"]
+        for change in ("password_hash='$argon2id$x'", "claimed_by='x'"):
+            with self.assertRaises(psycopg.errors.RaiseException), self.db.control() as con:
+                con.execute(f"UPDATE asknone.user_passwords SET {change} WHERE user_id=(SELECT id FROM asknone.users WHERE login=%s)", (login,))
+        owner = th.pg_cluster.database()["owner"]
+        made = backend_db.set_password(owner, login)
+        self.call(t, "GET", "/me", 401)
+        self.enter(login, th.PASSWORD, 401)
+        self.enter(login, made)
+        for bad in ("short", ""):
+            if bad:
+                self.assertRaises(SystemExit, backend_db.set_password, owner, login, bad)
+        with mock.patch.dict("os.environ", {"ASKNONE_ENV": "production"}):
+            self.assertRaises(SystemExit, backend_db.set_password, owner, login)
+            self.assertEqual(self.ident.sign_in_password(login, made), (None, "invalid"))
+
+    # ------------------------------------------------------------------ the staff page: a cookie no script can read
+    def page(self, method, path, number=None, origin="http://testserver", expect_=200, body=None):
+        r = self.http.request(method, V1 + path, headers={**({"Origin": origin} if origin else {}), **({"X-AskNone-Session": number} if number else {})}, json=body)
+        self.assertEqual(r.status_code, expect_, r.text[:300])
+        return r
+
+    def test_the_staff_page_gets_a_cookie_and_only_its_own_pages_can_use_it(self):
+        login, _ = self.person("page")
+        body = {"login": login, "password": th.PASSWORD, "cookie": True}
+        self.addCleanup(self.http.cookies.clear)
+        for origin in (None, "null", "https://evil.example", "http://testserver.evil.example", "http://testserver:81"):
+            self.page("POST", "/auth/login", None, origin, 403, body)
+        r = self.page("POST", "/auth/login", body=body)
+        number, header = r.json()["session"], r.headers["set-cookie"]
+        self.assertNotIn("token", r.json())
+        for part in ("HttpOnly", "SameSite=strict", "Path=/api/v1"):
+            self.assertIn(part, header)
+        self.assertNotIn("Secure", header)                  # plain http on this computer; over https it is there:
+        self.assertIn("Secure", self.http.post("https://testserver" + V1 + "/auth/login", headers={"Origin": "https://testserver"}, json=body).headers["set-cookie"])
+        self.page("GET", "/me", number)
+        self.page("GET", "/me", None, expect_=401)          # the cookie alone, as a foreign page would send it, is nothing
+        self.page("GET", "/me", "0" * 16, expect_=401)
+        for origin in (None, "https://evil.example"):
+            self.page("POST", "/auth/logout", number, origin, 403)
+            self.page("POST", "/me/hospital", number, origin, 403, {"hospital_id": self.a})
+        self.page("GET", "/platform/hospitals", number, expect_=401)
+        old = {c.name: c.value for c in self.http.cookies.jar}
+        new = self.page("POST", "/me/hospital", number, body={"hospital_id": self.a}).json()
+        self.assertNotIn("token", new)
+        self.http.cookies.update(old)
+        self.page("GET", "/me", number, expect_=401)        # the session before the switch is over at the server as well
+        self.page("GET", "/me", new["session"])
+        self.assertTrue(self.page("POST", "/auth/logout", new["session"]).json()["ok"])
+        self.page("GET", "/me", new["session"], expect_=401)
+
+    def test_two_people_in_two_tabs_stay_two_people(self):
+        self.addCleanup(self.http.cookies.clear)
+        one, two = self.person("tab1")[0], self.person("tab2", "receptionist")[0]
+        numbers = [self.page("POST", "/auth/login", body={"login": x, "password": th.PASSWORD, "cookie": True}).json()["session"] for x in (one, two)]
+        self.assertEqual([self.page("GET", "/me", n).json()["login"] for n in numbers], [one, two])
+        self.page("POST", "/auth/logout", numbers[1])
+        self.assertEqual(self.page("GET", "/me", numbers[0]).json()["login"], one)
 
     def test_production_refuses_to_start(self):
         import os
@@ -546,6 +708,11 @@ class SignIn(Api):
             for start in (api.from_env, lambda: api.create_app(self.db, self.ident)):
                 with self.assertRaisesRegex(settings.StartupError, "SSO"):
                     start()
+
+    def test_nothing_is_left_of_the_one_time_codes(self):
+        for path in ("/auth/code", "/auth/verify", "/platform/auth/code", "/platform/auth/verify"):
+            self.call(None, "POST", path, 404, login="x")
+        self.assertEqual(self.call(None, "GET", "/auth/methods"), {"method": "password", "proves_person": False})
 
 
 if __name__ == "__main__":

@@ -4,6 +4,7 @@ r"""Database administration of the multi-tenant backend (ADR-022, MULTI_TENANCY.
     python scripts\backend_db.py upgrade | downgrade --revision R --yes                             migrations (needs ASKNONE_PG_OWNER_URL)
     python scripts\backend_db.py create-platform-admin --login L --name N [--subject S]               the first two platform administrators, or recovery
     python scripts\backend_db.py bind-identity --login L --subject S                                  link an existing login to its single sign-on account
+    python scripts\backend_db.py set-password --login L                                             a first or a new password (asks for it); ends that person's sessions
     python scripts\backend_db.py import-sqlite --db FILE --backups DIR [--clock SPEC]                one existing hospital database -> one tenant
     python scripts\backend_db.py load-demo --workdir DIR                                             Hospital A, Hospital B and the cloud demo as three tenants
 
@@ -11,6 +12,7 @@ r"""Database administration of the multi-tenant backend (ADR-022, MULTI_TENANCY.
 a failure leaves no hospital, patient or user behind (sequence numbers may have moved forward, which is harmless). Sign-in codes and sessions are not imported: everybody signs in again.
 """
 import argparse
+import getpass
 import hashlib
 import json
 import os
@@ -306,6 +308,31 @@ def create_platform_admin(owner_url, login, name, subject=None):
     return uid
 
 
+def set_password(owner_url, login, password=None):
+    """Give a login a password, or replace a lost one. Operator only. Returns the password if it was made up here. Ends the person's sessions."""
+    from asknone_hospital.auth import settings
+    from asknone_hospital.tenancy import identity, passwords
+    if settings.is_production():
+        raise SystemExit("password sign-in is for synthetic demos only; production needs single sign-on")
+    need_owner(owner_url)
+    made, now = None if password else passwords.new_password(), datetime.now(timezone.utc).isoformat(timespec="seconds")
+    try:
+        hashed = passwords.hash_password(password or made)
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from None
+    with psycopg.connect(owner_url) as c:
+        user = c.execute("SELECT id FROM asknone.users WHERE login=%s", (login.strip().lower(),)).fetchone()
+        if not user:
+            raise SystemExit("no such login")
+        if c.execute("SELECT 1 FROM asknone.user_identities WHERE user_id=%s", user).fetchone():
+            raise SystemExit("this login uses single sign-on")
+        c.execute("INSERT INTO asknone.user_passwords(user_id,password_hash,set_by,set_at) VALUES(%s,%s,'operator',%s) ON CONFLICT (user_id) DO UPDATE SET "
+                  "password_hash=excluded.password_hash, claimed_by=NULL, set_by=excluded.set_by, set_at=excluded.set_at", (user[0], hashed, now))
+        c.execute("UPDATE asknone.staff_sessions SET ended_at=%s, end_reason='password_changed' WHERE user_id=%s AND ended_at IS NULL", (now, user[0]))
+        identity.platform_audit(c, "operator", "password.set", user_id=user[0])
+    return made
+
+
 def load_demo(db, owner_url, workdir, hospitals=("hospital-a-low-maturity", "hospital-b-advanced", "hospital-cloud-demo"), sources=None):
     """Build each synthetic hospital's SQLite database exactly as its demo does, then import it. All on the same simulation clock rule."""
     from unittest import mock
@@ -327,7 +354,7 @@ def load_demo(db, owner_url, workdir, hospitals=("hospital-a-low-maturity", "hos
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("command", choices=["bootstrap", "upgrade", "downgrade", "create-platform-admin", "bind-identity", "import-sqlite", "load-demo"])
+    ap.add_argument("command", choices=["bootstrap", "upgrade", "downgrade", "create-platform-admin", "bind-identity", "set-password", "import-sqlite", "load-demo"])
     for flag in ("--admin-url", "--database", "--env-file", "--revision", "--login", "--name", "--db", "--backups", "--clock", "--workdir", "--subject"):
         ap.add_argument(flag)
     ap.add_argument("--yes", action="store_true", help="downgrade: yes, remove what the revision added, with its data")
@@ -367,6 +394,10 @@ def main(argv=None):
             need("login", "subject")
             bind_identity(db, a.login, a.subject)
             print("linked")
+        elif a.command == "set-password":
+            need("login")
+            made = set_password(owner, a.login, getpass.getpass("New password (empty: make one up): ") or None)
+            print(f"Password: {made}" if made else "done")
         elif a.command == "import-sqlite":
             need("db", "backups")
             print(json.dumps(import_sqlite(db, owner, a.db, a.backups, clock_spec=a.clock, admin=None), indent=1))

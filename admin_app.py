@@ -18,8 +18,10 @@ HOSPITAL, PLATFORM = "Hospital administration", "AskNone platform"
 
 
 def forget():
+    number = st.session_state.get("form_no", 0) + 1
     for k in [k for k in st.session_state if k != "door"]:                             # also what was typed: the next person at this window starts empty
         st.session_state.pop(k, None)
+    st.session_state["form_no"] = number                                               # new fields: the browser keeps the text of a field with the same key
 
 
 def provider_login():
@@ -61,18 +63,22 @@ def sign_in(method):
                 signed_in(api.post(f"{prefix}/auth/sso", id_token=token)["token"], door, login)
             b.button("No, sign out", on_click=st.logout, key="sso_no")
             return
-        st.warning("**Demo sign-in.** One-time codes appear in the console of the backend. They do not prove who somebody is.")
-        with st.form("demo_code"):
-            name = st.text_input("Login", key="login")
-            if st.form_submit_button("Send me a code", key="code_send"):
-                api.post(f"{prefix}/auth/code", login=name)
-                st.session_state["admin_sent_to"] = name
-        if st.session_state.get("admin_sent_to"):
-            st.info("If this login exists, a code was issued.")
-            with st.form("demo_verify"):
-                code = st.text_input("Code", key="code", max_chars=6)
-                if st.form_submit_button("Sign in", type="primary", key="code_check"):
-                    signed_in(api.post(f"{prefix}/auth/verify", login=st.session_state["admin_sent_to"], code=code)["token"], door)
+        no, (typed, refused) = st.session_state.setdefault("form_no", 0), st.session_state.pop("refused", ("", ""))
+        with st.form("sign_in"):
+            login = st.text_input("User ID", typed, key=f"login~{no}", placeholder="Enter your ID", autocomplete="username", max_chars=120)
+            password = st.text_input("Password", type="password", key=f"password~{no}", placeholder="Enter your password", autocomplete="current-password", max_chars=200)
+            if st.form_submit_button("Sign in", type="primary", key="sign_in_go"):
+                try:
+                    if not (login.strip() and password):
+                        raise ApiError(422, "Please enter your user ID and your password.")
+                    token = api.post(f"{prefix}/auth/login", login=login, password=password)["token"]
+                except ApiError as exc:
+                    forget()                                   # the ID stays, the password does not
+                    st.session_state["refused"] = (login, str(exc))
+                    st.rerun()
+                signed_in(token, door)
+        if refused:
+            st.error(refused)
     except ApiError as exc:
         st.error(str(exc))
         if method == "sso" and st.user.is_logged_in:

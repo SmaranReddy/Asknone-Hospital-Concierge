@@ -49,16 +49,22 @@ def code(who):
     raise SystemExit(f"no code for {who}")
 
 
+PASSWORD = re.search(r"Password for all of them: `([^`]+)`", (Path(__file__).resolve().parents[2] / "DEMO_RUNBOOK.md").read_text(encoding="utf-8")).group(1)
+
+
 def token(who, hospital=MAA):
-    """A session made through the API with a real one-time code; kept for the next part."""
-    kept, key, staff = json.loads(KEPT.read_text()) if KEPT.exists() else {}, f"{who} {hospital}", "@" in who
+    """A session made through the API: staff with their password, patients with a real one-time code. Kept for the next part."""
+    kept, key, staff = json.loads(KEPT.read_text()) if KEPT.exists() else {}, f"{who} {hospital}", not who.startswith("+")
     me = "/me" if staff else f"/h/{hospital}/patient/me"
     if key in kept and api("GET", me, kept[key])[0] == 200:
         return kept[key]
-    base, field = ("/auth", "login") if staff else (f"/h/{hospital}/patient/auth", "phone")
-    for _ in range(14):                                   # another part may have signed the same person in a moment ago: one code a minute
-        api("POST", f"{base}/code", None, {field: who})
-        got = api("POST", f"{base}/verify", None, {field: who, "code": code(who)})[1]
+    base = f"/h/{hospital}/patient/auth"
+    for _ in range(14):                                   # another part may have signed the same patient in a moment ago: one code a minute
+        if staff:
+            got = api("POST", "/auth/login", None, {"login": who, "password": PASSWORD})[1]
+        else:
+            api("POST", f"{base}/code", None, {"phone": who})
+            got = api("POST", f"{base}/verify", None, {"phone": who, "code": code(who)})[1]
         if got:
             break
         time.sleep(5)
@@ -83,11 +89,13 @@ class Browser:
     def __init__(self, pw, kind=pw_kind):
         self.pw, self.b = pw, getattr(pw, kind).launch()
 
-    def page(self, path, size="desktop", key=None, value=None):
+    def page(self, path, size="desktop", key=None, value=None, cookie=None):
         if size == "desktop":                             # the same steps on another device
             size = os.environ.get("ASKNONE_STAFF_SIZE" if path.startswith("/staff") else "ASKNONE_PATIENT_SIZE", size)
         w, h = SIZES[size]
         c = self.b.new_context(viewport={"width": w, "height": h}, accept_downloads=True, has_touch=size in ("mobile", "tablet"))
+        if cookie:
+            c.add_cookies([{"name": f"asknone_staff_{value}", "value": cookie, "domain": URL.split("//")[1].split(":")[0], "path": "/api/v1", "httpOnly": True, "sameSite": "Strict"}])
         p = c.new_page()
         p.set_default_timeout(8000)
         p.on("pageerror", lambda e: problems.append(f"{path}: {e}"))
@@ -98,7 +106,7 @@ class Browser:
         return p
 
     def staff(self, who, at="", size="desktop", hospital=MAA):
-        p = self.page(f"/staff{at and '#/' + at}", size, "asknone.staff", token(who, hospital))
+        p = self.page(f"/staff{at and '#/' + at}", size, "asknone.staff", "0123456789abcdef", token(who, hospital))      # as after a sign-in: the page knows the number, the cookie has the token
         p.locator("main .title").first.wait_for()
         return p
 
@@ -121,7 +129,7 @@ def toast(p, text):
 
 # ---------------------------------------------------------------------------------------------------------------- the 13 steps
 def journey(b):
-    phone, login = "+13125550101", "reception@maa-ent.example"
+    phone, login = "+13125550101", "maa-reception"
     p = b.page(f"/h/{MAA}")                                # nothing prepared: both sign-ins are done on the screen
     expect(p.get_by_role("heading", name="Expert ENT Care for a Healthier You")).to_be_visible()
     check("1 patient opens the hospital website", p.locator(".notice").inner_text() == NOTICE)
@@ -170,9 +178,8 @@ def journey(b):
     p.screenshot(path=SHOTS / "chat-booked.png")
 
     s = b.page("/staff")
-    s.get_by_label("Work e-mail").fill(login)
-    s.get_by_role("button", name="Send code").click()
-    s.get_by_label("6-digit code").fill(code(login))
+    s.get_by_label("User ID").fill(login)
+    s.get_by_label("Password").fill(PASSWORD)
     s.get_by_role("button", name="Sign in").click()
     s.locator("main .title").wait_for()
     check("7 staff member signs in", s.locator(".me").inner_text().startswith("Ravi Kumar"))
@@ -220,7 +227,6 @@ def journey(b):
     expect(row).to_contain_text("Done")
     check("the visit is finished from the queue")
     keep(p, phone, f"asknone.patient.{MAA}")
-    keep(s, login, "asknone.staff")
 
 
 # ---------------------------------------------------------------------------------------------------------------- the chat
@@ -308,7 +314,7 @@ def chat(b):
     p = b.family("+13125550111")
     say(p, "I'd like to talk to a person")
     expect(p.locator(".said .line.assistant").last).to_be_visible()
-    s = b.staff("coordinator@maa-ent.example", "requests")
+    s = b.staff("maa-coordinator", "requests")
     s.locator("tr", has_text="Karthik").get_by_role("link", name="Open").click()
     s.get_by_role("button", name="Accept").click()
     s.get_by_label("Your reply").fill("Hello, this is Anitha. How can I help?")
@@ -339,7 +345,7 @@ def chat(b):
 
 # ---------------------------------------------------------------------------------------------------------------- the desk
 def desk(b):
-    s = b.staff("reception@maa-ent.example", "registration")
+    s = b.staff("maa-reception", "registration")
     s.get_by_label("Full name").fill("Vimala Kannan")
     s.get_by_label("Date of birth").fill("1990-01-02")
     s.get_by_label("Mobile number").fill("+447700900123")
@@ -396,7 +402,7 @@ def desk(b):
     expect(s.locator(".tab")).to_contain_text("care team only")
     check("reception sees that clinical details are restricted")
 
-    s = b.staff("doctor@maa-ent.example", "patients/PT-1001")
+    s = b.staff("maa-doctor", "patients/PT-1001")
     expect(s.locator(".alerts")).to_contain_text("Chronic Rhinosinusitis (with Nasal Polyps)")
     for tab, want in (("Visit History", "Nasal Endoscopy"), ("Prescriptions", "Montelukast 10 mg"), ("Investigations", "Allergy panel"), ("Procedures", "Diagnostic Nasal Endoscopy"), ("Documents", "CT PNS Report")):
         s.get_by_role("tab", name=tab).click()
@@ -424,7 +430,7 @@ def desk(b):
     expect(row).to_contain_text("Stopped")
     check("the doctor records and stops a prescription")
 
-    s = b.staff("billing@maa-ent.example", "billing")
+    s = b.staff("maa-billing", "billing")
     s.locator("tr", has_text="INV-1001-2").get_by_role("button", name="View").click()
     expect(s.locator("dialog")).to_contain_text("₹3,300")
     with s.expect_download():
@@ -438,15 +444,15 @@ def roles(b):
             "nurse": ["Patient Lookup", "Appointments", "Queue & Token", "Requests", "Reports", "Settings"], "billing": ["Patient Lookup", "Requests", "Billing", "Settings"],
             "supervisor": ["Patient Lookup", "Appointments", "Queue & Token", "Requests", "Reports", "Settings"], "admin": ["Reports", "Settings"], "approver": ["Settings"]}
     for who, pages in want.items():
-        s = b.staff(f"{who}@maa-ent.example")
+        s = b.staff(f"maa-{who}")
         check(f"{who}: {', '.join(pages)}", s.locator(".side nav a").all_inner_texts() == pages)
         if who in ("admin", "approver"):
             s.goto(URL + "/staff#/patients/PT-1001")
             expect(s.locator("main")).to_contain_text("not part of your role")
-            check(f"{who}: the API refuses the patient too", api("GET", "/desk/patients/PT-1001", token(f"{who}@maa-ent.example"))[0] == 403)
-    s = b.staff("ear.doctor@maa-ent.example", "patients/PT-1001")
+            check(f"{who}: the API refuses the patient too", api("GET", "/desk/patients/PT-1001", token(f"maa-{who}"))[0] == 403)
+    s = b.staff("maa-ear-doctor", "patients/PT-1001")
     check("another doctor cannot open the patient", "Mrs. Kavitha" not in s.locator("main").inner_text() and s.locator(".state.bad").count() == 1)
-    s = b.staff("admin@maa-ent.example", "settings/employees")
+    s = b.staff("maa-admin", "settings/employees")
     expect(s.locator("main")).to_contain_text("Ravi Kumar (demo)")
     s.get_by_role("tab", name="Audit log").click()
     expect(s.locator("main table")).to_be_visible()
@@ -462,7 +468,7 @@ def roles(b):
 
 
 def tenants(b):
-    s = b.staff("frontdesk@sunrise-ent.example", "patients", hospital=SUN)
+    s = b.staff("sunrise-reception", "patients", hospital=SUN)
     expect(s.locator(".side-head")).to_contain_text("Sunrise ENT")
     check("the second hospital has its own look and three patients", s.locator("tbody tr").count() == 3)
     s.get_by_role("combobox", name="Search patients").fill("ENT0345678")
@@ -475,7 +481,7 @@ def tenants(b):
     p = b.family("+13125550101", hospital=SUN)
     expect(p.locator(".who")).to_contain_text("Ganesan Pillai")
     check("the same phone number is another patient there, on that hospital's website", "Kavitha" not in p.content())
-    s = b.staff("relief@asknone-demo.example", "patients")
+    s = b.staff("relief-reception", "patients")
     expect(s.locator(".side-head")).to_contain_text("MAA ENT")
     s.get_by_role("button", name="Your account").click()
     s.get_by_role("button", name=re.compile("Switch to Sunrise")).click()
@@ -538,7 +544,7 @@ def buttons(b, pages={"supervisor": ["patients", "patients/PT-1008", "appointmen
     for who, pages in pages.items():
         for page in pages:
             own = Browser(b.pw)                           # a browser per page: headless Chromium itself gave up after some hundred page loads
-            press_all(own.staff(f"{who}@maa-ent.example"), f"{who} {page}", f"/staff#/{page}")
+            press_all(own.staff(f"maa-{who}"), f"{who} {page}", f"/staff#/{page}")
             own.b.close()
 
 
@@ -547,8 +553,8 @@ def buttons2(b):
 
 
 def buttons4(b):
-    mine = next(r for r in api("GET", "/requests", token("supervisor@maa-ent.example"))[1] if r["status"] == "PENDING")
-    api("POST", f"/requests/{mine['id']}/accept", token("supervisor@maa-ent.example"))
+    mine = next(r for r in api("GET", "/requests", token("maa-supervisor"))[1] if r["status"] == "PENDING")
+    api("POST", f"/requests/{mine['id']}/accept", token("maa-supervisor"))
     buttons(b, {"supervisor": ["requests", f"requests/{mine['id']}", "reports", "settings"], "doctor": ["appointments", "queue"]})
 
 
@@ -561,9 +567,9 @@ def buttons3(b):
 # ---------------------------------------------------------------------------------------------------------------- sizes
 def layout(b):
     for size in SIZES:
-        for name, page in (("website", lambda: b.family("+13125550106", size)), ("overview-doctor", lambda: b.staff("doctor@maa-ent.example", "patients/PT-1001", size)),
-                           ("overview-reception", lambda: b.staff("reception@maa-ent.example", "patients/PT-1001", size)), ("appointments", lambda: b.staff("reception@maa-ent.example", "appointments", size)),
-                           ("queue", lambda: b.staff("reception@maa-ent.example", "queue", size)), ("billing", lambda: b.staff("billing@maa-ent.example", "billing", size))):
+        for name, page in (("website", lambda: b.family("+13125550106", size)), ("overview-doctor", lambda: b.staff("maa-doctor", "patients/PT-1001", size)),
+                           ("overview-reception", lambda: b.staff("maa-reception", "patients/PT-1001", size)), ("appointments", lambda: b.staff("maa-reception", "appointments", size)),
+                           ("queue", lambda: b.staff("maa-reception", "queue", size)), ("billing", lambda: b.staff("maa-billing", "billing", size))):
             p = page()
             p.wait_for_timeout(300)
             wide, view = p.evaluate("[document.documentElement.scrollWidth, innerWidth]")
@@ -576,7 +582,7 @@ def layout(b):
                 wide = max(wide, p.evaluate("document.documentElement.scrollWidth"))
             check(f"{size} {SIZES[size][0]}x{SIZES[size][1]} {name}: no sideways scrolling, demo label shown", wide <= view and labelled)
             p.context.close()
-    s = b.staff("reception@maa-ent.example", "patients", "mobile")
+    s = b.staff("maa-reception", "patients", "mobile")
     s.get_by_role("button", name="Menu").click()
     s.locator(".side a", has_text="Queue & Token").click()
     expect(s.get_by_role("heading", name="Queue & Token")).to_be_visible()

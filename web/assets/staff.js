@@ -1,7 +1,7 @@
 // The staff dashboard. What a person sees follows their permissions, but the server decides: a screen that is not offered here is also refused there.
 import { add, api, ApiError, bare, busy, clock, day, dialog, download, empty, failure, field, get, h, icon, inIndia, initials, loading, logo, mark, month, notice, onSessionEnd, options, plus, post, put, rupees, session, theme, time, toast, weekday, when, words } from "./lib.js";
 
-session.key = "asknone.staff";
+session.key = "asknone.staff"; session.cookie = true;
 const NOTICE = "SYNTHETIC DEMO DATA — NOT REAL PATIENT RECORDS", app = document.getElementById("app");
 const SEX = { female: "Female", male: "Male", other: "Other", "not recorded": "Not recorded" };
 const APPT = { BOOKED: ["Booked", ""], ARRIVED: ["Arrived", "warn"], COMPLETED: ["Completed", "good"], CANCELLED: ["Cancelled", "grey"], RESCHEDULED: ["Moved", "grey"], NO_SHOW: ["Missed", "bad"], REGISTERED: ["Waiting", "warn"], IN_CONSULTATION: ["In consultation", "violet"] };
@@ -29,21 +29,18 @@ const goto = (path) => { if (location.hash === `#/${path}`) route(); else locati
 // ---------------------------------------------------------------- signing in
 function signIn(message) {
   stop(); me = site = null; document.title = "Patient management";
-  const login = h("input", { type: "email", autocomplete: "username", required: true, placeholder: "name@hospital.example" }), code = h("input", { type: "text", inputmode: "numeric", autocomplete: "one-time-code", maxlength: 6, required: true }), box = h("div");
+  const login = h("input", { type: "text", name: "username", autocomplete: "username", autocapitalize: "none", spellcheck: "false", maxlength: 120, required: true, placeholder: "Enter your ID" }),
+    password = h("input", { type: "password", name: "password", autocomplete: "current-password", maxlength: 200, required: true, placeholder: "Enter your password" }), box = h("div");
   const fail = (e) => { box.querySelector(".error")?.remove(); box.append(h("p.error", { role: "alert" }, e.message)); };
-  const first = h("form.stack", { onsubmit: (e) => { e.preventDefault(); busy(first.querySelector("button"), async () => {
-    const { status } = await post("/auth/code", { login: login.value.trim() });
-    if (["rate_limited", "locked"].includes(status)) throw new Error("Too many attempts. Please wait a while and try again.");
-    put(box, second); if (status === "cooldown") fail(new Error("A code was made a moment ago. Enter it, or wait a minute for a new one.")); code.value = ""; code.focus();
-  }, fail); } }, field("Work e-mail", login), h("button.btn.primary", {}, "Send code"));
-  const second = h("form.stack", { onsubmit: (e) => { e.preventDefault(); busy(second.querySelector(".primary"), async () => {
-    const got = await post("/auth/verify", { login: login.value.trim(), code: code.value.trim() });
-    session.token = got.token;
+  const form = h("form.stack", { onsubmit: (e) => { e.preventDefault(); busy(form.querySelector("button"), async () => {
+    const secret = password.value; password.value = "";
+    let got;
+    try { got = await post("/auth/login", { login: login.value.trim(), password: secret, cookie: true }); } catch (x) { password.focus(); throw x; }
+    session.token = got.session;
     if (got.hospital_id) return start();
     chooseHospital(got.hospitals);
-  }, fail); } }, h("p", {}, "If this account exists, a 6-digit code has been made."), h("p.muted", {}, "Demonstration: no e-mail is sent. The code is in the window of the demo server."), field("6-digit code", code),
-  h("button.btn.primary", {}, "Sign in"), h("button.link", { type: "button", onclick: () => put(box, first) }, "Use another account"));
-  put(box, message && h("p.error", { role: "status" }, message), first);
+  }, fail); } }, field("User ID", login), field("Password", password), h("button.btn.primary", {}, "Sign in"));
+  put(box, message && h("p.error", { role: "status" }, message), form);
   put(app, notice(NOTICE), h("div.gate", {}, h("section.gate-card", {}, mark(54), h("h1", {}, "Patient management"), h("p.muted", {}, "For hospital staff"), box)));
   login.focus();
 }
@@ -51,7 +48,7 @@ function chooseHospital(list) {
   put(app, notice(NOTICE), h("div.gate", {}, h("section.gate-card", {}, mark(54), h("h1", {}, "Choose a hospital"), list.length ? h("p.muted", {}, "You work at more than one hospital. Each one keeps its own patients.") : h("p.error", {}, "This account belongs to no active hospital."),
     list.map((x) => { const b = h("button.btn.quiet", { type: "button", onclick: () => busy(b, () => enter(x.hospital_id)) }, icon("hospital"), x.name); return b; }), h("button.link", { type: "button", onclick: signOut }, "Sign out"))));
 }
-async function enter(id) { const { token } = await post("/me/hospital", { hospital_id: id }); session.token = token; history.replaceState(null, "", location.pathname); await start(); }
+async function enter(id) { const { session: mine } = await post("/me/hospital", { hospital_id: id }); session.token = mine; history.replaceState(null, "", location.pathname); await start(); }
 async function signOut() { try { await post("/auth/logout"); } catch { /* it ends by itself */ } session.token = null; history.replaceState(null, "", location.pathname); signIn(); }
 onSessionEnd(() => { session.token = null; document.querySelectorAll("dialog").forEach((d) => d.close()); signIn("Your session has ended. Please sign in again."); });
 

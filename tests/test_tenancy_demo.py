@@ -47,7 +47,6 @@ class PgEnvironment(environment.Environment):
 
 
 def staff_auth(db, store):
-    from asknone_hospital.staff.service import DemoStaffDelivery
     from asknone_hospital.tenancy.identity import Identity, TenantStaffAuth
 
     class Auth(TenantStaffAuth):
@@ -58,7 +57,7 @@ def staff_auth(db, store):
 
         def list_accounts(self, active_only=True):        # the demo's scripts look people up by the old role names
             return [replace(a, roles=tuple(r.removesuffix(" (imported)") for r in a.roles)) for a in super().list_accounts(active_only)]
-    return Auth(Identity(db, DemoStaffDelivery(None, console=False), b"t" * 32), store)
+    return Auth(Identity(db, b"t" * 32), store)
 
 
 @th.needs_postgres

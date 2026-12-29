@@ -17,7 +17,7 @@ py -m venv .venv
 .venv\Scripts\python scripts\hospital_demo.py --at 10:05
 ```
 
-Needs Python 3.11+ and PostgreSQL 15+ installed (it starts a private server of its own). It creates the database, loads the synthetic data and prints the addresses and the demo accounts; one-time codes appear in the same window. **Set-up, accounts and script: [`DEMO_RUNBOOK.md`](DEMO_RUNBOOK.md) Part A.**
+Needs Python 3.11+ and PostgreSQL 15+ installed (it starts a private server of its own). It creates the database, loads the synthetic data and prints the addresses and the user IDs. Staff sign in with a user ID and the public demo password; a patient's one-time code for the chat appears in the same window. **Set-up, accounts and script: [`DEMO_RUNBOOK.md`](DEMO_RUNBOOK.md) Part A.**
 
 The rest of this file describes the older Streamlit prototype.
 

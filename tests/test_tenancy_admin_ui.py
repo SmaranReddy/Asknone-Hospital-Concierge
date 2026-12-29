@@ -1,5 +1,6 @@
 """The administration screens, driven as a person would, against the real API and PostgreSQL (ADR-023). Synthetic people only."""
 import ast
+import re
 import time
 import unittest
 from pathlib import Path
@@ -244,15 +245,33 @@ class Screens(Base):
         self.assertIn("no administration", self.said(self.open(nurse)))
 
     def test_demo_sign_in_through_the_screen_and_its_limit(self):
-        from asknone_hospital.staff.service import dev_last_code
         login = f"{ADMIN}@{self.a}.example"
-        with self.db.control() as con:                     # the fixture signed in moments ago; codes are limited per minute
-            con.execute("UPDATE asknone.login_codes SET created_at='2020-01-01T00:00:00+00:00'")
+        th.password(login)
         at = self.open(None, sso=False)
-        at.text_input(key="login").set_value(login)
-        self.click(at, "code_send")
-        at.text_input(key="code").set_value(dev_last_code(login))
-        self.click(at, "code_check")
+        self.assertEqual(([x.label for x in at.text_input], [b.label for b in at.button]), (["User ID", "Password"], ["Sign in"]))      # that's it
+        self.assertNotRegex(self.said(at).lower(), "code|console|demo sign-in")
+        self.click(at, "sign_in_go")
+        self.assertIn("Please enter", self.said(at))
+        for door, password in (("Hospital administration", "wrong-password"), ("AskNone platform", th.PASSWORD)):
+            at.radio(key="door").set_value(door).run()
+            self.field(at.text_input, "login").set_value(login)
+            self.field(at.text_input, "password").set_value(password)
+            self.click(at, "sign_in_go")
+            self.assertIn("not correct", self.said(at))
+            self.assertNotIn("admin_token", at.session_state)
+            self.assertEqual((self.field(at.text_input, "login").value, self.field(at.text_input, "password").value), (login, ""))
+        at.radio(key="door").set_value("Hospital administration").run()
+        self.field(at.text_input, "login").set_value(login)
+        self.field(at.text_input, "password").set_value(th.PASSWORD)
+        self.click(at, "sign_in_go")
+        self.assertNotIn(th.PASSWORD, str(at.session_state.filtered_state))
+        self.page(at, "Employees")
+        self.field(at.text_input, "inv_login").set_value(f"screen-{self.tag}")
+        self.field(at.text_input, "inv_name").set_value("Screen (demo)")
+        self.click(at, "inv_send")
+        first = re.search(r"`([a-z2-9]{4}(?:-[a-z2-9]{4}){3})`", self.said(at)).group(1)
+        self.assertTrue(self.ident.sign_in_password(f"screen-{self.tag}", first)[0])
+        self.assertNotIn(first, self.said(self.ok(at.run())))       # once
         self.page(at, "Access requests")
         self.assertIn("cannot be approved here", self.said(at))
 

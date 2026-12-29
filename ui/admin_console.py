@@ -136,6 +136,17 @@ def _as_places(keys):
     return [{"site_id": s, "department_id": d, "ward_id": w} for s, d, w in keys]
 
 
+def _id_label(me):
+    return "Login (work e-mail)" if me["sso"] else "User ID"
+
+
+def _password(out, login):
+    """The first password of a new user ID. The API gives it out this one time."""
+    if out.get("initial_password"):
+        return f" Password for {plain(login.strip().lower())}: `{out['initial_password']}` (shown only now; please pass it on)."
+    return ""
+
+
 def _result(out):
     if out.get("access_request"):
         return "Saved. Patient access was requested and stays off until an access approver approves it."
@@ -158,7 +169,7 @@ def employees(c, me):
 
     k = fresh("invite", "", inv_login="", inv_name="", inv_subject="", inv_roles=[], inv_places=[], inv_reason="")
     with panel("Invite an employee", "invite"), st.form("emp_invite"):
-        login = st.text_input("Login (work e-mail)", key=k("inv_login"))
+        login = st.text_input(_id_label(me), key=k("inv_login"))
         name = st.text_input("Name", key=k("inv_name"))
         subject = st.text_input("Subject at the identity provider", key=k("inv_subject"), help="The person's stable account id. It ties the invitation to one account, not to an e-mail address.") \
             if me["sso"] else None
@@ -166,7 +177,8 @@ def employees(c, me):
         at = st.multiselect("Departments and wards", list(places), format_func=places.get, key=k("inv_places"))
         reason = st.text_input("Why does this person need patient access?", key=k("inv_reason"), help="Needed only for roles with patient permissions. Another person approves it.")
         if st.form_submit_button("Send invitation", type="primary", key="inv_send"):
-            attempt(lambda: c.post("/hospital/employees", login=login, display_name=name, role_ids=chosen, placements=_as_places(at), subject=subject or None, reason=reason or None), _result, "invite")
+            attempt(lambda: c.post("/hospital/employees", login=login, display_name=name, role_ids=chosen, placements=_as_places(at), subject=subject or None, reason=reason or None),
+                    lambda out: _result(out) + _password(out, login), "invite")
 
     p = pick("Manage an employee", shown, lambda x: f"{x['display_name']} · {x['staff_id']} · {x['status']}", "emp_pick", "staff_id")
     if not p:
@@ -422,10 +434,10 @@ def hospitals(c, me):
                 k = fresh(kind, h["id"], **{f"{kind}_{x}": "" for x in ("login", "name", "subject")})
                 with st.form(f"hosp_{kind}"):
                     st.markdown(f"**{title}**" + ("" if kind == "first-admin" else ": a different person, who approves patient access"))
-                    login, name = st.text_input("Login (work e-mail)", key=k(f"{kind}_login")), st.text_input("Name", key=k(f"{kind}_name"))
+                    login, name = st.text_input(_id_label(me), key=k(f"{kind}_login")), st.text_input("Name", key=k(f"{kind}_name"))
                     subject = st.text_input("Subject at the identity provider", key=k(f"{kind}_subject")) if me["sso"] else None
                     if st.form_submit_button("Invite", key=f"{kind}_send"):
-                        attempt(lambda to=kind, l=login, n=name, s=subject: c.post(f"{path}/{to}", login=l, display_name=n, subject=s or None), "Invited. The invitation counts when the person signs in.", kind)
+                        attempt(lambda to=kind, l=login, n=name, s=subject: c.post(f"{path}/{to}", login=l, display_name=n, subject=s or None), lambda out, l=login: "Invited. The invitation counts when the person signs in." + _password(out, l), kind)
         moves = {"ONBOARDING": ["ACTIVE", "DEACTIVATED"], "ACTIVE": ["SUSPENDED", "DEACTIVATED"], "SUSPENDED": ["ACTIVE", "DEACTIVATED"]}.get(h["status"], [])
         if moves:
             k = fresh("hosp_status", (h["id"], h["status"]), hosp_to=moves[0], hosp_why="", hosp_sure=False)
@@ -466,7 +478,7 @@ def administrators(c, me):
                     lambda w, note, rid=r["id"]: c.post(f"/platform/administrator-requests/{rid}/{w}", note=note), f"decide_{r['id']}")
     k = fresh("adm_new", "", adm_login="", adm_name="", adm_subject="", adm_reason="")
     with panel("Ask for a new platform administrator", "adm_new"), st.form("adm_new"):
-        login, name = st.text_input("Login (work e-mail)", key=k("adm_login")), st.text_input("Name", key=k("adm_name"))
+        login, name = st.text_input(_id_label(me), key=k("adm_login")), st.text_input("Name", key=k("adm_name"))
         subject = st.text_input("Subject at the identity provider", key=k("adm_subject")) if me["sso"] else None
         why = st.text_input("Reason (at least 10 characters)", key=k("adm_reason"))
         if st.form_submit_button("Send request", type="primary", key="adm_add"):

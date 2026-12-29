@@ -19,7 +19,9 @@ sys.path.insert(0, str(ROOT))
 import psycopg  # noqa: E402
 
 HOSPITALS = ("maa-ent-hospitals", "sunrise-ent-clinic")
-PLATFORM_ADMIN = ("platform@asknone.example", "Platform Administrator (demo)")
+PLATFORM_ADMIN = ("platform-admin", "Platform Administrator (demo)")
+# Hashes only. The public demo password that belongs to them is in DEMO_RUNBOOK.md; it opens synthetic demo accounts and nothing else.
+PLATFORM_HASH = "$argon2id$v=19$m=19456,t=2,p=1$k2MO0fnsHy5fHme5kD7ltQ$I2/8vmW88JN7EPcVCZxgwxwBLj9M9sXXIWBO2S4A65g"
 SOURCE = "demo fixture (synthetic)"
 ACTOR = "demo seed"
 TABLES = ("doctors", "doctor_profiles", "departments", "sites", "patients", "patient_profiles", "patient_placements", "care_team", "visits", "appointments", "clinical_entries",
@@ -204,6 +206,10 @@ def seed(db, owner_url, hospitals=HOSPITALS, clock_spec=None):
         known = c.execute("SELECT 1 FROM asknone.users WHERE login=%s", (PLATFORM_ADMIN[0],)).fetchone()
     if not known:
         backend_db.create_platform_admin(owner_url, *PLATFORM_ADMIN)
+    with psycopg.connect(owner_url) as own:               # once: a password that somebody has replaced stays
+        for login, hashed in [(PLATFORM_ADMIN[0], PLATFORM_HASH), *((s["login"], s["password_hash"]) for h in hospitals for s in fixture(h)["staff"])]:
+            own.execute("INSERT INTO asknone.user_passwords(user_id,password_hash,set_by,set_at) SELECT id,%s,%s,%s FROM asknone.users WHERE login=%s ON CONFLICT DO NOTHING",
+                        (hashed, ACTOR, now, login))
     return out
 
 

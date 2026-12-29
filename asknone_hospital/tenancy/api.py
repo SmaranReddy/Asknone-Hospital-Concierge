@@ -10,8 +10,10 @@ Three separate doors, each with its own kind of session:
 Request bodies refuse unknown fields, so a submitted hospital id is an error, not something silently ignored.
 """
 import os
+import secrets
 from datetime import datetime
 from typing import Annotated, Literal, Optional
+from urllib.parse import urlsplit
 
 from fastapi import Depends, FastAPI, Header, Path, Query, Request, Response
 from fastapi.responses import JSONResponse
@@ -21,11 +23,10 @@ from .. import config_registry, hospital_config
 from ..auth import runtime as patient_runtime, settings
 from ..auth.scope import AccessDenied, AuthRequired, PatientScope
 from ..staff.scope import StaffAuthRequired, StaffForbidden
-from ..staff.service import DemoStaffDelivery
 from . import desk_api
 from .db import BackendError, Database, PgStore, TenantUnavailable
 from .hospital_admin import Conflict, HospitalAdmin
-from .identity import Identity, NotSignedIn, SignInMismatch, TenantStaffAuth
+from .identity import Identity, NotSignedIn, SignInMismatch, TenantStaffAuth, TooManyAttempts
 from .platform_admin import PlatformAdmin
 from .profiles import number_for, resolver_for
 from .scope import NotFound, TenantStaffScope
@@ -35,6 +36,7 @@ HospitalId = Annotated[str, Path(pattern=r"^[a-z0-9][a-z0-9-]{1,62}$")]
 Text = Annotated[str, Field(min_length=1, max_length=4000)]
 Name = Annotated[str, Field(min_length=1, max_length=120)]
 
+COOKIE = "asknone_staff_"
 NO_PRODUCTION = ("the multi-tenant backend refuses production: no hospital identity provider (SSO) is configured, MFA is not enforced and patients "
                  "cannot really sign in yet (MULTI_TENANCY.md, production blockers)")
 
@@ -43,13 +45,13 @@ class Body(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
 
-class CodeRequest(Body):
+class Login(Body):
     login: Name
+    password: Annotated[str, Field(min_length=1, max_length=200)]
 
 
-class CodeCheck(Body):
-    login: Name
-    code: Annotated[str, Field(max_length=12)]
+class PageLogin(Login):
+    cookie: bool = False
 
 
 class IdToken(Body):
@@ -235,7 +237,7 @@ class PhoneCheck(Body):
     code: Annotated[str, Field(max_length=12)]
 
 
-STATUS = ((NotSignedIn, 401), (StaffAuthRequired, 401), (AuthRequired, 401), (TenantUnavailable, 403), (StaffForbidden, 403), (AccessDenied, 403),
+STATUS = ((NotSignedIn, 401), (TooManyAttempts, 429), (StaffAuthRequired, 401), (AuthRequired, 401), (TenantUnavailable, 403), (StaffForbidden, 403), (AccessDenied, 403),
           (PermissionError, 403), (NotFound, 404), (KeyError, 404), (Conflict, 409), (SignInMismatch, 409), (hospital_config.ConfigError, 422),
           (ValueError, 422), (BackendError, 503))
 
@@ -261,15 +263,46 @@ def create_app(db: Database, identity: Identity) -> FastAPI:
         return response
 
     # ------------------------------------------------------------------ who is asking
+    def same_page(request: Request):
+        """A cookie is sent by the browser whoever wrote the request. So a request that signs in or changes something with it must come from a page of
+        this very address; the browser names the address, a script cannot."""
+        if urlsplit(request.headers.get("origin") or "").netloc != request.headers.get("host"):
+            raise StaffForbidden("This request did not come from the AskNone page.")
+
+    def remember(request, response, token, cookie):
+        """Every sign-in has a cookie of its own, and the page keeps only its number: two people in two tabs of one browser never act as each other."""
+        if not cookie:
+            return {"token": token}
+        number = secrets.token_hex(8)
+        response.set_cookie(f"{COOKIE}{number}", token, max_age=24 * 3600, path="/api/v1", httponly=True, samesite="strict", secure=request.url.scheme == "https")
+        return {"session": number}
+
+    def forget(response, number):
+        if number:
+            response.delete_cookie(f"{COOKIE}{number}", path="/api/v1", httponly=True, samesite="strict")
+
     def bearer(authorization: Annotated[Optional[str], Header()] = None) -> str:
         kind, _, token = (authorization or "").partition(" ")
         if kind.lower() != "bearer" or not token.strip():
             raise NotSignedIn("Please sign in.")
         return token.strip()
 
-    Token = Annotated[str, Depends(bearer)]
+    Number = Annotated[Optional[str], Header(alias="X-AskNone-Session", pattern="^[0-9a-f]{16}$")]
 
-    def staff(token: Token) -> TenantStaffScope:
+    def staff_session(request: Request, authorization: Annotated[Optional[str], Header()] = None, number: Number = None) -> str:
+        """The staff session of an API client (header) or of the staff page (cookie). Patients and platform administrators use the header only."""
+        if authorization or not number:
+            return bearer(authorization)
+        if request.method not in ("GET", "HEAD"):
+            same_page(request)
+        token = request.cookies.get(f"{COOKIE}{number}")
+        if not token:
+            raise NotSignedIn("Please sign in again.")
+        return token
+
+    Token, StaffToken = Annotated[str, Depends(bearer)], Annotated[str, Depends(staff_session)]
+
+    def staff(token: StaffToken) -> TenantStaffScope:
         """The employee inside the hospital their session has entered. Nothing in the request can name another."""
         s = identity.session(token, touch=True)
         if s is None:
@@ -302,31 +335,33 @@ def create_app(db: Database, identity: Identity) -> FastAPI:
         return {"status": "ok"}
 
     # ------------------------------------------------------------------ sign-in
-    @app.post(f"{v1}/auth/code", status_code=202, tags=["sign-in"])
-    @app.post(f"{v1}/platform/auth/code", status_code=202, tags=["platform"])
-    def request_code(body: CodeRequest):
-        return {"status": identity.request_code(body.login)}
-
-    @app.post(f"{v1}/auth/verify", tags=["sign-in"])
-    def verify(body: CodeCheck):
-        token, _why = identity.verify_code(body.login, body.code)
+    def check_password(body, kind="staff"):
+        token, why = identity.sign_in_password(body.login, body.password, kind)
+        if why == "locked":
+            raise TooManyAttempts("Too many attempts for this user ID. Please try again in 15 minutes.")
         if not token:
-            raise NotSignedIn("That code is not valid.")
+            raise NotSignedIn("The user ID or the password is not correct.")
+        return token
+
+    @app.post(f"{v1}/auth/login", tags=["sign-in"])
+    def login(body: PageLogin, request: Request, response: Response):
+        """`cookie`: for the staff page. The session then lives in a cookie no script can read, and the answer holds no token."""
+        if body.cookie:
+            same_page(request)
+        token = check_password(body)
         hospitals = identity.hospitals_of(identity.session(token)["user_id"])
         entered = hospitals[0]["hospital_id"] if len(hospitals) == 1 else None
-        return {"token": identity.enter(token, entered) if entered else token, "hospital_id": entered, "hospitals": hospitals}
+        token = identity.enter(token, entered) if entered else token
+        return remember(request, response, token, body.cookie) | {"hospital_id": entered, "hospitals": hospitals}
 
-    @app.post(f"{v1}/platform/auth/verify", tags=["platform"])
-    def platform_verify(body: CodeCheck):
-        token, _why = identity.verify_code(body.login, body.code, "platform")
-        if not token:
-            raise NotSignedIn("That code is not valid.")
-        return {"token": token}
+    @app.post(f"{v1}/platform/auth/login", tags=["platform"])
+    def platform_login(body: Login):
+        return {"token": check_password(body, "platform")}
 
     # single sign-on: the token of the identity provider is checked here, whoever sends it
     @app.get(f"{v1}/auth/methods", tags=["sign-in"])
     def methods():
-        return {"method": "sso" if identity.sso else "demo-code", "proves_person": bool(identity.sso and identity.sso.person_claim)}
+        return {"method": "sso" if identity.sso else "password", "proves_person": bool(identity.sso and identity.sso.person_claim)}
 
     @app.post(f"{v1}/auth/sso/preview", tags=["sign-in"])
     def sso_preview(body: IdToken):
@@ -348,7 +383,7 @@ def create_app(db: Database, identity: Identity) -> FastAPI:
         return {"token": identity.sign_in_sso(body.id_token, "platform")}
 
     @app.get(f"{v1}/me", tags=["sign-in"])
-    def me(token: Token):
+    def me(token: StaffToken):
         s = identity.session(token, touch=True)
         if s is None:
             raise NotSignedIn("Please sign in again.")
@@ -359,14 +394,18 @@ def create_app(db: Database, identity: Identity) -> FastAPI:
         return out
 
     @app.post(f"{v1}/me/hospital", tags=["sign-in"])
-    def enter(body: Enter, token: Token):
+    def enter(body: Enter, token: StaffToken, request: Request, response: Response, number: Number = None):
         new = identity.enter(token, body.hospital_id)
         if new is None:
             raise StaffForbidden("You do not work at this hospital.")
-        return {"token": new, "hospital_id": body.hospital_id}
+        cookie = number is not None and not request.headers.get("authorization")
+        if cookie:
+            forget(response, number)
+        return remember(request, response, new, cookie) | {"hospital_id": body.hospital_id}
 
     @app.post(f"{v1}/auth/logout", tags=["sign-in"])
-    def logout(token: Token):
+    def logout(token: StaffToken, response: Response, number: Number = None):
+        forget(response, number)
         return {"ok": identity.end(token)}
 
     @app.post(f"{v1}/platform/auth/logout", tags=["platform"])
@@ -398,12 +437,14 @@ def create_app(db: Database, identity: Identity) -> FastAPI:
 
     @app.post(f"{v1}/platform/hospitals/{{hospital}}/first-admin", status_code=201, tags=["platform"])
     def first_admin(hospital: HospitalId, body: FirstPerson, p: Platform):
-        return {"staff_id": p.assign_first_admin(hospital, body.login, body.display_name, body.subject)}
+        staff_id = p.assign_first_admin(hospital, body.login, body.display_name, body.subject)
+        return {"staff_id": staff_id, "initial_password": p.first_password(hospital, staff_id)}
 
     @app.post(f"{v1}/platform/hospitals/{{hospital}}/first-approver", status_code=201, tags=["platform"])
     def first_approver(hospital: HospitalId, body: FirstPerson, p: Platform):
         """The first person who may approve patient access. Not the administrator: they cannot appoint their own approver."""
-        return {"staff_id": p.assign_first_approver(hospital, body.login, body.display_name, body.subject)}
+        staff_id = p.assign_first_approver(hospital, body.login, body.display_name, body.subject)
+        return {"staff_id": staff_id, "initial_password": p.first_password(hospital, staff_id)}
 
     @app.get(f"{v1}/platform/hospitals/{{hospital}}/configuration", tags=["platform"])
     def hospital_configuration(hospital: HospitalId, p: Platform):
@@ -767,7 +808,6 @@ def create_app(db: Database, identity: Identity) -> FastAPI:
 def from_env() -> FastAPI:
     from .. import config
     config.load()
-    delivery = DemoStaffDelivery((os.environ.get("ASKNONE_DEV_OTP_OUTBOX") or "").strip() or None, (os.environ.get("ASKNONE_DEMO_OTP_CONSOLE") or "1") != "0")
     if settings.is_production():                          # before anything connects
         raise settings.StartupError(NO_PRODUCTION)
     mode = (os.environ.get("ASKNONE_BACKEND_AUTH") or "demo").strip().lower()
@@ -778,5 +818,5 @@ def from_env() -> FastAPI:
     except SsoError as exc:
         raise settings.StartupError(str(exc)) from None
     db = Database.from_env()
-    return create_app(db, Identity(db, delivery, settings.auth_secret(), sso=sso))
+    return create_app(db, Identity(db, settings.auth_secret(), sso=sso))
 

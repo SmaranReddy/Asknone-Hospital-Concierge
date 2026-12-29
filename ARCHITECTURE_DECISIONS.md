@@ -623,3 +623,19 @@ Record every significant technical decision here: what was decided, why, and wha
   - Three more sensitive permissions. No existing hospital's roles get them by themselves.
   - Whoever sees the presenter's window sees the codes. Good for a demonstration only.
   - Before hosting: request limits, real patient sign-in, a real identity provider.
+
+## ADR-025: Staff and administrators sign in with a user ID and a password in the demo
+
+- **Status:** Accepted (2026-12-29, project owner's request). Built and tested locally, synthetic data only. Replaces the staff one-time codes of ADR-022 and ADR-023. Single sign-on and its rules stay.
+- **Problem:** A presenter had to request a code, find another window and copy six digits for every role. A demonstration needs an ID, a password and one button.
+- **Options considered:**
+  - Hide the code step in the pages: the API would still work with codes, or worse, without any check.
+  - `argon2-cffi`: one more dependency. **Argon2id from `cryptography`, which Authlib already installs. Chosen.**
+  - Passwords set by the operator only: administrators could not invite anybody in a demonstration. **A generated first password, shown once, and the ID then belongs to that hospital. Chosen.**
+  - Token in the page's storage, as before: any injected script could read it. **An HttpOnly cookie per sign-in, chosen by a number the page sends. Chosen.** The number is also what a foreign page cannot send, and it lets two tabs hold two people.
+- **Decision:** `MULTI_TENANCY.md` §4e. The account decides what is allowed, never the door on the screen. The demo password is public and only in `DEMO_RUNBOOK.md`; code and fixtures hold hashes.
+- **Consequences:**
+  - A password proves nobody's identity, so approvals still need single sign-on.
+  - Anybody who reaches a running demo can sign in. It listens on this computer only and must not be put on the internet like this.
+  - Demo databases from before have other logins. The launcher starts a new one and leaves the old one on disk.
+  - Not built: changing one's own password, password rules beyond a length, a limit per address. Production needs single sign-on instead.

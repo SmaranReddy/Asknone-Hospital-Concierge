@@ -9,11 +9,11 @@ the user and then ENTERS one hospital; permissions always come from the membersh
   suspension or a changed role counts from the next call.
 - Entering or switching a hospital ends the old token and issues a new one. A token belongs to exactly one hospital, so a request that is
   already running can never continue with the permissions of another.
-- Two ways to sign in, never both in one process: demo one-time codes for the local operator, or single sign-on (sso.py). A user bound to
-  an identity-provider account never gets a code. Production refuses to start: no provider is configured and MFA is not enforced yet
+- Two ways to sign in, never both in one process: user ID and password for synthetic demos (ADR-025), or single sign-on (sso.py). A user bound to
+  an identity-provider account cannot use a password. Production refuses to start: no provider is configured and MFA is not enforced yet
   (api.create_app).
-- A PERSON is more than a login: `person_key` on a session comes only from a validated single sign-on token that names the human being. Demo
-  codes never set it, so nothing that needs two different people can be approved with them (ADR-023).
+- A PERSON is more than a login: `person_key` on a session comes only from a validated single sign-on token that names the human being. A
+  password never sets it, so nothing that needs two different people can be approved after such a sign-in (ADR-023).
 """
 import hashlib
 import hmac
@@ -21,12 +21,13 @@ import json
 import secrets
 from datetime import datetime, timedelta, timezone
 
-from ..auth.otp import generate_code
+from ..auth import settings
 from ..staff import oidc as oidc_policy
-from ..staff.service import CODE_TTL, MAX_ATTEMPTS, RESEND_COOLDOWN, StaffPrincipal
+from ..staff.service import StaffPrincipal
+from . import passwords
 from .permissions import ADMIN_CORE
 
-MAX_CODES_PER_HOUR = 5
+MAX_FAILURES, LOCK_WINDOW = 5, timedelta(minutes=15)      # wrong passwords per user ID, known or not
 SETTINGS = {   # platform-wide settings: default, lowest, highest
     "staff_idle_minutes": (30, 5, 120), "staff_absolute_hours": (12, 1, 24), "platform_idle_minutes": (15, 5, 60), "elevation_max_minutes": (60, 5, 240)}
 
@@ -38,8 +39,13 @@ class NotSignedIn(PermissionError):
 class SignInMismatch(ValueError):
     """The login and the identity-provider account do not belong together. Never says which part, or which hospital, knows them."""
 
-    def __init__(self):
-        super().__init__("these sign-in details do not match; check the login and the identity-provider subject")
+    def __init__(self, sso=True):
+        super().__init__("these sign-in details do not match; check the login and the identity-provider subject" if sso else
+                         "this user ID cannot be used here; choose another one")
+
+
+class TooManyAttempts(PermissionError):
+    pass
 
 
 def iso(dt):
@@ -60,8 +66,8 @@ def platform_audit(con, actor, event, tenant_id=None, **details):
 
 
 class Identity:
-    def __init__(self, db, delivery, secret: bytes, provider="demo", clock=None, sso=None):
-        self.db, self.delivery, self._secret, self.sso = db, delivery, secret, sso
+    def __init__(self, db, secret: bytes, provider="demo", clock=None, sso=None):
+        self.db, self._secret, self.sso = db, secret, sso
         self.provider = sso.settings.provider_label if sso else provider
         self.now = clock or (lambda: datetime.now(timezone.utc))         # sessions always run on real time, never on a simulation
 
@@ -73,58 +79,52 @@ class Identity:
         row = con.execute("SELECT value FROM asknone.platform_settings WHERE key=%s", (key,)).fetchone()
         return row["value"] if row else SETTINGS[key][0]
 
-    # ------------------------------------------------------------------ one-time codes
-    def request_code(self, login) -> str:
-        """'sent' (also for an unknown login) or 'wait'."""
-        if self.sso:
-            raise NotSignedIn("Sign in with your organisation account.")
-        login, now = str(login or "").strip().lower(), self.now()
+    # ------------------------------------------------------------------ user ID and password
+    def sign_in_password(self, login, password, kind="staff"):
+        """(token, None) or (None, 'invalid' | 'locked'). The token has not entered a hospital yet. `kind` is the door used, staff or platform: it
+        only has to fit the account, it gives nothing. Every reason for a refusal looks the same from outside.
+
+        The attempt is written down BEFORE the password is checked and committed on its own, so guesses sent in parallel count as well."""
+        if self.sso or settings.is_production():
+            return None, "invalid"
+        login, now = str(login or "").strip().lower().replace("\0", "\ufffd"), self.now()      # the database takes no NUL; such an ID is just unknown
         mac = self._mac("login", login)
+        find = ("SELECT u.id, p.password_hash FROM asknone.users u JOIN asknone.user_passwords p ON p.user_id=u.id WHERE u.login=%s AND u.status='ACTIVE' AND u.kind=%s "
+                "AND p.password_hash IS NOT NULL AND NOT EXISTS (SELECT 1 FROM asknone.user_identities i WHERE i.user_id=u.id)")
         with self.db.control() as con:
             con.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 727003))", (mac,))
-            recent = con.execute("SELECT created_at FROM asknone.login_codes WHERE login_mac=%s AND created_at>%s ORDER BY created_at DESC",
-                                 (mac, iso(now - timedelta(hours=1)))).fetchall()
-            if len(recent) >= MAX_CODES_PER_HOUR or (recent and now - datetime.fromisoformat(recent[0]["created_at"]) < RESEND_COOLDOWN):
-                return "wait"
-            user = con.execute("SELECT id FROM asknone.users u WHERE login=%s AND status='ACTIVE' AND NOT EXISTS (SELECT 1 FROM "
-                               "asknone.user_identities i WHERE i.user_id=u.id)", (login,)).fetchone()
-            code, cid = generate_code() if user else None, secrets.token_hex(12)
-            con.execute("UPDATE asknone.login_codes SET status='SUPERSEDED' WHERE login_mac=%s AND status='ACTIVE'", (mac,))
-            con.execute("INSERT INTO asknone.login_codes(id,login_mac,code_mac,status,created_at,expires_at) VALUES(%s,%s,%s,'ACTIVE',%s,%s)",
-                        (cid, mac, self._mac("code", cid, code) if code else None, iso(now), iso(now + CODE_TTL)))
-        if code:
-            self.delivery.send(login, code, now + CODE_TTL)
-        return "sent"
-
-    def verify_code(self, login, code, kind="staff"):
-        """(token, None) or (None, reason). The token has not entered a hospital yet. `kind` is the door used: staff or platform."""
-        login, now = str(login or "").strip().lower(), self.now()
-        if self.sso:
+            since = iso(now - LOCK_WINDOW)
+            con.execute("DELETE FROM asknone.login_attempts WHERE created_at<=%s", (since,))
+            if con.execute("SELECT count(*) AS n FROM asknone.login_attempts WHERE login_mac=%s", (mac,)).fetchone()["n"] >= MAX_FAILURES:
+                return None, "locked"
+            con.execute("INSERT INTO asknone.login_attempts(login_mac,created_at) VALUES(%s,%s)", (mac, iso(now)))
+            user = con.execute(find, (login, kind)).fetchone()
+        if not passwords.matches(password, user and user["password_hash"]):
             return None, "invalid"
         with self.db.control() as con:
-            ch = con.execute("SELECT * FROM asknone.login_codes WHERE login_mac=%s AND status='ACTIVE' ORDER BY created_at DESC LIMIT 1 FOR UPDATE",
-                             (self._mac("login", login),)).fetchone()
-            if not ch or now > datetime.fromisoformat(ch["expires_at"]):
+            if con.execute(find + " FOR SHARE OF u", (login, kind)).fetchone() != user:       # deactivated, or a new password, in this very moment
                 return None, "invalid"
-            if not (ch["code_mac"] and hmac.compare_digest(ch["code_mac"], self._mac("code", ch["id"], str(code or "").strip()))):
-                attempts = ch["attempts"] + 1
-                con.execute("UPDATE asknone.login_codes SET attempts=%s, status=%s WHERE id=%s",
-                            (attempts, "LOCKED" if attempts >= MAX_ATTEMPTS else "ACTIVE", ch["id"]))
-                return None, "invalid"
-            con.execute("UPDATE asknone.login_codes SET status='USED' WHERE id=%s", (ch["id"],))
-            user = con.execute("SELECT * FROM asknone.users u WHERE login=%s AND status='ACTIVE' AND kind=%s AND NOT EXISTS (SELECT 1 FROM "
-                               "asknone.user_identities i WHERE i.user_id=u.id)", (login, kind)).fetchone()
-            if not user:
-                return None, "invalid"
-            token = self._issue(con, user["id"], kind)
+            con.execute("DELETE FROM asknone.login_attempts WHERE login_mac=%s", (mac,))
             if kind == "platform":
                 platform_audit(con, user["id"], "platform.signed_in")
-        return token, None
+            return self._issue(con, user["id"], kind), None
+
+    def first_password(self, user_id, hospital_id):
+        """The password of an account that was just made for this hospital, to be shown once to whoever made it; None if the account has one already
+        or was not made for this hospital. The database lets the service do this only while there is none."""
+        if self.sso:
+            return None
+        password = passwords.new_password()
+        with self.db.control() as con:
+            done = con.execute("UPDATE asknone.user_passwords SET password_hash=%s, set_at=%s WHERE user_id=%s AND claimed_by=%s AND password_hash IS NULL",
+                               (passwords.hash_password(password), iso(self.now()), user_id, hospital_id)).rowcount
+        return password if done else None
 
     # ------------------------------------------------------------------ single sign-on
-    def find_or_add_user(self, con, login, display_name, subject, by, kind="staff", approval_id=None):
+    def find_or_add_user(self, con, login, display_name, subject, by, kind="staff", approval_id=None, hospital_id=None):
         """The user for an invitation. With single sign-on the ACCOUNT at the provider decides, never the login text: otherwise one hospital could
-        register a colleague's address with its own account first and be let into the hospital that invites the colleague later."""
+        register a colleague's address with its own account first and be let into the hospital that invites the colleague later.
+        With passwords the same danger is met by a claim: whoever invited a new ID has seen its first password, so that ID stays with that hospital."""
         login, subject, now = login.strip().lower(), (subject or "").strip() or None, iso(self.now())
         if bool(subject) != bool(self.sso):
             raise ValueError("the person's subject at the identity provider is required" if self.sso else
@@ -133,7 +133,10 @@ class Identity:
                            "WHERE u.login=%s", (login,)).fetchone()
         if user:
             if user["kind"] != kind or kind == "platform" or (user["subject"], user["issuer"]) != (subject, self.sso and self.sso.settings.issuer):
-                raise SignInMismatch()
+                raise SignInMismatch(bool(self.sso))
+            claim = con.execute("SELECT claimed_by FROM asknone.user_passwords WHERE user_id=%s", (user["id"],)).fetchone()
+            if not self.sso and claim and claim["claimed_by"] not in (None, hospital_id):
+                raise SignInMismatch(False)
             return user["id"]
         if subject and con.execute("SELECT 1 FROM asknone.user_identities WHERE issuer=%s AND subject=%s", (self.sso.settings.issuer, subject)).fetchone():
             raise SignInMismatch()
@@ -143,6 +146,8 @@ class Identity:
         if subject:
             con.execute("INSERT INTO asknone.user_identities(user_id,issuer,subject,bound_by,bound_at) VALUES(%s,%s,%s,%s,%s)",
                         (uid, self.sso.settings.issuer, subject, by, now))
+        elif hospital_id:
+            con.execute("INSERT INTO asknone.user_passwords(user_id,claimed_by,set_by,set_at) VALUES(%s,%s,%s,%s)", (uid, hospital_id, by, now))
         return uid
 
     def _sso_user(self, con, id_token, kind):
@@ -277,7 +282,7 @@ class TenantStaffAuth:
                                  "LEFT JOIN asknone.permissions c ON c.key=p.permission WHERE mr.tenant_id=%s AND mr.staff_id=%s",
                                  (tenant, s["staff_id"])).fetchall()
             # THE check of independent approval, on every call: a sensitive permission counts only if this very person was approved for it. An
-            # approval names the verified person; a session that is not that person's (a demo code, another account) does not get it.
+            # approval names the verified person; a session that is not that person's (a password sign-in, another account) does not get it.
             approved = {r["item"] for r in con.execute(
                 "SELECT item FROM asknone.access_grants WHERE tenant_id=%s AND staff_id=%s AND ended_at IS NULL AND (origin<>'request' OR recipient_person=%s)",
                 (tenant, s["staff_id"], s["person_key"])).fetchall()}

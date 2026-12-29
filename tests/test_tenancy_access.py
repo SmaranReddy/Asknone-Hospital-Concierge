@@ -307,14 +307,13 @@ class Approval(Verified):
     def _decide(self, rid, decision, token):
         return self.http.post(f"{V1}/hospital/access-requests/{rid}/{decision}", headers={"Authorization": f"Bearer {token}"}, json={"note": "x"}).status_code
 
-    def test_an_approved_account_does_not_open_with_a_demo_code_or_as_another_person(self):
+    def test_an_approved_account_does_not_open_with_a_password_or_as_another_person(self):
         """The administrator may own the mailbox of the login they typed. Only the approved person's own sign-in has the access."""
         staff_id, rid, token, subject = self.invite()
         self.approve(rid)
         login = self.employee(staff_id)["login"]
-        from asknone_hospital.staff.service import dev_last_code
-        self.assertEqual(self.ident.request_code(login), "sent")          # the demo door says nothing, and sends nothing
-        self.assertIsNone(dev_last_code(login))
+        th.password(login)                                                # even if one were stored for it
+        self.assertEqual(self.ident.sign_in_password(login, th.PASSWORD), (None, "invalid"))
         with self.db.control() as con:
             uid = con.execute("SELECT id FROM asknone.users WHERE login=%s", (login,)).fetchone()["id"]
             unproved = self.ident._issue(con, uid, "staff", self.a, staff_id)
@@ -394,7 +393,7 @@ class FailsClosed(Verified):
             with self.subTest(name):
                 self.post(None, "/auth/sso", 401, id_token=bad)
         self.post(None, "/platform/auth/sso", 401, id_token=th.id_token(subject, "P-TOK"))       # a staff account at the platform door
-        self.post(None, "/auth/code", 401, login=login)                                           # no code beside single sign-on
+        self.post(None, "/auth/login", 401, login=login, password=th.PASSWORD)                     # no password beside single sign-on
 
     def test_elevation_needs_two_different_verified_people(self):
         """A platform administrator who planted themselves as a hospital's administrator could otherwise approve their own request."""

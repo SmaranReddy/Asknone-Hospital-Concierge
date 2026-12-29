@@ -6,7 +6,7 @@ r"""Starts the hospital demo on this computer: a private PostgreSQL, the migrati
 
 Needs PostgreSQL 15 or newer to be INSTALLED (its programs; the service need not run and is never touched), or --admin-url of a server used for
 nothing else of AskNone. Data and generated passwords live outside the repository, in --home (default: %LOCALAPPDATA%\AskNone\hospital-demo).
-One-time codes appear in this window. Ctrl+C stops everything; the data is kept for the next start. Synthetic data only; refuses production.
+Staff sign in with a user ID and the public demo password of DEMO_RUNBOOK.md. A patient's one-time code for the chat appears in this window. Ctrl+C stops everything; the data is kept for the next start. Synthetic data only; refuses production.
 """
 import argparse
 import glob
@@ -126,12 +126,12 @@ def banner(base, seeded):
     print(f"  Staff dashboard      {base}/staff")
     for h, now in seeded.items():
         print(f"  Website and chat     {base}/h/{h}    (hospital time {now:%a %d %b %Y %H:%M})")
-    print("\n  Sign in with a one-time code: type the login or the number, then read the code HERE in this window.\n\n  Staff accounts")
+    print("\n  Staff sign in with a user ID and the public demo password: see DEMO_RUNBOOK.md, \"Accounts\".\n\n  User IDs")
     for h in seeded:
         for s in fixture(h)["staff"]:
             print(f"    {s['login']:<34} {s['template'].replace('_', ' '):<24} {s['name']}")
     print(f"    {PLATFORM_ADMIN[0]:<34} {'platform administrator':<24} (admin_app.py only: no access to patients)")
-    print("\n  Patients on the MAA ENT website: +1 312 555 0101 or ENT0345678 (Mrs. Kavitha R), 0102 … 0124 the others")
+    print("\n  Patients on the MAA ENT website: +1 312 555 0101 or ENT0345678 (Mrs. Kavitha R), 0102 … 0124 the others.\n  Their one-time code for the chat appears HERE in this window.")
     print(f"\n  Ctrl+C stops the demo. The data is kept.\n{line}\n", flush=True)
 
 
@@ -175,9 +175,10 @@ def main():
             admin = private.url
         file.write_text(json.dumps(conf))                 # before anything uses the passwords
         now = datetime.now(IST)
-        kind, names = "at" if a.at else "live", conf.setdefault("databases", {})
+        # "+id": since the sign-in with a user ID (ADR-025). An older demo database has other logins; it stays on disk, unused.
+        kind, names = "at+id" if a.at else "live+id", conf.setdefault("databases", {})
         if a.fresh or a.at or kind not in names:          # a simulated clock starts once, with its database: --at always means a new one
-            names[kind] = f"demo_{kind}_{now:%Y%m%d%H%M%S}"
+            names[kind] = f"demo_{kind[:-3]}_{now:%Y%m%d%H%M%S}"
         urls = urls_for(admin, conf, names[kind])
         file.write_text(json.dumps(conf))
         from asknone_hospital import clock

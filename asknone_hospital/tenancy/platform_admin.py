@@ -78,7 +78,7 @@ def _invite_first(con, identity, actor, hospital_id, template, login, display_na
     role = con.execute("SELECT id FROM asknone.roles WHERE tenant_id=%s AND template=%s", (hospital_id, template)).fetchone()
     if not role:
         raise NotFound("no such hospital")
-    user_id = identity.find_or_add_user(con, login, display_name, subject, f"platform:{actor}")
+    user_id = identity.find_or_add_user(con, login, display_name, subject, f"platform:{actor}", hospital_id=hospital_id)
     if con.execute("SELECT 1 FROM asknone.memberships WHERE tenant_id=%s AND user_id=%s", (hospital_id, user_id)).fetchone():
         raise Conflict("this person already has an account at this hospital")
     # an earlier invitation of the same kind nobody accepted (a mistyped login) stops working
@@ -204,6 +204,13 @@ class PlatformAdmin:
         u = self.user
         with self.db.control() as con:
             return assign_first_approver(con, self.identity, u["user_id"], hospital_id, _name(login, "login", 200).lower(), _name(display_name, "name"), self._now(), subject)
+
+    def first_password(self, hospital_id, staff_id):
+        """For the first administrator or approver who was just invited: shown once."""
+        self.user
+        with self.db.control() as con:
+            m = con.execute("SELECT user_id FROM asknone.memberships WHERE tenant_id=%s AND staff_id=%s AND status='INVITED'", (hospital_id, staff_id)).fetchone()
+        return self.identity.first_password(m["user_id"], hospital_id) if m else None
 
     def configuration(self, hospital_id):
         """The hospital's active configuration, read-only: versions, teams, connected data sources. The hospital changes it, not the platform."""

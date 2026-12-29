@@ -31,6 +31,9 @@ def world():
         warnings.simplefilter("ignore")
         urls, ident = pg_cluster.database(), th.service()
         MADE["first"] = seed_hospital_demo.seed(th.db(), urls["owner"], clock_spec=clock_mod.simulation_spec(START))
+        with th.db().control() as con:                     # as seeded: other tests give these people the password of the tests
+            MADE["passwords"] = {r["login"]: r["password_hash"] for r in con.execute(
+                "SELECT u.login, p.password_hash FROM asknone.users u JOIN asknone.user_passwords p ON p.user_id=u.id WHERE p.set_by='demo seed'").fetchall()}
         MADE.update(urls=urls, http=TestClient(create_app(th.db(), ident)), ident=ident, store={h: PgStore(th.db(), h) for h in (MAA, SUN)}, token={})
     return MADE
 
@@ -45,7 +48,7 @@ class Desk(unittest.TestCase):
     def staff(self, who, hospital=None):
         key = (who, hospital)
         if key not in MADE["token"]:
-            MADE["token"][key] = th.sign_in(self.ident, who if "@" in who else f"{who}@maa-ent.example", hospital or MAA)
+            MADE["token"][key] = th.sign_in(self.ident, who if who.startswith("sunrise-") else f"maa-{who}", hospital or MAA)
         return MADE["token"][key]
 
     def patient(self, phone=KAVITHA_PHONE, hospital=MAA):
@@ -75,6 +78,19 @@ class Desk(unittest.TestCase):
 
 
 class Seed(Desk):
+    def test_the_accounts_of_the_runbook_work_and_the_password_is_nowhere_else(self):
+        """The runbook is where the presenter reads the public demo password; only hashes are in the code, the fixtures and the database."""
+        import subprocess
+        from asknone_hospital.tenancy import passwords
+        book = (hospital_config.ROOT / "DEMO_RUNBOOK.md").read_text(encoding="utf-8").split("# Part B")[0]
+        public = re.search(r"Password for all of them: `([^`]+)`", book).group(1)
+        listed = set(re.findall(r"^\| `((?:maa|sunrise|platform|relief)-[a-z-]+)`", book, re.M))
+        self.assertEqual(listed, set(MADE["passwords"]))
+        for login, stored in MADE["passwords"].items():
+            self.assertTrue(passwords.matches(public, stored), login)
+        found = subprocess.run(["git", "grep", "-l", "-F", public], cwd=hospital_config.ROOT, capture_output=True, text=True).stdout.split()
+        self.assertLessEqual(set(found), {"DEMO_RUNBOOK.md"})
+
     def test_a_second_run_adds_nothing(self):
         from scripts import seed_hospital_demo
         tables = ("patients", "patient_profiles", "visits", "appointments", "queue_tokens", "clinical_entries", "reports", "invoices", "prescriptions", "handoffs", "messages",
@@ -210,8 +226,8 @@ class LookUp(Desk):
         self.assertIn("bills", bill)
         self.assertEqual({x["reason"] for x in bill["visits"] + bill["appointments"]}, {None})                     # why somebody comes is not billing's business
         self.assertNotIn("bills", self.call(self.staff("reception"), "GET", f"/desk/patients/{KAVITHA}"))
-        self.call(self.staff("ear.doctor"), "GET", f"/desk/patients/{KAVITHA}", 403)                               # no relationship, no lookup
-        self.assertEqual(self.call(self.staff("ear.doctor"), "GET", "/desk/patients?q=ENT0345678")["patients"], [])
+        self.call(self.staff("ear-doctor"), "GET", f"/desk/patients/{KAVITHA}", 403)                               # no relationship, no lookup
+        self.assertEqual(self.call(self.staff("ear-doctor"), "GET", "/desk/patients?q=ENT0345678")["patients"], [])
 
     def test_administrators_reach_no_patient(self):
         for who in ("admin", "approver"):
@@ -222,7 +238,7 @@ class LookUp(Desk):
         self.assertEqual(self.call(self.staff("admin"), "GET", "/desk/notifications")["items"], [])
 
     def test_a_platform_administrator_has_no_door_to_the_desk(self):
-        root = th.sign_in(self.ident, "platform@asknone.example", kind="platform")
+        root = th.sign_in(self.ident, "platform-admin", kind="platform")
         for path in ("/desk/patients", f"/desk/patients/{KAVITHA}", "/desk/queue", "/desk/hospital"):
             self.call(root, "GET", path, 401)
 
@@ -308,11 +324,11 @@ class Appointments(Desk):
 
     def test_who_may_book(self):
         slot = self.slot(days=7)
-        for who in ("billing", "nurse", "admin", "approver", "ear.doctor"):                                        # a doctor books for patients in their care only
+        for who in ("billing", "nurse", "admin", "approver", "ear-doctor"):                                        # a doctor books for patients in their care only
             with self.subTest(who):
                 self.call(self.staff(who), "POST", "/desk/appointments", 403, patient_id=KAVITHA, slot_id=slot["id"])
         a = self.call(self.staff("doctor"), "POST", "/desk/appointments", 201, patient_id=KAVITHA, slot_id=slot["id"])
-        self.call(self.staff("ear.doctor"), "POST", f"/desk/appointments/{a['id']}/cancel", 403, reason="not mine")
+        self.call(self.staff("ear-doctor"), "POST", f"/desk/appointments/{a['id']}/cancel", 403, reason="not mine")
         self.call(self.staff("doctor"), "POST", f"/desk/appointments/{a['id']}/cancel", reason="clean up")
 
     def test_an_appointment_whose_time_has_passed_can_be_marked_as_missed_once(self):
@@ -334,7 +350,7 @@ class Appointments(Desk):
 
 class Queue(Desk):
     def test_a_visit_gives_a_token_access_to_its_doctor_and_an_end(self):
-        rec, ear = self.staff("reception"), self.staff("ear.doctor")
+        rec, ear = self.staff("reception"), self.staff("ear-doctor")
         pid = "PT-1014"                                   # a throat patient: the ear doctor cannot open them yet
         self.call(ear, "GET", f"/desk/patients/{pid}", 403)
         t = self.call(rec, "POST", "/desk/visits", 201, patient_id=pid, doctor_id="DR-MAA-2", reason="Hearing question")
@@ -342,7 +358,7 @@ class Queue(Desk):
         self.assertEqual(self.call(ear, "GET", f"/desk/patients/{pid}")["access"]["clinical"], True)
         self.call(rec, "POST", "/desk/visits", 409, patient_id=pid, doctor_id="DR-MAA-2")                           # already waiting
         self.call(rec, "POST", f"/desk/queue/{t['id']}/status", 409, status="DONE")                                 # nobody has seen them
-        self.call(self.staff("throat.doctor"), "GET", "/desk/queue")
+        self.call(self.staff("throat-doctor"), "GET", "/desk/queue")
         for status in ("CALLED", "IN_CONSULTATION", "DONE"):
             tokens = self.call(ear, "POST", f"/desk/queue/{t['id']}/status", status=status)["tokens"]
             self.assertEqual(next(x for x in tokens if x["id"] == t["id"])["status"], status)
@@ -350,7 +366,7 @@ class Queue(Desk):
         self.call(ear, "POST", f"/desk/queue/{t['id']}/status", 409, status="WAITING")
 
     def test_a_visit_registered_by_mistake_takes_its_access_with_it(self):
-        rec, ear, pid = self.staff("reception"), self.staff("ear.doctor"), "PT-1015"
+        rec, ear, pid = self.staff("reception"), self.staff("ear-doctor"), "PT-1015"
         self.call(ear, "GET", f"/desk/patients/{pid}", 403)
         t = self.call(rec, "POST", "/desk/visits", 201, patient_id=pid, doctor_id="DR-MAA-2")
         self.call(ear, "GET", f"/desk/patients/{pid}")
@@ -361,9 +377,9 @@ class Queue(Desk):
         slot, pid = self.slot("DR-MAA-2", days=7), "PT-1007"
         a = self.call(self.staff("reception"), "POST", "/desk/appointments", 201, patient_id=pid, slot_id=slot["id"])
         find = f"/desk/appointments?first={slot['start_at'][:10]}&doctor_id=DR-MAA-2"
-        row = next(x for x in self.call(self.staff("ear.doctor"), "GET", find) if x["id"] == a["id"])
+        row = next(x for x in self.call(self.staff("ear-doctor"), "GET", find) if x["id"] == a["id"])
         self.assertEqual((row["patient"]["id"], row["patient"]["opens"]), (pid, False))
-        self.call(self.staff("ear.doctor"), "GET", f"/desk/patients/{pid}", 403)
+        self.call(self.staff("ear-doctor"), "GET", f"/desk/patients/{pid}", 403)
         self.assertTrue(next(x for x in self.call(self.staff("reception"), "GET", find) if x["id"] == a["id"])["patient"]["opens"])
 
     def test_an_appointment_of_today_becomes_the_visit(self):
@@ -380,12 +396,12 @@ class Queue(Desk):
 
     def test_doctors_and_nurses_see_only_their_own_part_of_the_queue(self):
         everybody = {t["patient"]["id"] for t in self.call(self.staff("reception"), "GET", "/desk/queue")["tokens"]}
-        ear = {t["patient"]["id"]: t for t in self.call(self.staff("ear.doctor"), "GET", "/desk/queue")["tokens"]}
+        ear = {t["patient"]["id"]: t for t in self.call(self.staff("ear-doctor"), "GET", "/desk/queue")["tokens"]}
         self.assertLess(set(ear), everybody)
         self.assertIn("PT-1012", ear)
         self.assertNotIn("PT-1024", ear)
         nose = next(t for t in self.call(self.staff("reception"), "GET", "/desk/queue")["tokens"] if t["patient"]["id"] == "PT-1024")
-        self.call(self.staff("ear.doctor"), "POST", f"/desk/queue/{nose['id']}/status", 403, status="CALLED")
+        self.call(self.staff("ear-doctor"), "POST", f"/desk/queue/{nose['id']}/status", 403, status="CALLED")
         for who in ("billing", "coordinator", "admin"):
             self.call(self.staff(who), "GET", "/desk/queue", 403)
 
@@ -395,7 +411,7 @@ class Queue(Desk):
             c.execute("INSERT INTO asknone.role_permissions(tenant_id,role_id,permission) SELECT tenant_id, id, 'patient.lookup' FROM asknone.roles WHERE tenant_id=%s AND template='doctor'", (MAA,))
             c.execute("INSERT INTO asknone.access_grants(tenant_id,staff_id,item,origin,granted_by,granted_at) VALUES(%s,'ST-M04','patient.lookup','import','test','x')", (MAA,))
         try:
-            throat = self.staff("throat.doctor")
+            throat = self.staff("throat-doctor")
             self.assertEqual(self.call(throat, "GET", "/desk/patients/PT-1017")["access"], {"clinical": False, "financial": False, "why": "not_your_patient"})
             self.call(throat, "POST", "/desk/visits", 201, patient_id="PT-1017", doctor_id="DR-MAA-3")
             self.assertEqual(self.call(throat, "GET", "/desk/patients/PT-1017")["access"]["clinical"], False)
@@ -436,11 +452,11 @@ class BillsAndReports(Desk):
         pdf = self.call(doc, "GET", "/desk/reports/RPT-1001-1/file", raw=True)
         self.assertEqual(pdf.headers["content-type"], "application/pdf")
         self.assertIn(b"SYNTHETIC DEMO DATA", pdf.content)
-        self.call(self.staff("ear.doctor"), "GET", "/desk/reports/RPT-1001-1/file", 403)
+        self.call(self.staff("ear-doctor"), "GET", "/desk/reports/RPT-1001-1/file", 403)
         self.call(self.staff("reception"), "GET", "/desk/reports/RPT-1001-1/file", 403)
-        self.call(self.staff("throat.doctor"), "GET", "/desk/reports/RPT-1007-1/file", 409)                          # in progress: no document exists
+        self.call(self.staff("throat-doctor"), "GET", "/desk/reports/RPT-1007-1/file", 409)                          # in progress: no document exists
         self.call(self.staff("nurse"), "POST", "/desk/reports/RPT-1001-3/release", 403)
-        self.call(self.staff("ear.doctor"), "POST", "/desk/reports/RPT-1001-3/release", 403)
+        self.call(self.staff("ear-doctor"), "POST", "/desk/reports/RPT-1001-3/release", 403)
         me = self.patient()
         self.assertNotIn("RPT-1001-3", {r["id"] for r in self.call(me, "GET", f"/h/{MAA}/patient/home")["reports"]})
         self.call(me, "GET", f"/h/{MAA}/patient/reports/RPT-1001-3/file", 404)
@@ -624,7 +640,7 @@ class TwoHospitals(Desk):
         """As the running service's own role and without any application code: only the own hospital's rows, in both directions."""
         tables = {"doctor_profiles": None, "patient_profiles": None, "appointments": "reason", "visits": "updated_at", "queue_tokens": "updated_by", "clinical_entries": None, "reports": "released_by",
                   "invoices": None, "notification_reads": "updated_at"}
-        for who, hospital in (("reception", MAA), ("frontdesk@sunrise-ent.example", SUN)):
+        for who, hospital in (("reception", MAA), ("sunrise-reception", SUN)):
             self.call(self.staff(who, hospital if hospital == SUN else None), "POST", "/desk/notifications/seen", last_id=0)
         for own, other in ((MAA, SUN), (SUN, MAA)):
             with psycopg.connect(MADE["urls"]["app"]) as c:
@@ -642,7 +658,7 @@ class TwoHospitals(Desk):
                     c.rollback()
 
     def test_nothing_of_the_other_hospital_is_reachable_from_the_desk(self):
-        sun = self.staff("frontdesk@sunrise-ent.example", SUN)
+        sun = self.staff("sunrise-reception", SUN)
         text = "".join(self.call(sun, "GET", p, raw=True).text for p in ("/desk/patients?limit=100", "/desk/queue", "/desk/appointments?first=2026-12-01&last=2027-01-31", "/desk/doctors", "/desk/notifications", "/desk/hospital"))
         for word in ("ENT0", "Kavitha", "Arvind", "MAA"):
             self.assertNotIn(word, text)
@@ -656,10 +672,8 @@ class TwoHospitals(Desk):
             self.call(sun, "GET", "/desk/patients/PT-1020")                                                            # exists only at the first hospital
 
     def test_somebody_who_works_at_both_switches_and_keeps_nothing(self):
-        ident = self.ident
-        ident.request_code("relief@asknone-demo.example")
-        from asknone_hospital.staff.service import dev_last_code as staff_code
-        got = self.call(None, "POST", "/auth/verify", login="relief@asknone-demo.example", code=staff_code("relief@asknone-demo.example"))
+        th.password("relief-reception")
+        got = self.call(None, "POST", "/auth/login", login="relief-reception", password=th.PASSWORD)
         self.assertIsNone(got["hospital_id"])
         self.assertEqual({h["hospital_id"] for h in got["hospitals"]}, {MAA, SUN})
         self.call(got["token"], "GET", "/desk/patients", 403)                                                          # choose first
@@ -745,6 +759,13 @@ class Migration(unittest.TestCase):
             before = kept()
             self.assertTrue(all(before.values()), before)
             self.assertTrue(all(given()))
+            accounts = "SELECT count(*) FROM asknone.users"
+            people = one(accounts)
+            self.assertTrue(one("SELECT count(*) FROM asknone.user_passwords"))
+            backend_db.migrate(urls["owner"], "0003", down=True)                    # only the sign-in: passwords go, people and patients stay (ADR-025)
+            self.assertEqual((kept(), one(accounts), one("SELECT count(*) FROM asknone.login_codes")), (before, people, 0))
+            backend_db.migrate(urls["owner"], "head")
+            self.assertEqual((kept(), one(accounts), one("SELECT count(*) FROM asknone.user_passwords")), (before, people, 0))
             backend_db.migrate(urls["owner"], "0002", down=True)
             self.assertEqual((kept(), given()), (before, [0, 0]))
             backend_db.migrate(urls["owner"], "head")

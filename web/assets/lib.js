@@ -86,13 +86,13 @@ export const initials = (name) => bare(name).replace(/^(Dr|Mrs|Mr|Ms|Miss|Master
 
 // ------------------------------------------------------------ the API
 export class ApiError extends Error { constructor(status, text) { super(text); this.status = status; } }
-export const session = { key: "", get token() { return sessionStorage.getItem(this.key); }, set token(v) { if (v) sessionStorage.setItem(this.key, v); else sessionStorage.removeItem(this.key); } };
+export const session = { key: "", get token() { return sessionStorage.getItem(this.key); }, set token(v) { if (v) sessionStorage.setItem(this.key, v); else sessionStorage.removeItem(this.key); }, cookie: false };   // cookie: the token is in a cookie no script can read, and what is kept here only says which one is this tab's
 let ended = () => {};
 export const onSessionEnd = (f) => { ended = f; };
 
 export async function api(method, path, body, raw) {
   const headers = {}, sent = session.token;
-  if (sent) headers.Authorization = `Bearer ${sent}`;
+  if (sent) headers[session.cookie ? "X-AskNone-Session" : "Authorization"] = session.cookie ? sent : `Bearer ${sent}`;
   if (body !== undefined) headers["Content-Type"] = "application/json";
   let r;
   try { r = await fetch(`/api/v1${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), cache: "no-store" }); }

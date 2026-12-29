@@ -39,35 +39,40 @@
  "staff": [
   {
    "id": "ST-S01",
-   "login": "frontdesk@sunrise-ent.example",
+   "login": "sunrise-reception",
+   "password_hash": "$argon2id$v=19$m=19456,t=2,p=1$aqYWl1oijLbtzh5/u2yoTA$gE2S4mZGbWk0XTJ5dwqcoWFNie0B13o+kPS32seXiZU",
    "name": "Geetha Mani (demo)",
    "template": "receptionist",
    "departments": ["Patient relations"]
   },
   {
    "id": "ST-S02",
-   "login": "doctor@sunrise-ent.example",
+   "login": "sunrise-doctor",
+   "password_hash": "$argon2id$v=19$m=19456,t=2,p=1$xVVy8bZwLDkLe0TOS6qVFw$q3ZTXJ+LUpoZ/R1oh1v/4M1Q5tUebfXXkNoXJO/Nq2o",
    "name": "Dr. Latha Mohan (demo)",
    "template": "doctor",
    "departments": ["Clinic", "Treating consultant"]
   },
   {
    "id": "ST-S03",
-   "login": "admin@sunrise-ent.example",
+   "login": "sunrise-admin",
+   "password_hash": "$argon2id$v=19$m=19456,t=2,p=1$ky+CSh1qP1ZOuJGhm0Zauw$ykwwestR1RW07SzxGvjDyHTmJF9ozJ8ggqWASHAjSIw",
    "name": "Victor Paul (demo)",
    "template": "hospital_super_admin",
    "departments": []
   },
   {
    "id": "ST-S04",
-   "login": "approver@sunrise-ent.example",
+   "login": "sunrise-approver",
+   "password_hash": "$argon2id$v=19$m=19456,t=2,p=1$A8acHuyDJzPO6Srb2m2mew$H4EMnPLVRIg8kYMTFzBdlVgbnxO4uIaoiPd0YNrdIbY",
    "name": "Uma Devi (demo)",
    "template": "access_approver",
    "departments": []
   },
   {
    "id": "ST-S11",
-   "login": "relief@asknone-demo.example",
+   "login": "relief-reception",
+   "password_hash": "$argon2id$v=19$m=19456,t=2,p=1$SRR4hZYrLrUmgqlijdd3zQ$sezq54jBPZYPmLclEps9n63stwjQDzH5l7PifB/XBGY",
    "name": "Leela Thomas (demo)",
    "template": "receptionist",
    "departments": ["Patient relations"]

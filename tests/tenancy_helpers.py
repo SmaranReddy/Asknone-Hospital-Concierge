@@ -9,7 +9,6 @@ from psycopg.rows import dict_row
 
 from asknone_hospital import hospital_config, scheduling
 from asknone_hospital.auth import settings
-from asknone_hospital.staff.service import DemoStaffDelivery, dev_last_code
 
 from tests import pg_cluster
 
@@ -52,7 +51,7 @@ def new_hospital(prefix="h", active=True, patients=True, raw=None):
 
 def service():
     from asknone_hospital.tenancy.identity import Identity
-    return Identity(db(), DemoStaffDelivery(None, console=False), settings.auth_secret())
+    return Identity(db(), settings.auth_secret())
 
 
 def operator():
@@ -97,10 +96,25 @@ def employ(hid, login, template=None, teams=(), role_id=None, status="ACTIVE", a
     return staff_id
 
 
+PASSWORD = "correct-horse-battery"      # of every test account
+_hash = None
+
+
+def password(login, value=PASSWORD):
+    """Give an account a password, as the operator does. One hash for all test accounts: making one takes time."""
+    from asknone_hospital.tenancy import passwords
+    global _hash
+    _hash = _hash or passwords.hash_password(PASSWORD)
+    with operator() as con:
+        con.execute("INSERT INTO asknone.user_passwords(user_id,password_hash,set_by,set_at) SELECT id,%s,'test',%s FROM asknone.users WHERE login=%s "
+                    "ON CONFLICT (user_id) DO UPDATE SET password_hash=excluded.password_hash, claimed_by=NULL",
+                    (_hash if value == PASSWORD else passwords.hash_password(value), NOW, login))
+
+
 def sign_in(ident, login, hid=None, kind="staff"):
-    """Through the real one-time code. Returns the token, inside hospital `hid` if given."""
-    assert ident.request_code(login) == "sent"
-    token, why = ident.verify_code(login, dev_last_code(login), kind)
+    """Through the real password check. Returns the token, inside hospital `hid` if given."""
+    password(login)
+    token, why = ident.sign_in_password(login, PASSWORD, kind)
     assert token, why
     return ident.enter(token, hid) if hid else token
 

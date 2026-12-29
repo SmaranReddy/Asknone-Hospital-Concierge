@@ -114,7 +114,7 @@ class RowLevelSecurity(TwoHospitals):
                 return [p for p in ("SELECT", "INSERT", "UPDATE", "DELETE") if con.execute(
                     "SELECT has_table_privilege(%s, %s, %s) OR (%s <> 'DELETE' AND has_any_column_privilege(%s, %s, %s))",
                     (role, f"asknone.{table}", p, p, role, f"asknone.{table}", p if p != "DELETE" else "SELECT")).fetchone()[0]]
-            for t in ("tenants", "users", "staff_sessions", "login_codes", "platform_settings", "platform_audit"):
+            for t in ("tenants", "users", "staff_sessions", "user_passwords", "login_attempts", "platform_settings", "platform_audit"):
                 self.assertEqual(can("asknone_app", t), [], t)
             patient_data = {"patients", "patient_facts", "patient_placements", "care_team", "conversations", "messages", "handoffs", "audit_events",
                             "clinical_content", "followups", "prep_items", "prescriptions", "doctors", "slots", "otp_challenges", "patient_delegations",

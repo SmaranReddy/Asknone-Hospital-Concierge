@@ -127,77 +127,88 @@
  "staff": [
   {
    "id": "ST-M01",
-   "login": "reception@maa-ent.example",
+   "login": "maa-reception",
+   "password_hash": "$argon2id$v=19$m=19456,t=2,p=1$hHL1XnPlW6187+NomxnjEw$vfo55eZeluAUdoVnuP/S2RFIJMf9juvG3uV0KWPZoy4",
    "name": "Ravi Kumar (demo)",
    "template": "receptionist",
    "departments": ["Patient relations"]
   },
   {
    "id": "ST-M02",
-   "login": "doctor@maa-ent.example",
+   "login": "maa-doctor",
+   "password_hash": "$argon2id$v=19$m=19456,t=2,p=1$bNLF4DUA7xkoUzCYwG/Fxw$rfj7ZntTwG5Cf9hT27MuPlIAbX2gYbmejjFNEHjf67I",
    "name": "Dr. Arvind S (demo)",
    "template": "doctor",
    "departments": ["Nose & Sinus", "Treating consultant"]
   },
   {
    "id": "ST-M03",
-   "login": "ear.doctor@maa-ent.example",
+   "login": "maa-ear-doctor",
+   "password_hash": "$argon2id$v=19$m=19456,t=2,p=1$6NRxSIW3y1bzl0DX9YsgLA$6Ty9l+V9ov+DxKULvqlbmqk5hs94ww6r7iirVrjwFYo",
    "name": "Dr. Nandhini Raj (demo)",
    "template": "doctor",
    "departments": ["Ear & Hearing", "Treating consultant"]
   },
   {
    "id": "ST-M04",
-   "login": "throat.doctor@maa-ent.example",
+   "login": "maa-throat-doctor",
+   "password_hash": "$argon2id$v=19$m=19456,t=2,p=1$Lf6/Gp28+Vw4P6a+7Ee7Ww$zE7b3cCreTDMsgKrqRzB/+bgVDTsn9Vtp8y4TbZ0NNw",
    "name": "Dr. Farooq Basha (demo)",
    "template": "doctor",
    "departments": ["Throat & Voice", "Treating consultant"]
   },
   {
    "id": "ST-M05",
-   "login": "nurse@maa-ent.example",
+   "login": "maa-nurse",
+   "password_hash": "$argon2id$v=19$m=19456,t=2,p=1$SiSVuKay2JLjVuG/FzSXpw$xFFUZPUxAKz6BHvdIMcTQkfMkCaXtU8lKgWnLvu+nr4",
    "name": "Mary Selvi (demo)",
    "template": "nurse",
    "departments": ["Nose & Sinus", "OPD nursing"]
   },
   {
    "id": "ST-M06",
-   "login": "billing@maa-ent.example",
+   "login": "maa-billing",
+   "password_hash": "$argon2id$v=19$m=19456,t=2,p=1$jeyFtZ9ptfG7h/RmMJFW0g$ijax3mu2lyLnPfIwK9s099Mis7ZR0edE3DP/s7I5tfk",
    "name": "Deepa Venkat (demo)",
    "template": "billing",
    "departments": ["Billing"]
   },
   {
    "id": "ST-M07",
-   "login": "supervisor@maa-ent.example",
+   "login": "maa-supervisor",
+   "password_hash": "$argon2id$v=19$m=19456,t=2,p=1$bqNoxHjUNTkmJYjdMKSKFQ$ndnSO2AjtZDbm/YJpA+Cakvh12VtfiOs0YMpuI+aaeM",
    "name": "Prakash Iyer (demo)",
    "template": "department_supervisor",
    "departments": ["Duty manager"]
   },
   {
    "id": "ST-M08",
-   "login": "coordinator@maa-ent.example",
+   "login": "maa-coordinator",
+   "password_hash": "$argon2id$v=19$m=19456,t=2,p=1$7ShRPbf+KA1WR1++hk2nGg$vUgztzLqlfV4q2RTk5VUcIKZrTuyqfRSruropXuw+1s",
    "name": "Anitha Joseph (demo)",
    "template": "care_coordinator",
    "departments": ["Care navigation"]
   },
   {
    "id": "ST-M09",
-   "login": "admin@maa-ent.example",
+   "login": "maa-admin",
+   "password_hash": "$argon2id$v=19$m=19456,t=2,p=1$wpyxc7xDGJinwew6+LLDsw$V0FCrEjhhNU//m/5wHEqxiLbAQJnPVptdyj3an17Bfw",
    "name": "Suresh Menon (demo)",
    "template": "hospital_super_admin",
    "departments": []
   },
   {
    "id": "ST-M10",
-   "login": "approver@maa-ent.example",
+   "login": "maa-approver",
+   "password_hash": "$argon2id$v=19$m=19456,t=2,p=1$Vu6EXOdL76rIqsJQz/dHYA$N8/0bAXupXOXIkkc1UwUedS+54ffk4Rt0qFUMunxfBE",
    "name": "Radha Krishnan (demo)",
    "template": "access_approver",
    "departments": []
   },
   {
    "id": "ST-M11",
-   "login": "relief@asknone-demo.example",
+   "login": "relief-reception",
+   "password_hash": "$argon2id$v=19$m=19456,t=2,p=1$SRR4hZYrLrUmgqlijdd3zQ$sezq54jBPZYPmLclEps9n63stwjQDzH5l7PifB/XBGY",
    "name": "Leela Thomas (demo)",
    "template": "receptionist",
    "departments": ["Patient relations"]

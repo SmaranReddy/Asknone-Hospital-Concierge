@@ -26,7 +26,7 @@ The coordination engine is not copied. Conversations, handoffs, SLAs, escalation
 
 ## 2. Schema
 
-- **Platform:** `tenants`, `users`, `permissions` (catalogue), `platform_settings`, `platform_audit`, `login_codes`, `staff_sessions`, `user_identities`, `used_logins`, `platform_admin_requests`.
+- **Platform:** `tenants`, `users`, `permissions` (catalogue), `platform_settings`, `platform_audit`, `user_passwords`, `login_attempts`, `staff_sessions`, `user_identities`, `used_logins`, `platform_admin_requests`.
 - **Hospital administration:** `memberships`, `sites`, `departments`, `wards`, `staff_placements`, `roles`, `role_permissions`, `membership_roles`, `access_elevations`, `access_requests`, `access_grants`.
 - **Coordination:** the tables of the SQLite `Store` with the same columns, plus `patient_placements` and `care_team`.
 
@@ -39,6 +39,7 @@ Every hospital-owned table has `tenant_id` in its primary key, its unique constr
 | Layer | What it does |
 |---|---|
 | Session | A token belongs to one hospital. The hospital comes from the stored session, never from the request. Switching ends the old token and issues a new one. |
+| Sign-in | A user ID and password open a session only for the account's own memberships. The door chosen on the screen gives nothing (§4e). |
 | Service code | `sql.py` limits every table read, `UPDATE` and `DELETE` to the hospital of the connection. It refuses SQL it does not understand. A foreign row raises `TenantLeak`. |
 | Database | Forced row-level security on every hospital table. Without a valid hospital the database raises an error instead of returning nothing. A suspended hospital is refused here too. |
 | Keys | Foreign keys carry the hospital, because PostgreSQL does not apply row-level security to foreign-key checks. |
@@ -196,13 +197,28 @@ A new hospital: *create → invite administrator and access approver (two people
 - **The website's public part** knows no patient. A UHID that does not exist gets the same answer as one that does.
 - **Chat order:** danger signs first (typed messages and the reason for a visit), then a person if one owns the chat, then a guided step, then the assistant of the core.
 
+## 4e. Sign-in with a user ID and a password (ADR-025)
+
+For synthetic demos. Single sign-on replaces it completely, and production refuses to start with it.
+
+- **Storage:** Argon2id (19 MiB, 2 passes), a salt per hash, in `user_passwords`. The hospital database role cannot read that table, and no endpoint returns a hash.
+- **One answer** for an unknown ID, a wrong password, a deactivated account and the wrong door. The time is the same too.
+- **Limit:** five wrong passwords lock an ID for 15 minutes, known or not. An attempt is recorded before the password is checked, so parallel guesses count. Somebody can lock another person's ID on purpose.
+- **Session:** on the server, 30 minutes idle, 12 hours at most. Deactivation, ended access and a new password end it at once.
+- **Staff page:** the token is in a cookie no script can read (`HttpOnly`, `SameSite=Strict`, `Secure` over HTTPS). The page keeps only the number of its cookie and sends it as `X-AskNone-Session`. A sign-in or change with a cookie must come from the same address (`Origin`). Each tab has its own session.
+- **Administration screens:** Streamlit's server keeps the token. API clients send it as a bearer token.
+- **New employees:** inviting a new ID shows a generated first password once. Because the inviter has seen it, that ID works at that hospital only. An invitation never changes an existing password.
+- **Lost password:** the operator runs `backend_db.py set-password --login <ID>`. The running service cannot replace a password (database trigger). People cannot change their own yet.
+- **No proof of person:** patient access and platform administrators still cannot be approved after this sign-in (§4a).
+- **Patients** still use a phone number and a one-time code.
+
 ## 5. Endpoints
 
 All under `/api/v1`; interactive reference at `/docs`. Bodies refuse unknown fields, so a submitted `hospital_id` is an error.
 
 | Area | Paths |
 |---|---|
-| Sign-in | `auth/methods`, `auth/code`, `auth/verify` (demo), `auth/sso`, `auth/sso/preview` (single sign-on), `auth/logout`, `me`, `me/hospital` (enter or switch) |
+| Sign-in | `auth/methods`, `auth/login` (user ID and password), `auth/sso`, `auth/sso/preview` (single sign-on), `auth/logout`, `me`, `me/hospital` (enter or switch) |
 | Platform | `platform/auth/*`, `platform/me`, `platform/hospitals`, `.../{hospital}`, `.../status`, `.../first-admin`, `.../first-approver`, `.../configuration`, `platform/administrators` (`{id}/deactivate`, `request-reactivation`, `end-sessions`), `platform/administrator-requests` (`{id}/approve`, `reject`, `withdraw`), `platform/settings`, `platform/audit`, `platform/elevations` |
 | Hospital administration | `hospital/employees` (add, `roles`, `placements`, `deactivate`, `reactivate`, `revoke-access`, `end-sessions`), `hospital/access-requests` (`{id}/approve`, `reject`, `withdraw`), `hospital/structure/{sites,departments,wards}`, `hospital/permissions`, `hospital/roles`, `hospital/audit`, `hospital/audit/export`, `hospital/elevations` |
 | Configuration | `hospital/config/versions` (propose, approve, reject, activate) |
@@ -230,6 +246,7 @@ Needs PostgreSQL 15 or later (tested on 18.4). From the repo root:
 # 2. Set ASKNONE_PG_OWNER_URL, ASKNONE_PG_APP_URL and ASKNONE_PG_CONTROL_URL from that file, then:
 .venv\Scripts\python scripts\backend_db.py upgrade
 .venv\Scripts\python scripts\backend_db.py create-platform-admin --login root@asknone.example --name "Root (demo)"
+.venv\Scripts\python scripts\backend_db.py set-password --login root@asknone.example
 # 3. Hospital A, Hospital B and the cloud demo as three hospitals of this one database (needs data\synthetic\sources)
 $env:ASKNONE_SYNTHETIC_SOURCE_DIR = "$PWD\data\synthetic\sources"
 .venv\Scripts\python scripts\backend_db.py load-demo --workdir C:\scratch\asknone-load
@@ -241,7 +258,7 @@ $env:ASKNONE_BACKEND_URL = "http://127.0.0.1:8800"
 .venv\Scripts\python -m streamlit run admin_app.py --server.port 8510 --theme.base light --theme.primaryColor "#0b4db5"
 ```
 
-**See an approval succeed.** Demo sign-in cannot approve. This starts everything on a temporary database, with a test identity provider on this computer:
+**See an approval succeed.** Password sign-in cannot approve. This starts everything on a temporary database, with a test identity provider on this computer:
 
 ```powershell
 .venv\Scripts\python tests\browser\admin_server.py --workdir C:\scratch\asknone-admin
@@ -253,8 +270,8 @@ $env:ASKNONE_BACKEND_URL = "http://127.0.0.1:8800"
 - *Existing accounts:* `backend_db.py bind-identity --login <login> --subject <subject>`, once each. Only the operator can do this.
 
 - Running `bootstrap` again gives the three roles new passwords. A second AskNone database on the same PostgreSQL server therefore changes the first one's.
-- One-time codes are printed to the server console, as in the demo.
-- After `load-demo`: `admin@<hospital id>.example` is the hospital's administrator, and every demo employee signs in as `<staff id>@<hospital id>.example`, for example `st-b31@hospital-b-advanced.example`.
+- Patients' one-time codes are printed to the server console, as in the demo.
+- After `load-demo`: `admin@<hospital id>.example` is the hospital's administrator, and every demo employee signs in as `<staff id>@<hospital id>.example`, for example `st-b31@hospital-b-advanced.example`. Give each account you want to use a password first: `backend_db.py set-password --login <login>`.
 
 ## 7. Migration and rollback
 
@@ -277,6 +294,7 @@ What changes on import:
 **Upgrade an existing backend database:** `pg_dump`, stop API and worker, `backend_db.py upgrade`, start again. Then invite an access approver per hospital, link accounts, and review the access marked `migration`.
 
 **Roll back:**
+- *Only the password sign-in (0004):* `backend_db.py downgrade --revision 0003 --yes`, together with the older code. This deletes every password; people, roles and patients stay. Tested with data in both directions.
 - *To the demo:* nothing to undo. It never stopped using its SQLite file. Work done in the backend after the import is not copied back.
 - *Only access approval (0002):* `pg_dump` first, then `backend_db.py downgrade --revision 0001 --yes`, together with the older code. This deletes requests, approvals and provider links, and **opens the hole of §4a again**. Tested with data in both directions.
 - *The schema:* `pg_dump` first, then `backend_db.py downgrade --revision base --yes`. This deletes **every** hospital in that database.
@@ -291,7 +309,7 @@ What changes on import:
 5. **Not deployed or operated:** no TLS setup, managed secrets, tested `pg_dump` restore, point-in-time recovery, monitoring or alerting.
 6. **No outside security review or penetration test,** and no legal review of shared storage, retention and deletion per hospital, or data residency.
 7. **Load is untested.** Writes of one hospital run one after another, as in SQLite. That is safe, but it limits a busy hospital.
-8. **No request rate limit** except on one-time codes. The website's public endpoints (`site`, `slots`, `ask`) need one before they face the internet.
+8. **No request rate limit** except per user ID at the sign-in and on patients' one-time codes. Trying one password on many IDs is not limited. The website's public endpoints (`site`, `slots`, `ask`) need one before they face the internet.
 9. **Configuration approval** does not check that two accounts are two people (§4a).
 10. **A provider account can be claimed early:** if another hospital has already linked a person's provider account to a wrong login, the invitation is refused and the operator has to sort it out. Nobody gains access through this.
 11. **Test status is not a security review.** The rules above were tested by the people who wrote them.

@@ -72,12 +72,13 @@ class HospitalAdmin(Access):
 
     def add_employee(self, login, display_name, role_ids=(), placements=(), subject=None, reason=None):
         """Invite a person. The membership starts when they enter the hospital; patient access only when somebody else has approved it. With a
-        `reason` the approval is requested in the same step. Returns {staff_id, awaiting_approval, access_request}."""
+        `reason` the approval is requested in the same step. Returns {staff_id, awaiting_approval, access_request,
+        initial_password}; the password only for a new user ID and only now."""
         p = self.scope.require("staff.manage")
         login, display_name = _name(login, "login", 200).lower(), _name(display_name, "name")
         now = iso(self.identity.now())
         with self.identity.db.control() as con:
-            user_id = self.identity.find_or_add_user(con, login, display_name, subject, f"{self.store.tenant_id}:{p.staff_id}")
+            user_id = self.identity.find_or_add_user(con, login, display_name, subject, f"{self.store.tenant_id}:{p.staff_id}", hospital_id=self.store.tenant_id)
         staff_id = "ST-" + secrets.token_hex(4).upper()
         with self.store.connect() as con:
             if con.execute("SELECT 1 FROM memberships WHERE user_id=?", (user_id,)).fetchone():
@@ -88,7 +89,8 @@ class HospitalAdmin(Access):
             self._set_placements(con, staff_id, placements)
             self._audit(con, p, "staff.invited", employee=staff_id, roles=list(role_ids))
             waits = missing(con, staff_id)
-            return {"staff_id": staff_id, "awaiting_approval": waits, "access_request": self._ask(con, p, staff_id, reason) if waits and reason else None}
+            out = {"staff_id": staff_id, "awaiting_approval": waits, "access_request": self._ask(con, p, staff_id, reason) if waits and reason else None}
+        return out | {"initial_password": self.identity.first_password(user_id, self.store.tenant_id)}      # last: a refused invitation shows none
 
     def _set_roles(self, con, p, staff_id, role_ids):
         old = {r["role_id"] for r in con.execute("SELECT role_id FROM membership_roles WHERE staff_id=?", (staff_id,)).fetchall()}

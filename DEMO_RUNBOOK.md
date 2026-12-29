@@ -52,21 +52,44 @@ This one command creates the database, runs the migrations, loads the synthetic 
 
 ## A3. Sign in
 
-There are no passwords. Type the login, press **Send code**, and read the 6-digit code **in the window where the demo runs**. A code works once. One person can ask for one code a minute and five an hour.
+Staff and administrators enter a user ID and a password. That is all: no code, no other window.
 
-| Staff login | Role | Shows |
+> **PUBLIC DEMO-ONLY CREDENTIALS.** Everybody can read them in the public repository. They open synthetic demo accounts on this computer and nothing else. Never use these accounts or this password for a real hospital or anywhere else. Production refuses to start with password sign-in.
+
+**Password for all of them: `AskNone-Demo-2026`**
+
+| User ID | Role | Shows |
 |---|---|---|
-| `doctor@maa-ent.example` | Doctor, Dr. Arvind S | The full patient overview of their own patients, reports, prescriptions, queue, booking |
-| `reception@maa-ent.example` | Receptionist | Every patient without clinical details; registration, appointments, queue |
-| `nurse@maa-ent.example` | Nurse | Clinical details of own department, prescriptions read-only, queue |
-| `billing@maa-ent.example` | Billing | Bills, no clinical details |
-| `supervisor@maa-ent.example` | Supervisor | All requests, activity figures |
-| `coordinator@maa-ent.example` | Care coordinator | Follow-up requests, patients in their care |
-| `admin@maa-ent.example` | Hospital administrator | Employees and settings, **no patient** |
-| `approver@maa-ent.example` | Access approver | Access requests, no patient |
-| `ear.doctor@…`, `throat.doctor@maa-ent.example` | Doctors | Their own patients only |
-| `frontdesk@`, `doctor@`, `admin@`, `approver@sunrise-ent.example` | Second hospital | Its own three patients |
-| `relief@asknone-demo.example` | Receptionist at both | Chooses a hospital after signing in |
+| `platform-admin` | Platform Super Admin | Administration screens, **AskNone platform**: hospitals and administrators, **no patient** |
+| `maa-admin` | Hospital Super Admin, MAA ENT | Administration screens: employees, roles, departments, **no patient** |
+| `sunrise-admin` | Hospital Super Admin, Sunrise ENT | The same for the second hospital |
+| `maa-reception` | Receptionist | Every patient without clinical details; registration, appointments, queue |
+| `maa-doctor` | Doctor, Dr. Arvind S | The full patient overview of their own patients, reports, prescriptions, queue, booking |
+| `maa-nurse` | Nurse | Clinical details of own department, prescriptions read-only, queue |
+| `maa-billing` | Billing | Bills, no clinical details |
+| `maa-supervisor` | Supervisor | All requests, activity figures |
+| `maa-coordinator` | Care coordinator | Follow-up requests, patients in their care |
+| `maa-approver` | Access approver | Access requests, no patient |
+| `maa-ear-doctor` | Doctor, Dr. Nandhini Raj | Their own patients only |
+| `maa-throat-doctor` | Doctor, Dr. Farooq Basha | Their own patients only |
+| `sunrise-reception` | Receptionist, second hospital | Its own three patients |
+| `sunrise-doctor` | Doctor, second hospital | Its own three patients |
+| `sunrise-approver` | Access approver, second hospital | Access requests, no patient |
+| `relief-reception` | Receptionist at both | Chooses a hospital after signing in |
+
+- **Where:** staff at `http://127.0.0.1:8800/staff`. Administrators at `http://localhost:8510`, after starting the administration screens in a second PowerShell window:
+
+  ```powershell
+  $env:ASKNONE_BACKEND_URL = "http://127.0.0.1:8800"
+  .venv\Scripts\python -m streamlit run admin_app.py --server.port 8510 --theme.base light --theme.primaryColor "#0b4db5"
+  ```
+
+- **Hospital or platform:** the choice above the form only says where you want to work. The account decides what is allowed; the wrong choice is refused.
+- Five wrong passwords lock a user ID for 15 minutes.
+- **A new employee** gets a first password, shown once on the screen after the invitation. Patient access for them cannot be approved in this demo, because a password does not prove who somebody is.
+- **A lost password** (for an own PostgreSQL server): `scripts\backend_db.py set-password --login <ID>`.
+
+A patient's chat on the website still uses a phone number and a one-time code. That code appears **in the window where the demo runs**.
 
 | Patient (website) | Sign in with |
 |---|---|
@@ -75,7 +98,7 @@ There are no passwords. Type the login, press **Send code**, and read the 6-digi
 
 ## A4. The demonstration (10 to 12 minutes)
 
-Two browser windows side by side: the website, and the dashboard signed in as **reception**. Use two different browsers or a private window for a second staff role.
+Two browser windows side by side: the website, and the dashboard signed in as **maa-reception**. A second staff role can sign in in another tab.
 
 | Step | Do | Say |
 |---|---|---|
@@ -87,10 +110,10 @@ Two browser windows side by side: the website, and the dashboard signed in as **
 | 6 | Dashboard: bell, then **Appointments** | "The hospital has it at the same moment, marked as booked on the website." |
 | 7 | Search `ENT0345678`, open Mrs. Kavitha R | "Reception sees who she is, not her diagnosis." |
 | 8 | **Register Visit** → token; **Queue & Token** → Call, Start, Finish | "The patient gets a token, and the chat shows it." |
-| 9 | Sign in as **doctor**, open the same patient | The full overview: condition, allergies, medicines, timeline |
+| 9 | Sign in as **maa-doctor**, open the same patient | The full overview: condition, allergies, medicines, timeline |
 | 10 | **Documents**: release the report that waits | "Only a doctor releases a report." |
 | 11 | Website: **Check Reports** | The report appears now, not before |
-| 12 | Website: type *"I'd like to talk to a person"*. Dashboard: sign in as **coordinator**, **Requests**, open Mrs. Kavitha R's, **Accept**, reply | "Accepting pauses the assistant. A person has the conversation." |
+| 12 | Website: type *"I'd like to talk to a person"*. Dashboard: sign in as **maa-coordinator**, **Requests**, open Mrs. Kavitha R's, **Accept**, reply | "Accepting pauses the assistant. A person has the conversation." |
 | 13 | Still as coordinator: **Resolve**. The patient is asked whether it is solved | "Closed only when the family says so." |
 
 Also worth showing:
@@ -106,14 +129,15 @@ Also worth showing:
 | "Port 8800 is in use" | Add `--port 8900` |
 | "This demo is already running in another window" | Use that window, or close it |
 | "Offline" in the chat | The demo window was closed. Start it again |
-| No code arrives | Wait a minute between codes; after five in an hour, use another account or start again with `--at` |
+| "Too many attempts" at the staff sign-in | Wait 15 minutes, use another account, or start again with `--at` |
+| No code arrives in the patient chat | Wait a minute between codes; after five in an hour, use another account or start again with `--at` |
 | A page says the session has ended | Sign in again; 30 minutes without use end a session |
 
 ## A6. Do not claim
 
 - That it is connected to a hospital system, sends SMS, or is in use. It is not.
 - That it is certified, clinically validated, or that any figure comes from MAA ENT. All are invented.
-- That sign-in is ready for production: codes on a screen are for demonstrations only.
+- That sign-in is ready for production: public passwords and codes on a screen are for demonstrations only.
 
 # Part B: the coordination demo on an iPad
 
