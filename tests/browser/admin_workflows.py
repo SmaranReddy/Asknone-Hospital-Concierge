@@ -220,6 +220,7 @@ def platform(browser):
     check("a reason and a choice for one hospital are not offered for the next", one.value("Reason") == "" and not one.main.get_by_role("checkbox", name="I know that a deactivated").is_checked()
           and one.main.get_by_role("radio", name="Suspend (everybody is signed out)").is_checked())
     one.pick("Open a hospital", "sunset-hospital")
+    expect(one.main.get_by_text("Last status reason: question answered")).to_be_visible()     # its form is there, not the one of the hospital before
     one.tick("Deactivate for good")
     one.fill("Reason", "end of the test")
     one.tick("I know that a deactivated hospital")
