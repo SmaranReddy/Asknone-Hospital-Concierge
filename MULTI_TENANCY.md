@@ -210,7 +210,7 @@ For synthetic demos. Single sign-on replaces it completely, and production refus
 - **New employees:** inviting a new ID shows a generated first password once. Because the inviter has seen it, that ID works at that hospital only. An invitation never changes an existing password.
 - **Lost password:** the operator runs `backend_db.py set-password --login <ID>`. The running service cannot replace a password (database trigger). People cannot change their own yet.
 - **No proof of person:** patient access and platform administrators still cannot be approved after this sign-in (§4a).
-- **Patients** still use a phone number and a one-time code.
+- **Patients** use a phone number and a one-time code. The one-command hospital demo skips this for its synthetic patients (`patient/auth/demo`, ADR-026).
 
 ## 5. Endpoints
 

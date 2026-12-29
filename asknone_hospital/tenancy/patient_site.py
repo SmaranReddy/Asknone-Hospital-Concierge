@@ -16,6 +16,7 @@ from ..constants import OPEN_STATUSES
 from ..replies import EMERGENCY_EN, EMERGENCY_HI
 from . import bookings, desk
 from .access import Conflict
+from .profiles import open_demo
 from .scope import NotFound
 
 GENERAL = ("general_coordination", "logistics_bed", "logistics_food", "logistics_visitor", "travel")      # an approved answer may meet these
@@ -28,7 +29,7 @@ _DOCTORS = re.compile(r"\b(doctors?|consultants?|specialists?)\b.{0,40}\b(availa
 _MINE = re.compile(r"\bmy (next |upcoming )?(appointments?|bookings?|token)\b|\bappointment status\b|\bstatus of my\b")
 _BAD_NEWS = re.compile(r"\b(meaning|mean|means|explain|normal|abnormal|serious|cancer|worried|worse)\b")
 
-NO_ANSWER = ("I don't have an approved answer to that. The front desk can help you, or sign in here and I'll pass your question to the right person.")
+NO_ANSWER = ("I don't have an approved answer to that. The front desk can help you, or I can pass your question to the right person.")
 CLINICAL = "I can't advise on symptoms, medicines or results. A doctor is the right person for that. I can help you book an appointment."
 LINES = {
     "book": "Sure! I can help you book an appointment.\nPlease confirm the patient details.",
@@ -45,7 +46,7 @@ def site(store):
     w = store.hospital.website
     if not w:
         raise NotFound("this hospital has no website")
-    return {"hospital_id": store.tenant_id, "now": store.now().isoformat(timespec="seconds"), "synthetic": store.synthetic, "brand": w["brand"], "theme": w["theme"], "hero": w["hero"], "notice": w["notice"],
+    return {"hospital_id": store.tenant_id, "now": store.now().isoformat(timespec="seconds"), "synthetic": store.synthetic, "open_demo": open_demo(store), "brand": w["brand"], "theme": w["theme"], "hero": w["hero"], "notice": w["notice"],
             "specialities": w["specialities"], "faqs": [{"question": f["question"], "answer": f["answer"]} for f in w["faqs"]], "doctors": doctors(store)}
 
 

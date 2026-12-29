@@ -52,7 +52,7 @@ function page() {
         h("section.block", { id: "faqs" }, h("h2", {}, "Questions and answers"), w.faqs.map((f) => h("details.faq", {}, h("summary", {}, f.question, icon("down", 18)), h("p", {}, f.answer))))),
       h("footer", {}, logo(w.brand, true, w.brand.city), h("p", {}, "This is a demonstration with invented patients, doctors and answers. It is not a real hospital's website and gives no medical advice. In an emergency call your local emergency number."),
         h("p", {}, h("a", { href: "/staff" }, "Hospital staff sign-in")))),
-    panel, launcher);
+    h("div.scrim"), panel, launcher);
   document.addEventListener("click", (e) => document.querySelectorAll("details.menu[open]").forEach((m) => { if (!m.contains(e.target)) m.open = false; }));
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") { document.querySelectorAll("details.menu[open]").forEach((m) => { m.open = false; }); closeNav(); } });
 }
@@ -60,16 +60,18 @@ function page() {
 // ---------------------------------------------------------------- the chat window
 const log = h("div.log", { role: "log", "aria-live": "polite", tabindex: "0", "aria-label": "Conversation" }), said = h("div.said"), area = h("div.step"), status = h("span.status"), who = h("div.who"), panel = h("section.chat", { "aria-label": "Chat", hidden: true });
 const input = h("input", { type: "text", maxlength: 2000, placeholder: "Type your message...", "aria-label": "Your message", autocomplete: "off" }), send = h("button.send", { type: "submit", "aria-label": "Send" }, icon("send", 24));
+const notYet = (what) => place(h("p", {}, `${what} are not part of this demonstration. Please type your message.`));
+const clip = h("button.tool", { type: "button", "aria-label": "Attach a file", title: "Attach a file", onclick: () => notYet("File uploads") }, icon("clip", 28)), mic = h("button.tool", { type: "button", "aria-label": "Speak", title: "Speak", onclick: () => notYet("Voice messages") }, icon("mic", 24));
 const launcher = h("button.launcher", { type: "button", hidden: true, onclick: () => show(true) }, icon("chat", 26), h("span", {}, "Chat with us"));
 
 function buildPanel() {
   const quick = (name, text, act, wide) => h("button.quick", { type: "button", class: wide ? "wide" : "", onclick: act }, icon(name, 32), h("span", {}, text));
   put(log, bubble("assistant", `👋 Hello! I'm your ${site.brand.assistant_name}.\nHow can I help you today?`, inIndia(hospitalNow()).time),
-    h("div.quicks", {}, quick("calendar", "Book an Appointment", () => step("book")), quick("reschedule", "Reschedule / Cancel", () => step("manage")), quick("file", "Check Reports", () => step("reports")), quick("heart", "Follow-up Care", () => step("followup")),
+    h("div.quicks", {}, quick("calendar", "Book an Appointment", () => step("book")), quick("reschedule", "Reschedule / Cancel", () => step("manage")), quick("file", "Check\nReports", () => step("reports")), quick("heart", "Follow-up\nCare", () => step("followup")),
       quick("users", "Doctor Availability", () => step("doctors"), true), quick("help", "Ask a Question (FAQs)", () => step("faq"), true)), said, area);
   put(panel, h("header", {}, h("span.chat-mark", {}, mark(38)), h("div.chat-title", {}, h("h2", {}, site.brand.name), h("p", {}, "Virtual Assistant", status)),
     h("button.round-button", { type: "button", "aria-label": "Minimise chat", onclick: () => show(false) }, icon("minus")), h("button.round-button", { type: "button", "aria-label": "Close chat and sign out", title: "Close and sign out", onclick: close }, icon("close"))),
-  who, log, h("form.write", { onsubmit: (e) => { e.preventDefault(); const text = input.value.trim(); if (text) busy(send, () => typed(text)); else input.focus(); } }, input, send));
+  who, log, h("form.write", { onsubmit: (e) => { e.preventDefault(); const text = input.value.trim(); if (text) busy(send, () => typed(text)); else input.focus(); } }, clip, h("div.entry", {}, input, mic), send));
   drawWho();
 }
 
@@ -87,7 +89,7 @@ async function close() {
 
 function drawWho() {
   put(who, me && [icon("user", 18), h("span", {}, `Signed in: ${me.patient.name}`), earlier && h("button.link", { type: "button", onclick: () => run(goBack) }, "Earlier conversation"), h("button.link", { type: "button", onclick: async () => { await signOut(); draw(); put(area); } }, "Sign out")]);
-  who.hidden = !me;
+  who.hidden = !me || site.open_demo;                 // the demonstration signs nobody in on the screen
 }
 async function goBack() {
   messages = await get(`${door}/conversations/${earlier}/messages`); chat = earlier; earlier = null;
@@ -104,6 +106,7 @@ function bubble(sender, text, at, label) {
 const LABEL = { human: "Hospital staff", system: "Hospital update" };
 function draw() {
   put(said, guest.map((g) => bubble(g.sender, g.body, g.at)), messages.map((m) => bubble(m.sender, m.body, stamp(m.created_at), LABEL[m.sender])));
+  if (area.querySelector(".asks") && confirms()) said.lastElementChild.remove();       // the patient card below says it
   down();
 }
 function stamp(utc) { const t = inIndia(utc), now = inIndia(hospitalNow()); return t.date === now.date ? t.time : `${day(t.date)}, ${t.time}`; }
@@ -111,7 +114,8 @@ const unsaid = (n) => { guest.splice(n); keep(); draw(); };                // sa
 function local(sender, body) { guest.push({ sender, body, at: inIndia(hospitalNow()).time }); keep(); draw(); }
 
 // The guided step sits at the end of the conversation. Its result comes back from the server as a message.
-function place(...kids) { put(area, h("div.line.assistant", {}, h("span.from", {}, mark(28)), h("div.bubble.form", {}, kids))); down(); }
+const confirms = () => messages.at(-1)?.sender === "assistant" && /confirm the patient details/.test(messages.at(-1).body);
+function place(...kids) { const merged = area.querySelector(".asks"); put(area, h("div.line.assistant", {}, h("span.from", {}, mark(28)), h("div.bubble.form", {}, kids))); if (merged || area.querySelector(".asks")) draw(); down(); }
 const stepError = (e) => { area.querySelector(".error")?.remove(); (area.querySelector(".form") || area).append(h("p.error", { role: "alert" }, e.message)); down(); };
 const act = (button, work) => busy(button, () => { area.querySelector(".error")?.remove(); return work(); }, stepError);
 const button = (text, work, kind = "primary") => { const b = h("button.btn", { type: "button", class: kind, onclick: () => act(b, work) }, text); return b; };
@@ -135,8 +139,22 @@ async function enter() {
   drawWho();
 }
 
-function signIn(then) {
+async function openDemo(who) {                                      // presenting only: the server decides whether this exists
+  const { token } = await post(`${door}/auth/demo`, { who });
+  session.token = token;
+  await enter(); put(area); draw();
+  const next = pending; pending = null;
+  if (next) await next();
+}
+
+async function signIn(then, another = false) {
   pending = then;
+  if (site.open_demo && !another) return openDemo("");
+  if (site.open_demo) {
+    const other = h("input", { type: "text", autocomplete: "off", maxlength: 24, required: true, placeholder: "e.g. +1 312 555 0102" });
+    const form = h("form.stack", { onsubmit: (e) => { e.preventDefault(); act(form.lastChild, () => openDemo(other.value.trim())); } }, h("p", {}, "Which patient is it for?"), field("Registered mobile number or UHID", other), h("button.btn.primary", {}, "Continue"));
+    place(form); return other.focus();
+  }
   const phone = h("input", { type: "text", autocomplete: "off", maxlength: 24, placeholder: "e.g. +1 312 555 0101" }), code = h("input", { type: "text", inputmode: "numeric", autocomplete: "one-time-code", maxlength: 6 });
   const ask = h("form.stack", { onsubmit: (e) => { e.preventDefault(); act(ask.lastChild, sendCode); } }, h("p", {}, "To protect patient information, please sign in first."),
     field("Registered mobile number or UHID", phone), h("button.btn.primary", {}, "Send code"));
@@ -172,8 +190,8 @@ async function typed(text) {
     } else {
       const out = await post(`${base}/ask`, { text }), n = guest.length, again = () => { unsaid(n); return typed(text); };
       input.value = ""; put(area); local("patient", text); local("assistant", out.reply);
-      if (out.kind === "unknown") place(h("p", {}, "Shall I pass your question to the hospital?"), button("Sign in and send it", async () => signIn(again)));
-      else if (out.action && NEEDS_YOU.includes(out.action)) signIn(again);
+      if (out.kind === "unknown") place(h("p", {}, "Shall I pass your question to the hospital?"), button(site.open_demo ? "Yes, send it" : "Sign in and send it", async () => signIn(again)));
+      else if (out.action && NEEDS_YOU.includes(out.action)) await signIn(again);
       else if (out.action) await open(out.action);
     }
   } catch (e) { place(h("p.error", { role: "alert" }, e.message)); }
@@ -188,7 +206,7 @@ async function step(name, chosen = {}) {
     const n = guest.length;
     local("patient", ASK[name]);
     if (!NEEDS_YOU.includes(name)) return await open(name, chosen);
-    signIn(() => { unsaid(n); return step(name, chosen); });
+    await signIn(() => { unsaid(n); return step(name, chosen); });
   } catch (e) { place(h("p.error", { role: "alert" }, e.message)); }
 }
 async function open(name, chosen = {}) {
@@ -200,8 +218,8 @@ async function open(name, chosen = {}) {
 
 function patientCard(kind, chosen) {
   const p = me.patient;
-  place(!/confirm the patient details/.test(said.lastElementChild?.textContent || "") && h("p", {}, "Please confirm the patient details."),
-    h("div.person", {}, h("span.avatar", {}, icon("user", 30)), h("div", {}, h("b", {}, p.name), h("p", {}, `UHID: ${p.uhid}`, h("i", {}, "|"), `${p.age} Years`)), h("button.link", { type: "button", onclick: async () => { await signOut(); draw(); signIn(() => step(kind === "new" ? "book" : "followup", chosen)); } }, "Change")),
+  place(h("div.asks", {}, (confirms() ? messages.at(-1).body : "Please confirm the patient details.").split("\n").map((x) => h("p", {}, x))),
+    h("div.person", {}, h("span.avatar", {}, icon("user", 30)), h("div", {}, h("b", {}, p.name), h("p", {}, `UHID: ${p.uhid}`, h("i", {}, "|"), `${p.age} Years`)), h("button.link", { type: "button", onclick: async () => { await signOut(); draw(); signIn(() => step(kind === "new" ? "book" : "followup", chosen), true); } }, "Change")),
     button("Confirm & Proceed", async () => (kind === "followup" ? followUp() : choose({ kind, ...chosen }))));
 }
 

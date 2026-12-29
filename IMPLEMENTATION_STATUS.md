@@ -11,6 +11,10 @@ The single source of truth for what exists. **Update it in the same change that 
 
 Last verified: **18 Dec 2026** (see the first dated entry below); earlier: **11 Dec 2026** on branch `integration/asknone-prototype` (merge of `feat/phase-1-api-contract` and `aahil/ui-ai-booking`), by reading the code and running the suite: `python -m unittest discover -s tests` → **Ran 462 tests, OK**. Also run on 11 Dec: app start + `/_stcore/health` = `ok`; real-Chrome `tests/browser/browser_smoke.py` **PASSED** and `tests/browser/live_update_smoke.py` **PASSED** (two browser sessions, reload) against scratch DBs; restart persistence checked; one launch configured only through `.env`. **Not** run: a live Anthropic API call (no credentials on the dev machine), a Docker build (daemon not running), `openapi/check_contract.py` (PyYAML not installed; contract unchanged).
 
+**29 Dec 2026 (latest), chat of the hospital demo without a code (ADR-026), same branch:**
+- **Implemented, local demonstration only:** the request leads straight to the patient card of the example patient; **Change** takes another one. Look of the reference design: dimmed page, one bubble with the card, paperclip and microphone.
+- **Not implemented, and said so on the screen:** file upload and voice behind those two buttons.
+
 **29 Dec 2026 (last), staff and administrators sign in with a user ID and a password (ADR-025), same branch:**
 - **Implemented, synthetic demos only, refused in production:** `POST /auth/login` and `/platform/auth/login`, Argon2id hashes, five attempts per ID in 15 minutes, HttpOnly cookie on the staff page, first password for invited people, `backend_db.py set-password`, migration 0004, fixed demo accounts (`DEMO_RUNBOOK.md` A3). The staff one-time codes are gone from the API, the pages and the database.
 - **Unchanged:** permissions, tenant isolation, access approval, single sign-on. The patient chat and the older Streamlit demo still use one-time codes.

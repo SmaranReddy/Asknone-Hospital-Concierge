@@ -63,8 +63,7 @@ def token(who, hospital=MAA):
         if staff:
             got = api("POST", "/auth/login", None, {"login": who, "password": PASSWORD})[1]
         else:
-            api("POST", f"{base}/code", None, {"phone": who})
-            got = api("POST", f"{base}/verify", None, {"phone": who, "code": code(who)})[1]
+            got = api("POST", f"{base}/demo", None, {"who": who})[1]
         if got:
             break
         time.sleep(5)
@@ -140,17 +139,11 @@ def journey(b):
     check("2 the chat is open, with the hospital's name and its live status")
     p.screenshot(path=SHOTS / "chat-start.png")
     say(p, "I want to book a follow-up for my sinus problem.")
-    p.get_by_label("Registered mobile number or UHID").fill("ENT0345678")
     check("3 the patient asks to book")
-    p.get_by_role("button", name="Send code").click()
-    p.get_by_label("6-digit code").fill("000000")
-    p.get_by_role("button", name="Verify").click()
-    expect(p.locator(".step .error")).to_be_visible()
-    p.get_by_label("6-digit code").fill(code(phone))
-    p.get_by_role("button", name="Verify").click()
     expect(p.locator(".step .person")).to_contain_text("UHID: ENT0345678")
     expect(p.locator(".step .person")).to_contain_text("Mrs. Kavitha R")
-    check("4 identified by UHID and one-time code (a wrong code is refused)")
+    expect(p.locator(".step .form")).to_contain_text("Sure! I can help you book a follow-up.")
+    check("4 the patient card appears at once: no number, no code, one bubble", p.locator(".step input").count() == 0 and p.locator(".chat").get_by_text("confirm the patient details").count() == 1 and p.locator(".who").is_hidden())
     p.screenshot(path=SHOTS / "chat-patient.png")
     stored = [m["body"] for m in api("GET", f"/h/{MAA}/patient/conversations/" + p.evaluate("k => sessionStorage.getItem(k)", f"asknone.patient.{MAA}.chat") + "/messages",
                                      p.evaluate("k => sessionStorage.getItem(k)", f"asknone.patient.{MAA}"))[1]]
@@ -229,6 +222,21 @@ def journey(b):
     keep(p, phone, f"asknone.patient.{MAA}")
 
 
+def codes(b):
+    """Not among the default parts: needs the demo started with --patient-codes."""
+    p = b.page(f"/h/{MAA}")
+    p.get_by_role("button", name="Book an Appointment").click()
+    p.get_by_label("Registered mobile number or UHID").fill("ENT0345678")
+    p.get_by_role("button", name="Send code").click()
+    p.get_by_label("6-digit code").fill("000000")
+    p.get_by_role("button", name="Verify").click()
+    expect(p.locator(".step .error")).to_be_visible()
+    p.get_by_label("6-digit code").fill(code("+13125550101"))
+    p.get_by_role("button", name="Verify").click()
+    expect(p.locator(".step .person")).to_contain_text("UHID: ENT0345678")
+    check("with --patient-codes: identified by one-time code, and the way without one is refused", api("POST", f"/h/{MAA}/patient/auth/demo", None, {"who": ""})[0] == 401)
+
+
 # ---------------------------------------------------------------------------------------------------------------- the chat
 def chat(b):
     p = b.family()
@@ -250,10 +258,14 @@ def chat(b):
 
     p = b.page(f"/h/{MAA}")                                # the big button of the page, signed out
     p.get_by_role("button", name="Book Appointment").click()
+    p.get_by_role("button", name="Change").click()
+    p.get_by_label("Registered mobile number or UHID").fill("ENT9999999")
+    p.get_by_role("button", name="Continue").click()
+    expect(p.locator(".step .error")).to_contain_text("No patient is registered")
     p.get_by_label("Registered mobile number or UHID").fill("+1 312 555 0105")
-    p.get_by_role("button", name="Send code").click()
-    p.get_by_label("6-digit code").fill(code("+13125550105"))
-    p.get_by_role("button", name="Verify").click()
+    p.get_by_role("button", name="Continue").click()
+    expect(p.locator(".step .person")).not_to_contain_text("Kavitha")
+    check("Change takes another patient; an unknown UHID is refused", p.locator(".step .person").count() == 1)
     p.get_by_role("button", name="Confirm & Proceed").click()
     check("booking from the page: the request is shown once after the sign-in", p.locator(".line.mine", has_text="I want to book an appointment").count() == 1)
     p.locator(".step .choice", has_text="Ear Care").click()

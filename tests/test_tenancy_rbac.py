@@ -79,7 +79,7 @@ class CrossTenant(Api):
         open_ |= {f"{V1}/h/{{hospital}}/{x}" for x in ("site", "doctors", "slots", "ask")}      # the hospital's public website: no patient (ADR-024)
         checked = 0
         for method, path in _paths(self.http.app):
-            if path in open_ or path.endswith(("/patient/auth/code", "/patient/auth/verify")):
+            if path in open_ or path.endswith(("/patient/auth/code", "/patient/auth/verify", "/patient/auth/demo")):
                 continue
             url = path.replace("{hospital}", self.a).replace("{kind}", "sites").replace("{decision}", "approve")
             url = re.sub(r"\{(content_id|shift_id|rx_id)\}", "1", url)

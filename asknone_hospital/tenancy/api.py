@@ -28,7 +28,7 @@ from .db import BackendError, Database, PgStore, TenantUnavailable
 from .hospital_admin import Conflict, HospitalAdmin
 from .identity import Identity, NotSignedIn, SignInMismatch, TenantStaffAuth, TooManyAttempts
 from .platform_admin import PlatformAdmin
-from .profiles import number_for, resolver_for
+from .profiles import demo_patient, number_for, open_demo, resolver_for
 from .scope import NotFound, TenantStaffScope
 from .sso import IdTokens, SsoError
 
@@ -230,6 +230,10 @@ class Review(Body):
 
 class PhoneRequest(Body):
     phone: Name
+
+
+class DemoPatient(Body):
+    who: Annotated[str, Field(max_length=120)] = ""
 
 
 class PhoneCheck(Body):
@@ -777,6 +781,18 @@ def create_app(db: Database, identity: Identity) -> FastAPI:
         if not out.token:
             raise AuthRequired("That code is not valid.")
         return {"token": out.token}
+
+    @app.post(f"{door}/auth/demo", tags=["patient chat"])
+    def patient_demo(body: DemoPatient, at: Door):
+        """Presenting only: a synthetic patient's session without a code. Refused unless the demo launcher switched it on (profiles.open_demo)."""
+        store, auth = at
+        if not open_demo(store):
+            raise AuthRequired("Please sign in with a code.")
+        patient = demo_patient(store, body.who)
+        token = patient and auth.demo_sign_in(patient)
+        if not token:
+            raise NotFound("No patient is registered with that number or UHID.")
+        return {"token": token}
 
     @app.post(f"{door}/auth/logout", tags=["patient chat"])
     def patient_logout(at: Door, token: Token):

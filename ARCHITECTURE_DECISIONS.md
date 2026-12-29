@@ -639,3 +639,11 @@ Record every significant technical decision here: what was decided, why, and wha
   - Anybody who reaches a running demo can sign in. API and administration screens listen on this computer only (the screens refuse otherwise), and it must not be put on the internet like this.
   - Demo databases from before have other logins. The launcher starts a new one and leaves the old one on disk.
   - Not built: changing one's own password, password rules beyond a length, a limit per address. Production needs single sign-on instead.
+
+## ADR-026: The hospital demo's chat shows a synthetic patient without a code
+
+- **Status:** Accepted (2026-12-29, project owner's request: "remove phone code complications for now"). Local demonstration only.
+- **Problem:** The reference design goes from the request straight to the patient card. The number and the one-time code broke that in a presentation.
+- **Decision:** `scripts/hospital_demo.py` sets the existing `ASKNONE_DEMO_PICKER=1`. `POST /h/{hospital}/patient/auth/demo` then opens a normal, audited patient session for the hospital's example patient (`deployment_meta.demo_patient`) or for a typed number or UHID. Everything after that is unchanged: `PatientScope`, one hospital, emergency first.
+- **Limits:** needs the setting, demo mode, a synthetic hospital and registration details. Production refuses the setting. Off everywhere else; the sign-in with a code stays (`--patient-codes`).
+- **Consequence:** in this demo anybody at the computer sees every synthetic patient. The presenter must say that real patients prove who they are.

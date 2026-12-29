@@ -77,6 +77,41 @@ class Desk(unittest.TestCase):
         return self.call(token, "POST", f"/h/{hospital}/patient/conversations", 201)["id"]
 
 
+class OpenDemo(Desk):
+    """The presenter's chat without a code (ADR-026): only when switched on, only for a synthetic hospital, never in production."""
+    ON = {"ASKNONE_DEMO_PICKER": "1"}
+
+    def enter(self, expect_=200, hospital=MAA, **body):
+        return self.call(None, "POST", f"/h/{hospital}/patient/auth/demo", expect_, **(body or {"who": ""}))
+
+    def test_off_by_default(self):
+        self.assertFalse(self.call(None, "GET", f"/h/{MAA}/site")["open_demo"])
+        self.enter(401)
+        self.enter(401, who="ENT0345678")
+
+    def test_opens_the_example_patient_and_another_one(self):
+        with unittest.mock.patch.dict("os.environ", self.ON):
+            self.assertTrue(self.call(None, "GET", f"/h/{MAA}/site")["open_demo"])
+            for body in ({}, {"who": "ENT0345678"}, {"who": KAVITHA_PHONE}):
+                token = self.enter(**body)["token"]
+                self.assertEqual(self.call(token, "GET", f"/h/{MAA}/patient/home")["patient"]["uhid"], "ENT0345678")
+            for who in ("ENT9999999", "+1 312 555 0199", "PT-1001", "nonsense"):
+                self.enter(404, who=who)
+            other = self.enter(hospital=SUN)["token"]                                   # each hospital has its own example
+            self.assertEqual(self.call(other, "GET", f"/h/{SUN}/patient/home")["patient"]["uhid"], "SUN0001001")
+            self.call(other, "GET", f"/h/{MAA}/patient/home", 401)
+            self.call(token, "GET", "/desk/patients", 401)                              # a patient's session, nothing more
+
+    def test_never_in_production_and_only_with_registration_details(self):
+        from asknone_hospital.tenancy import profiles
+        from asknone_hospital.tenancy.db import PgStore
+        with unittest.mock.patch.dict("os.environ", self.ON):
+            self.assertTrue(profiles.open_demo(self.store))
+            with unittest.mock.patch.dict("os.environ", {"ASKNONE_ENV": "production"}):
+                self.assertFalse(profiles.open_demo(self.store))
+            self.assertFalse(profiles.open_demo(PgStore(th.db(), th.new_hospital())))   # the older demo registry
+
+
 class Seed(Desk):
     def test_the_accounts_of_the_runbook_work_and_the_password_is_nowhere_else(self):
         """The runbook is where the presenter reads the public demo password; only hashes are in the code, the fixtures and the database."""

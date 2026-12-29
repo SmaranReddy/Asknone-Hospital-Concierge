@@ -5,11 +5,13 @@ other. Fabricated numbers only (+1 NXX 555-01XX), demo sign-in only: production 
 A hospital uses it when it says so (deployment_meta `patient_identity` = `profiles`); every other hospital keeps the demo registry.
 """
 import hashlib
+import os
 import re
 
 from ..auth import settings
 from ..auth.identity import DemoRegistryResolver, IdentityConfigError
 from ..auth.otp import is_fabricated_number
+from ..auth.phone import InvalidPhone, normalise_phone
 
 UHID = re.compile(r"^[A-Za-z]{2,5}\s?-?\d{5,10}$")
 
@@ -32,6 +34,25 @@ class ProfileResolver(DemoRegistryResolver):
 
 def resolver_for(store):
     return ProfileResolver if store.deployment_meta().get("patient_identity") == "profiles" else None
+
+
+def open_demo(store):
+    """True when patients of this synthetic hospital are shown without proving who they are (ASKNONE_DEMO_PICKER=1, for presenting; ADR-026).
+    Every condition is needed. Production refuses the setting at start-up and the demo sign-in as well."""
+    return bool(os.environ.get("ASKNONE_DEMO_PICKER") == "1" and settings.is_demo() and not settings.is_production() and store.synthetic and resolver_for(store))
+
+
+def demo_patient(store, typed=None):
+    """The patient the demonstration opens: the one with this mobile number or UHID, or the hospital's example patient. None if there is none."""
+    if not open_demo(store):
+        return None
+    if not (typed or "").strip():
+        return store.deployment_meta().get("demo_patient")
+    try:
+        found = ProfileResolver(store)._own(normalise_phone(number_for(store, typed)))
+    except InvalidPhone:
+        return None
+    return found[0]["patient_id"] if len(found) == 1 else None
 
 
 def number_for(store, typed):

@@ -6,7 +6,7 @@ r"""Starts the hospital demo on this computer: a private PostgreSQL, the migrati
 
 Needs PostgreSQL 15 or newer to be INSTALLED (its programs; the service need not run and is never touched), or --admin-url of a server used for
 nothing else of AskNone. Data and generated passwords live outside the repository, in --home (default: %LOCALAPPDATA%\AskNone\hospital-demo).
-Staff sign in with a user ID and the public demo password of DEMO_RUNBOOK.md. A patient's one-time code for the chat appears in this window. Ctrl+C stops everything; the data is kept for the next start. Synthetic data only; refuses production.
+Staff sign in with a user ID and the public demo password of DEMO_RUNBOOK.md. The chat opens the example patient without a code (--patient-codes switches the codes on). Ctrl+C stops everything; the data is kept for the next start. Synthetic data only; refuses production.
 """
 import argparse
 import glob
@@ -84,7 +84,8 @@ class Server:
             self.stop()                                   # left behind by a window that was closed without Ctrl+C: only one launcher holds the lock
         port = free_port()
         options = f"-p {port} -h 127.0.0.1" + ("" if os.name == "nt" else f" -k {home}")
-        self._run("pg_ctl", "-D", self.data, "-w", "-l", self.log, "-o", options, "start")
+        # After a window closed without Ctrl+C the server repairs itself first: 75 s were seen with many old demo databases, and pg_ctl gives up after 60.
+        self._run("pg_ctl", "-D", self.data, "-w", "-t", "600", "-l", self.log, "-o", options, "start")
         self.url = f"postgresql://postgres:{conf['pg_password']}@127.0.0.1:{port}/postgres"
 
     def _run(self, name, *args):
@@ -131,7 +132,7 @@ def banner(base, seeded):
         for s in fixture(h)["staff"]:
             print(f"    {s['login']:<34} {s['template'].replace('_', ' '):<24} {s['name']}")
     print(f"    {PLATFORM_ADMIN[0]:<34} {'platform administrator':<24} (admin_app.py only: no access to patients)")
-    print("\n  Patients on the MAA ENT website: +1 312 555 0101 or ENT0345678 (Mrs. Kavitha R), 0102 … 0124 the others.\n  Their one-time code for the chat appears HERE in this window.")
+    print("\n  The chat on the MAA ENT website opens as Mrs. Kavitha R (ENT0345678), without a code. \"Change\" takes another patient: +1 312 555 0102 … 0124.")
     print(f"\n  Ctrl+C stops the demo. The data is kept.\n{line}\n", flush=True)
 
 
@@ -142,6 +143,7 @@ def main():
     ap.add_argument("--fresh", action="store_true", help="start a new demo database; the old one is kept")
     ap.add_argument("--at", metavar="HH:MM", help="a new demo database on a simulated clock that starts at this time today")
     ap.add_argument("--admin-url", help="use this PostgreSQL server instead of a private one")
+    ap.add_argument("--patient-codes", action="store_true", help="patients of the website chat sign in with a one-time code from this window, instead of being shown at once")
     ap.add_argument("--code-file", help="for automated browser checks only: also write one-time codes to this file")
     a = ap.parse_args()
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -162,6 +164,8 @@ def main():
     for k in [k for k in os.environ if k.startswith("ASKNONE_") and k != "ASKNONE_PG_BIN"]:
         del os.environ[k]
     os.environ.update({"ASKNONE_NO_DOTENV": "1", "ASKNONE_USE_LLM": "0", "ASKNONE_DB_PATH": str(home / "unused.db"), "ASKNONE_AUTH_SECRET": conf["auth_secret"], "ASKNONE_BACKEND_AUTH": "demo"})
+    if not a.patient_codes:                               # the chat shows the example patient at once (ADR-026)
+        os.environ["ASKNONE_DEMO_PICKER"] = "1"
     if a.code_file:
         os.environ["ASKNONE_DEV_OTP_OUTBOX"] = a.code_file
 

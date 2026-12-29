@@ -45,7 +45,7 @@ This one command creates the database, runs the migrations, loads the synthetic 
 
 - **Start it again on the morning of the presentation.** "Today" is filled when the demo starts, for that day only. On a Sunday the clinics are closed.
 - Every `--at` is a new start: what was done before is not in it.
-- Ctrl+C stops everything. Data and generated passwords are in `%LOCALAPPDATA%\AskNone\hospital-demo`, outside the repository. Older databases stay there until that folder is deleted.
+- Ctrl+C stops everything. If the window was closed another way, the next start can stay at "Starting the private database" for a minute or two. Let it finish. Data and generated passwords are in `%LOCALAPPDATA%\AskNone\hospital-demo`, outside the repository. Older databases stay there until that folder is deleted.
 - Use `127.0.0.1`, not `localhost`: on Windows it is noticeably faster.
 
 **Setting it up by hand** (own PostgreSQL server): `scripts\backend_db.py bootstrap`, then `upgrade` (`MULTI_TENANCY.md` §6), then `.venv\Scripts\python scripts\seed_hospital_demo.py`, then the API. The seed can run any number of times.
@@ -89,11 +89,11 @@ Staff and administrators enter a user ID and a password. That is all: no code, n
 - **A new employee** gets a first password, shown once on the screen after the invitation. Patient access for them cannot be approved in this demo, because a password does not prove who somebody is.
 - **A lost password** (for an own PostgreSQL server): `scripts\backend_db.py set-password --login <ID>`.
 
-A patient's chat on the website still uses a phone number and a one-time code. That code appears **in the window where the demo runs**.
+**Patients need no sign-in in this demo.** The chat opens the example patient, Mrs. Kavitha R, as soon as something about a patient is asked. **Change** in the patient card takes another one. To show the sign-in with a one-time code instead, start with `--patient-codes`; the code appears in the window where the demo runs. The paperclip and the microphone only say that they are not part of the demonstration.
 
-| Patient (website) | Sign in with |
+| Patient (website) | Type after **Change** |
 |---|---|
-| Mrs. Kavitha R, the main example | `+1 312 555 0101` or UHID `ENT0345678` |
+| Mrs. Kavitha R, the main example | opens by herself (`+1 312 555 0101` or UHID `ENT0345678`) |
 | 23 others | `+1 312 555 0102` … `0124` |
 
 ## A4. The demonstration (10 to 12 minutes)
@@ -103,8 +103,8 @@ Two browser windows side by side: the website, and the dashboard signed in as **
 | Step | Do | Say |
 |---|---|---|
 | 1 | Open the website. The chat is open and shows **Online** | "Online is the real state of the service." |
-| 2 | Type *"I want to book a follow-up for my sinus problem."* | |
-| 3 | Sign in as `ENT0345678`; read the code from the window | "Nobody sees a record before proving who they are." |
+| 2 | Type *"I want to book a follow-up for my sinus problem."* | "The assistant understands and shows the patient." |
+| 3 | The card shows Mrs. Kavitha R, ENT0345678 | "In real use the patient proves who they are first. That step is switched off for this presentation." |
 | 4 | **Confirm & Proceed**, then **Nose & Sinus Care**, **Dr. Arvind S**, **today**, any time, **Confirm booking**. (Another day cannot become a visit in step 8) | "These are the doctor's real free times in the system." |
 | 5 | The chat shows the reference `APT-…` | |
 | 6 | Dashboard: bell, then **Appointments** | "The hospital has it at the same moment, marked as booked on the website." |
@@ -130,13 +130,14 @@ Also worth showing:
 | "This demo is already running in another window" | Use that window, or close it |
 | "Offline" in the chat | The demo window was closed. Start it again |
 | "Too many attempts" at the staff sign-in | Wait 15 minutes, use another account, or start again with `--at` |
-| No code arrives in the patient chat | Wait a minute between codes; after five in an hour, use another account or start again with `--at` |
+| No code arrives in the patient chat (only with `--patient-codes`) | Wait a minute between codes; after five in an hour, use another account or start again with `--at` |
 | A page says the session has ended | Sign in again; 30 minutes without use end a session |
 
 ## A6. Do not claim
 
 - That it is connected to a hospital system, sends SMS, or is in use. It is not.
 - That it is certified, clinically validated, or that any figure comes from MAA ENT. All are invented.
+- That patients are shown without proving who they are in real use. That is this demonstration only.
 - That sign-in is ready for production: public passwords and codes on a screen are for demonstrations only.
 
 # Part B: the coordination demo on an iPad

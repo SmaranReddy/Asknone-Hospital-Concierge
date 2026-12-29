@@ -129,6 +129,7 @@ def seed_people(db, owner_url, hospital_id, data, now):
                 con.execute("INSERT OR IGNORE INTO invoices(id,patient_id,issued_on,lines_json,total_inr,paid_inr,source) VALUES(?,?,?,?,?,?,?)",
                             (bid, pid, on, json.dumps(lines), sum(x["amount"] for x in lines), paid, SOURCE))
         con.execute("INSERT OR IGNORE INTO deployment_meta(key,value,updated_at) VALUES('patient_identity','profiles',?)", (now,))
+        con.execute("INSERT OR IGNORE INTO deployment_meta(key,value,updated_at) VALUES('demo_patient',?,?)", (data["patients"][0]["id"], now))
         for t in TABLES:
             own.execute(f"ALTER TABLE asknone.{t} FORCE ROW LEVEL SECURITY")
     backend_db.record_access(owner_url, hospital_id, ACTOR, now, [s["id"] for s in data["staff"]])
