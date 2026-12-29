@@ -164,8 +164,9 @@ def admin(b):
         check(f"admin: {who}: no error on the page {sees}", q.locator("[data-testid=stException]").count() == 0)
         q.get_by_text("Sign out", exact=True).click()
         q.locator("[data-testid=stMain]").get_by_label("User ID", exact=True).wait_for()
-        q.wait_for_timeout(500)
-        check(f"admin: {who} signs out, and what was typed is gone", [q.locator("[data-testid=stMain]").get_by_label(x, exact=True).input_value() for x in ("User ID", "Password")] == ["", ""])
+        expect(q.locator("[data-testid=stMain]").get_by_label("Password", exact=True)).to_have_value("")      # Streamlit shows the old form for a moment while it draws the new one
+        q.wait_for_timeout(1500)
+        check(f"admin: {who} signs out, and what was typed is gone and stays gone", [q.locator("[data-testid=stMain]").get_by_label(x, exact=True).input_value() for x in ("User ID", "Password")] == ["", ""])
         q.context.close()
 
 
