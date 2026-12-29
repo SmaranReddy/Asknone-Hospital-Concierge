@@ -106,7 +106,7 @@ class Browser:
         return p
 
     def staff(self, who, at="", size="desktop", hospital=MAA):
-        p = self.page(f"/staff{at and '#/' + at}", size, "asknone.staff", "0123456789abcdef", token(who, hospital))      # as after a sign-in: the page knows the number, the cookie has the token
+        p = self.page(f"/staff{at and '#/' + at}", size, "asknone.staff.session", "0123456789abcdef", token(who, hospital))      # as after a sign-in: the page knows the number, the cookie has the token
         p.locator("main .title").first.wait_for()
         return p
 
@@ -461,9 +461,9 @@ def roles(b):
 
     s.get_by_role("button", name="Your account").click()
     s.get_by_role("button", name="Sign out").click()
-    s.get_by_label("Work e-mail").wait_for()
+    s.get_by_label("User ID").wait_for()
     s.reload()
-    s.get_by_label("Work e-mail").wait_for()
+    s.get_by_label("User ID").wait_for()
     check("signing out ends the session, also after a reload")
 
 

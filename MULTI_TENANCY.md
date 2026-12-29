@@ -116,15 +116,15 @@ In the catalogue but in no template: `patient.view_all`, `events.simulate`. The 
 - **What an approval covers:** exactly the listed permissions, "only during a shift" if the role says so, and, for people with patient permissions, each site, department, ward and team. A larger role, another place or a department's new team needs a new approval.
 - **Approvals end** when the role or place no longer needs them, on revocation and on deactivation. Putting the permission back or reactivating the person needs a new one. Requests the person was handling go back to the team.
 - **The approver role is sensitive too.** An administrator cannot make their own approver. The platform invites the first one, only while the hospital has none.
-- **An invitation belongs to one provider account** (issuer and subject), not to an e-mail address. A linked account never opens with a demo code, and not when the provider names another human.
+- **An invitation belongs to one provider account** (issuer and subject), not to an e-mail address. A linked account never opens with a password, and not when the provider names another human.
 - **Record:** requester, approver, recipient, hospital, permissions, reason, note, times and outcome, in `access_requests` and the audit log. Refused attempts are logged too.
 - **Second lock in the database:** the service's roles cannot insert a decided request, a grant without an approved request, or a decision whose people are not three different ones. They cannot edit a decision or reopen an ended grant.
 
 **Existing employees.** Migration 0002 keeps the access people had, for **synthetic hospitals only**, marked `migration`. Imported databases are marked `import`. The Overview page lists both as "not independently reviewed". A non-synthetic hospital keeps none.
 
 **What changed for existing use of this backend**
-- With demo sign-in, new employees, reactivated employees and new places get no patient access, because nobody can approve it.
-- With demo sign-in, elevations can no longer be approved.
+- With password sign-in, new employees, reactivated employees and new places get no patient access, because nobody can approve it.
+- With password sign-in, elevations can no longer be approved.
 - Adding an employee and saving roles or places return more fields (`API_REFERENCE.md`).
 - The Streamlit demo and the hosted demo on SQLite are not affected.
 
@@ -206,7 +206,7 @@ For synthetic demos. Single sign-on replaces it completely, and production refus
 - **Limit:** five wrong passwords lock an ID for 15 minutes, known or not. An attempt is recorded before the password is checked, so parallel guesses count. Somebody can lock another person's ID on purpose.
 - **Session:** on the server, 30 minutes idle, 12 hours at most. Deactivation, ended access and a new password end it at once.
 - **Staff page:** the token is in a cookie no script can read (`HttpOnly`, `SameSite=Strict`, `Secure` over HTTPS). The page keeps only the number of its cookie and sends it as `X-AskNone-Session`. A sign-in or change with a cookie must come from the same address (`Origin`). Each tab has its own session.
-- **Administration screens:** Streamlit's server keeps the token. API clients send it as a bearer token.
+- **Administration screens:** Streamlit's server keeps the token. They refuse password sign-in unless started with `--server.address 127.0.0.1`: Streamlit otherwise listens on every network of the computer, and the demo password is public. API clients send it as a bearer token.
 - **New employees:** inviting a new ID shows a generated first password once. Because the inviter has seen it, that ID works at that hospital only. An invitation never changes an existing password.
 - **Lost password:** the operator runs `backend_db.py set-password --login <ID>`. The running service cannot replace a password (database trigger). People cannot change their own yet.
 - **No proof of person:** patient access and platform administrators still cannot be approved after this sign-in (§4a).
@@ -255,7 +255,7 @@ $env:ASKNONE_SYNTHETIC_SOURCE_DIR = "$PWD\data\synthetic\sources"
 .venv\Scripts\python scripts\tenant_worker.py --interval 60
 # 5. Administration screens, http://localhost:8510
 $env:ASKNONE_BACKEND_URL = "http://127.0.0.1:8800"
-.venv\Scripts\python -m streamlit run admin_app.py --server.port 8510 --theme.base light --theme.primaryColor "#0b4db5"
+.venv\Scripts\python -m streamlit run admin_app.py --server.port 8510 --server.address 127.0.0.1 --server.headless true --theme.base light --theme.primaryColor "#0b4db5"
 ```
 
 **See an approval succeed.** Password sign-in cannot approve. This starts everything on a temporary database, with a test identity provider on this computer:
@@ -318,7 +318,7 @@ What changes on import:
 |---|---|
 | Approval rules, revocation, platform administrator lifecycle, screens, database guards | Implemented and tested, synthetic data |
 | Single sign-on, verified person | Partial: works with the test provider; no real provider |
-| Approving patient access with demo sign-in | Unavailable on purpose |
+| Approving patient access with password sign-in | Unavailable on purpose |
 | MFA, one provider per hospital, patient sign-in, periodic access review | Not built |
 
 Known smaller gap: if an employee is deactivated in the same instant as they accept a request, the request can stay in their name. They cannot act on it; a supervisor can reassign it. The same goes for an employee whose place is approved but whose right to handle requests is not: the roster can still name them.

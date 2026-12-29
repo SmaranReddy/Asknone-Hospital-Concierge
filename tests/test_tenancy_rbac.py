@@ -678,7 +678,8 @@ class SignIn(Api):
         self.assertIn("Secure", self.http.post("https://testserver" + V1 + "/auth/login", headers={"Origin": "https://testserver"}, json=body).headers["set-cookie"])
         self.page("GET", "/me", number)
         self.page("GET", "/me", None, expect_=401)          # the cookie alone, as a foreign page would send it, is nothing
-        self.page("GET", "/me", "0" * 16, expect_=401)
+        for unknown in ("0" * 16, "x" * 43, "../" + number, number + ";"):      # 43: a tab from before this sign-in sends its old token
+            self.page("GET", "/me", unknown, expect_=401)
         for origin in (None, "https://evil.example"):
             self.page("POST", "/auth/logout", number, origin, 403)
             self.page("POST", "/me/hospital", number, origin, 403, {"hospital_id": self.a})

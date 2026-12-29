@@ -247,7 +247,14 @@ class Screens(Base):
     def test_demo_sign_in_through_the_screen_and_its_limit(self):
         login = f"{ADMIN}@{self.a}.example"
         th.password(login)
-        at = self.open(None, sso=False)
+        at = self.open(None, sso=False)                             # started for every network, as Streamlit does by itself
+        self.assertEqual(len(at.text_input), 0)
+        self.assertIn("--server.address 127.0.0.1", self.said(at))
+        from streamlit import config
+        before = config.get_option("server.address")
+        config.set_option("server.address", "127.0.0.1")
+        self.addCleanup(config.set_option, "server.address", before)
+        at = self.ok(at.run())
         self.assertEqual(([x.label for x in at.text_input], [b.label for b in at.button]), (["User ID", "Password"], ["Sign in"]))      # that's it
         self.assertNotRegex(self.said(at).lower(), "code|console|demo sign-in")
         self.click(at, "sign_in_go")

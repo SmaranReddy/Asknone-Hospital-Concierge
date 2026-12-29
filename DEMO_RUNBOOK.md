@@ -81,7 +81,7 @@ Staff and administrators enter a user ID and a password. That is all: no code, n
 
   ```powershell
   $env:ASKNONE_BACKEND_URL = "http://127.0.0.1:8800"
-  .venv\Scripts\python -m streamlit run admin_app.py --server.port 8510 --theme.base light --theme.primaryColor "#0b4db5"
+  .venv\Scripts\python -m streamlit run admin_app.py --server.port 8510 --server.address 127.0.0.1 --server.headless true --theme.base light --theme.primaryColor "#0b4db5"
   ```
 
 - **Hospital or platform:** the choice above the form only says where you want to work. The account decides what is allowed; the wrong choice is refused.

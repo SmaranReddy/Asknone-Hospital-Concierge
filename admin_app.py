@@ -63,6 +63,9 @@ def sign_in(method):
                 signed_in(api.post(f"{prefix}/auth/sso", id_token=token)["token"], door, login)
             b.button("No, sign out", on_click=st.logout, key="sso_no")
             return
+        if st.get_option("server.address") not in ("127.0.0.1", "localhost"):          # Streamlit's default is every network this computer is in
+            st.error("Password sign-in is for a demo on this computer only. Start this app with `--server.address 127.0.0.1` (DEMO_RUNBOOK.md, A3).")
+            return
         no, (typed, refused) = st.session_state.setdefault("form_no", 0), st.session_state.pop("refused", ("", ""))
         with st.form("sign_in"):
             login = st.text_input("User ID", typed, key=f"login~{no}", placeholder="Enter your ID", autocomplete="username", max_chars=120)

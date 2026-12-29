@@ -1,7 +1,7 @@
 // The staff dashboard. What a person sees follows their permissions, but the server decides: a screen that is not offered here is also refused there.
 import { add, api, ApiError, bare, busy, clock, day, dialog, download, empty, failure, field, get, h, icon, inIndia, initials, loading, logo, mark, month, notice, onSessionEnd, options, plus, post, put, rupees, session, theme, time, toast, weekday, when, words } from "./lib.js";
 
-session.key = "asknone.staff"; session.cookie = true;
+session.key = "asknone.staff.session"; session.cookie = true;
 const NOTICE = "SYNTHETIC DEMO DATA — NOT REAL PATIENT RECORDS", app = document.getElementById("app");
 const SEX = { female: "Female", male: "Male", other: "Other", "not recorded": "Not recorded" };
 const APPT = { BOOKED: ["Booked", ""], ARRIVED: ["Arrived", "warn"], COMPLETED: ["Completed", "good"], CANCELLED: ["Cancelled", "grey"], RESCHEDULED: ["Moved", "grey"], NO_SHOW: ["Missed", "bad"], REGISTERED: ["Waiting", "warn"], IN_CONSULTATION: ["In consultation", "violet"] };

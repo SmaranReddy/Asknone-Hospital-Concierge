@@ -287,7 +287,7 @@ def create_app(db: Database, identity: Identity) -> FastAPI:
             raise NotSignedIn("Please sign in.")
         return token.strip()
 
-    Number = Annotated[Optional[str], Header(alias="X-AskNone-Session", pattern="^[0-9a-f]{16}$")]
+    Number = Annotated[Optional[str], Header(alias="X-AskNone-Session", max_length=200)]
 
     def staff_session(request: Request, authorization: Annotated[Optional[str], Header()] = None, number: Number = None) -> str:
         """The staff session of an API client (header) or of the staff page (cookie). Patients and platform administrators use the header only."""
@@ -295,7 +295,7 @@ def create_app(db: Database, identity: Identity) -> FastAPI:
             return bearer(authorization)
         if request.method not in ("GET", "HEAD"):
             same_page(request)
-        token = request.cookies.get(f"{COOKIE}{number}")
+        token = request.cookies.get(f"{COOKIE}{number}")      # an unknown or malformed number is simply not signed in
         if not token:
             raise NotSignedIn("Please sign in again.")
         return token

@@ -1,7 +1,7 @@
 r"""The sign-in with a user ID and a password in a real browser (ADR-025), on the staff page and the administration screens, for every account of DEMO_RUNBOOK.md.
 
     .venv\Scripts\python scripts\hospital_demo.py --home <scratch dir outside the repo> --fresh --at 10:05 --port 8811
-    $env:ASKNONE_BACKEND_URL="http://127.0.0.1:8811"; .venv\Scripts\python -m streamlit run admin_app.py --server.port 8512 --server.headless true
+    $env:ASKNONE_BACKEND_URL="http://127.0.0.1:8811"; .venv\Scripts\python -m streamlit run admin_app.py --server.port 8512 --server.address 127.0.0.1 --server.headless true
     py -3.10 tests\browser\password_login_smoke.py http://127.0.0.1:8811 http://localhost:8512 <screenshot dir> [staff admin]
 
 It locks the invented ID "nobody-<time>" only. Use a --fresh database per run.
@@ -53,6 +53,13 @@ def staff(b):
           p.locator("input").count() == 2 and p.locator("form button").all_inner_texts() == ["Sign in"] and not CODES.search(p.locator("body").inner_text()))
     check("staff: a first visit does not say that a session has ended", p.locator(".error").count() == 0)
     p.screenshot(path=SHOTS / "staff-login.png")
+    for key in ("asknone.staff", "asknone.staff.session"):      # a tab left open from the time of the one-time codes, and a damaged value
+        p.evaluate("k => sessionStorage.setItem(k, 'x'.repeat(43))", key)
+        p.reload()
+        p.get_by_label("User ID").wait_for()
+        p.evaluate("k => sessionStorage.removeItem(k)", key)
+    check("staff: a tab from before the change shows the sign-in, not an error")
+    p.reload()
     for who, password in (("maa-reception", "wrong-password"), ("nobody-here", PASSWORD), ("platform-admin", PASSWORD)):
         enter(p, who, password)
         expect(p.locator(".error")).to_have_text(REFUSED)
@@ -85,7 +92,7 @@ def staff(b):
     p.reload()
     p.locator("main .title").first.wait_for()
     check("staff: two people in two tabs stay two people", "Ravi Kumar" in p.locator(".me").inner_text() and "Arvind" in t.locator(".me").inner_text())
-    old = p.evaluate("sessionStorage.getItem('asknone.staff')")
+    old = p.evaluate("sessionStorage.getItem('asknone.staff.session')")
     p.get_by_role("button", name="Your account").click()
     p.get_by_role("button", name="Sign out").last.click()
     p.get_by_label("User ID").wait_for()

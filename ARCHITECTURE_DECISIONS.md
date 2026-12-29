@@ -636,6 +636,6 @@ Record every significant technical decision here: what was decided, why, and wha
 - **Decision:** `MULTI_TENANCY.md` §4e. The account decides what is allowed, never the door on the screen. The demo password is public and only in `DEMO_RUNBOOK.md`; code and fixtures hold hashes.
 - **Consequences:**
   - A password proves nobody's identity, so approvals still need single sign-on.
-  - Anybody who reaches a running demo can sign in. It listens on this computer only and must not be put on the internet like this.
+  - Anybody who reaches a running demo can sign in. API and administration screens listen on this computer only (the screens refuse otherwise), and it must not be put on the internet like this.
   - Demo databases from before have other logins. The launcher starts a new one and leaves the old one on disk.
   - Not built: changing one's own password, password rules beyond a length, a limit per address. Production needs single sign-on instead.
