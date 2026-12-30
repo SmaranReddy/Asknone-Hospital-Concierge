@@ -212,6 +212,56 @@
    "name": "Leela Thomas (demo)",
    "template": "receptionist",
    "departments": ["Patient relations"]
+  },
+  {
+   "id": "ST-M21",
+   "login": "maa-ceo",
+   "password_hash": "$argon2id$v=19$m=19456,t=2,p=1$Amn0OyD8pk01A9dWYrXuaA$zgjbDZPooKi77NmtZ7LKSB9Sqeh9x7qJ1+HTnaVGpAI",
+   "name": "Lakshmi Narayanan (demo)",
+   "template": "executive",
+   "departments": []
+  },
+  {
+   "id": "ST-M22",
+   "login": "maa-gm",
+   "password_hash": "$argon2id$v=19$m=19456,t=2,p=1$+Phn+qbAe6Vz5WMveF9yzQ$7xKCJ3q8SAUwDoYra7aivH8XwPAV3Tm99UfXMcvcBfs",
+   "name": "George Mathew (demo)",
+   "template": "general_manager",
+   "departments": []
+  },
+  {
+   "id": "ST-M23",
+   "login": "maa-operations",
+   "password_hash": "$argon2id$v=19$m=19456,t=2,p=1$9PsvBMySHVjZZrgbpRCZYQ$uKy0h5J9m8Nmyn7ZnpMIGJa/9Yoxvw62vfdqZKXpcC0",
+   "name": "Vikram Shetty (demo)",
+   "template": "operations_manager",
+   "departments": []
+  },
+  {
+   "id": "ST-M24",
+   "login": "maa-finance",
+   "password_hash": "$argon2id$v=19$m=19456,t=2,p=1$xQLdfF5STTk/BL0FfMz5WA$jUNzFGdEHBunBUKnRt7GowtobSPkBAvpboHqi58+0HU",
+   "name": "Nirmala Rao (demo)",
+   "template": "finance_head",
+   "departments": []
+  },
+  {
+   "id": "ST-M25",
+   "login": "maa-hr",
+   "password_hash": "$argon2id$v=19$m=19456,t=2,p=1$puL17WMwOlXnraXuYua5RA$Ak1i7+DaB4SKhhFvH2u8jjxUPUauxanNkFQfBAEvwyU",
+   "name": "Farida Khan (demo)",
+   "template": "hr_manager",
+   "departments": []
+  },
+  {
+   "id": "ST-M26",
+   "login": "maa-billing-head",
+   "password_hash": "$argon2id$v=19$m=19456,t=2,p=1$IZatmQkrOq+ncrlWSdaviA$EpEZi0WF4IFdAAwBEmNVgtrjuAs57w+Ut3vk+JGUvWo",
+   "name": "Sanjay Pillai (demo)",
+   "template": "department_head",
+   "departments": [
+    "Billing"
+   ]
   }
  ],
  "today": [

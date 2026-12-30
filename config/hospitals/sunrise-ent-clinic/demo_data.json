@@ -76,6 +76,24 @@
    "name": "Leela Thomas (demo)",
    "template": "receptionist",
    "departments": ["Patient relations"]
+  },
+  {
+   "id": "ST-S21",
+   "login": "sunrise-ceo",
+   "password_hash": "$argon2id$v=19$m=19456,t=2,p=1$eF+V2b51/xfdhMXIylYSmg$s/2k+Zl3T+DmDYPgIEPzdHt07oZeF7Bvo+CnESN+Sxs",
+   "name": "Meena George (demo)",
+   "template": "executive",
+   "departments": []
+  },
+  {
+   "id": "ST-S22",
+   "login": "sunrise-supervisor",
+   "password_hash": "$argon2id$v=19$m=19456,t=2,p=1$lRaRy+wC+sWETDa0PK0Q/w$eIXghQkTQ98DmSx2YFCM6PHPSSJu18AIjnYB5g9N2kg",
+   "name": "Peter Jacob (demo)",
+   "template": "department_supervisor",
+   "departments": [
+    "Duty manager"
+   ]
   }
  ],
  "today": [

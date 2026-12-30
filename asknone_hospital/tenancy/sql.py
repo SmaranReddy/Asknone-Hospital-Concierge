@@ -20,7 +20,7 @@ TABLES = frozenset({
     "followups", "prep_items", "prescriptions", "doctors", "slots", "otp_challenges", "patient_delegations", "auth_sessions", "deployment_meta",
     "roster_shifts", "config_versions", "config_approvals", "config_activations", "staff_accounts", "access_requests", "access_grants",
     "effective_placements", "doctor_profiles", "patient_profiles", "appointments", "visits", "queue_tokens", "clinical_entries", "reports", "invoices",
-    "notification_reads"})
+    "notification_reads", "report_runs", "saved_reports"})
 SHARED = frozenset({"permissions"})                       # the same for every hospital, holds no hospital data
 SERIAL = frozenset({"messages", "audit_events", "clinical_content", "followups", "prescriptions", "slots", "patient_delegations", "roster_shifts",
                     "config_approvals", "config_activations", "staff_placements", "access_grants", "queue_tokens"})

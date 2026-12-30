@@ -92,8 +92,8 @@ class Screens(Base):
         self.click(at, "dept_add")
         self.assertIn(f"Oncology {self.tag}", self.frames(at))
         self.page(at, "Roles")
-        self.assertIn("35 permissions", self.said(at))
-        self.assertEqual(sum(b.key.startswith("new_") for b in at.checkbox), 35)
+        self.assertIn("44 permissions", self.said(at))
+        self.assertEqual(sum(b.key.startswith("new_") for b in at.checkbox), 44)
         at.text_input(key="role_name").set_value(f"Night desk {self.tag}")
         at.checkbox(key="new_ops.view").set_value(True)
         self.click(at, "role_add")
@@ -211,7 +211,7 @@ class Screens(Base):
         th.employ(self.a, login, ADMIN)
         th.employ(self.b, login, "nurse")
         at = self.page(self.open(th.verified(self.sso, login, f"P-BOTH-{self.tag}", self.a)), "Employees")
-        self.assertEqual(len(at.sidebar.radio(key="admin_page").options), 6)
+        self.assertEqual(len(at.sidebar.radio(key="admin_page").options), 7)
         self.field(at.text_input, "inv_name").set_value("typed at A")
         at.text_input(key="emp_find").set_value("typed at A").run()
         old = at.session_state["admin_token"]
@@ -243,6 +243,20 @@ class Screens(Base):
             self.assertNotIn(self.b, self.said(at) + self.frames(at))
         nurse = self.person(self.a, "nurse", "P-UI-NURSE")[1]
         self.assertIn("no administration", self.said(self.open(nurse)))
+
+    def test_intelligence_and_platform_usage(self):
+        at = self.page(self.open(self.admin[self.a][1]), "Intelligence")
+        said, shown = self.said(at), self.frames(at)
+        self.assertIn("whole hospital", said)
+        self.assertIn("SLA compliance", shown)
+        self.assertNotIn("Amount billed", shown)
+        self.ok(at.selectbox(key="intel_range").set_value("today").run())
+        self.assertNotIn(self.b, self.said(at) + self.frames(at))
+        login = f"ui-usage-{self.tag}@asknone.example"
+        th.user(login, "platform")
+        at = self.page(self.open(th.verified(self.sso, login, f"P-ui-usage-{self.tag}", kind="platform"), "AskNone platform"), "Usage")
+        self.assertIn(self.b, self.frames(at))
+        self.assertIn("Requests, patients and reports of a hospital are not visible here", self.said(at))
 
     def test_demo_sign_in_through_the_screen_and_its_limit(self):
         login = f"{ADMIN}@{self.a}.example"

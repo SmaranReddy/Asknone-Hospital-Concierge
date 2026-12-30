@@ -76,6 +76,14 @@ Staff and administrators enter a user ID and a password. That is all: no code, n
 | `sunrise-doctor` | Doctor, second hospital | Its own three patients |
 | `sunrise-approver` | Access approver, second hospital | Access requests, no patient |
 | `relief-reception` | Receptionist at both | Chooses a hospital after signing in |
+| `maa-ceo` | Executive | **Intelligence** for the whole hospital, billing by month; no patient, no names of employees |
+| `maa-gm` | General Manager | Intelligence for the whole hospital, with workload by employee |
+| `maa-operations` | Operations Manager | The same without billing |
+| `maa-billing-head` | Department Head, Billing | Intelligence for the billing department only |
+| `maa-finance` | Finance Head | Billing figures and bills |
+| `maa-hr` | HR Manager | Employees, access and administration figures |
+| `sunrise-supervisor` | Supervisor, second hospital | All requests of the second hospital |
+| `sunrise-ceo` | Executive, second hospital | The same as `maa-ceo`, with the figures of the other hospital |
 
 - **Where:** staff at `http://127.0.0.1:8800/staff`. Administrators at `http://localhost:8510`, after starting the administration screens in a second PowerShell window:
 

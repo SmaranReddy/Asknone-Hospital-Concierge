@@ -754,7 +754,7 @@ class Migration(unittest.TestCase):
         urls = pg_cluster.database(f"desk_migration_{os.getpid()}_empty")
         count = "SELECT (SELECT count(*) FROM asknone.permissions), to_regclass('asknone.appointments') IS NOT NULL, (SELECT count(*) FROM pg_trigger WHERE tgname='keep_appointments')"
         with psycopg.connect(urls["admin"], autocommit=True) as c:
-            self.assertEqual(c.execute(count).fetchone(), (35, True, 1))
+            self.assertEqual(c.execute(count).fetchone(), (44, True, 1))
             backend_db.migrate(urls["owner"], "0002", down=True)
             self.assertEqual(c.execute(count).fetchone(), (32, False, 0))
             c.execute("INSERT INTO asknone.tenants(id,name,status,synthetic,created_by,created_at,updated_at) VALUES('old','Old (synthetic)','ACTIVE',TRUE,'x','x','x')")
@@ -763,7 +763,7 @@ class Migration(unittest.TestCase):
             c.execute("INSERT INTO asknone.slots(tenant_id,doctor_id,start_at,status,patient_id,booked_at) VALUES('old','D1','2026-01-01T10:00+05:30','booked','PT-1','2025-12-30T10:00:00+00:00'), "
                       "('old','D1','2026-01-01T10:20+05:30','free',NULL,NULL)")
             backend_db.migrate(urls["owner"], "head")
-            self.assertEqual(c.execute(count).fetchone(), (35, True, 1))
+            self.assertEqual(c.execute(count).fetchone(), (44, True, 1))
             rows = c.execute("SELECT id, patient_id, status, start_at FROM asknone.appointments").fetchall()
             self.assertEqual([r[1:] for r in rows], [("PT-1", "BOOKED", "2026-01-01T10:00+05:30")])
             self.assertRegex(rows[0][0], r"^APT-[0-9A-F]{8}$")
@@ -778,6 +778,9 @@ class Migration(unittest.TestCase):
         finally:
             db.close()
         new = ["patient.lookup", "appointments.manage", "visits.manage"]
+        # what 0005 adds goes and comes back with it (test_intelligence_migration.py); this test is about what was there before
+        older_role = ("permission NOT LIKE 'reports.%%' AND NOT EXISTS (SELECT 1 FROM asknone.roles r WHERE r.tenant_id=p.tenant_id AND r.id=p.role_id AND r.template IN "
+                      "('executive','general_manager','operations_manager','department_head','finance_head','hr_manager'))")
         older = ("patients", "conversations", "messages", "handoffs", "prescriptions", "care_team", "memberships", "membership_roles", "patient_placements", "audit_events")
         with psycopg.connect(urls["admin"], autocommit=True) as c:
             def one(sql, *a):
@@ -785,12 +788,12 @@ class Migration(unittest.TestCase):
 
             def kept():
                 return {t: one(f"SELECT count(*) FROM asknone.{t}") for t in older} | {
-                    "roles": one("SELECT count(*) FROM asknone.role_permissions WHERE permission <> ALL(%s)", new),
+                    "roles": one(f"SELECT count(*) FROM asknone.role_permissions p WHERE permission <> ALL(%s) AND {older_role}", new),
                     "grants": one("SELECT count(*) FROM asknone.access_grants WHERE split_part(item,'@',1) <> ALL(%s)", new),
                     "booked": one("SELECT count(*) FROM asknone.slots WHERE status='booked'")}
 
             def given():
-                return [one("SELECT count(*) FROM asknone.role_permissions WHERE permission = ANY(%s)", new), one("SELECT count(*) FROM asknone.access_grants WHERE split_part(item,'@',1) = ANY(%s)", new)]
+                return [one(f"SELECT count(*) FROM asknone.role_permissions p WHERE permission = ANY(%s) AND {older_role}", new), one("SELECT count(*) FROM asknone.access_grants WHERE split_part(item,'@',1) = ANY(%s)", new)]
             before = kept()
             self.assertTrue(all(before.values()), before)
             self.assertTrue(all(given()))

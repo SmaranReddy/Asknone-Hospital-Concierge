@@ -8,7 +8,7 @@ import json
 import pandas as pd
 import streamlit as st
 
-from .admin_client import ApiError, Client
+from .admin_client import ApiError, Client, base_url
 
 PENDING, NO_PROOF = "PENDING", ("This sign-in does not prove who somebody is, so **patient access and platform administrators cannot be approved here**. "
                                 "Requests can be prepared, rejected and withdrawn. Approval needs single sign-on that identifies the person.")
@@ -403,9 +403,36 @@ def hospital_audit(c, me):
             st.download_button("Download audit.csv", st.session_state["admin_export"], "audit.csv", "text/csv", key="audit_download")
 
 
+def intelligence(c, me):
+    """The overview of AskNone Intelligence. Questions, own reports and downloads are on the hospital's staff page: one place, the same figures."""
+    st.subheader("AskNone Intelligence")
+    book = c.get("/intelligence/catalogue")
+    keys = [k for k in book["ranges"] if k != "custom"]
+    a, b = st.columns([2, 3], vertical_alignment="bottom")
+    chosen = a.selectbox("Period", keys, index=keys.index("last_30_days"), format_func=book["ranges"].get, key="intel_range")
+    b.link_button("Ask questions, build reports and download files", f"{base_url()}/staff#/intelligence")
+    doc = c.get(f"/intelligence/overview?range={chosen}")
+    st.caption(f"Counted for {doc['scope_text'] or 'you'}. Updated {doc['as_of_text']} (India time).")
+    for note in doc["notes"]:
+        st.info(note)
+    for s in doc["sections"]:
+        r = s["result"]
+        st.markdown(f"**{plain(s['title'])}**")
+        if s["note"]:
+            st.caption(s["note"])
+        if r["group_by"]:
+            table([{"g": g["label"], **{m["id"]: m["groups"][i]["text"] if i < len(m["groups"]) else "" for m in r["metrics"]}} for i, g in enumerate(r["metrics"][0]["groups"])] if len(r["metrics"]) == 1 else
+                  [{"g": label, **{m["id"]: next((g["text"] for g in m["groups"] if g["key"] == key), "0") for m in r["metrics"]}} for key, label in
+                   dict((g["key"], g["label"]) for m in r["metrics"] for g in m["groups"]).items()], {r["group_name"]: "g", **{m["name"]: m["id"] for m in r["metrics"]}})
+        else:
+            table(r["metrics"], {"Figure": "name", "Value": lambda m: m["total"]["text"], "Period before": lambda m: (m.get("previous") or {}).get("text", "-"), "Change": lambda m: (m.get("change") or {}).get("text", "-"),
+                                 "Meaning": lambda m: m["about"]["definition"]})
+
+
 HOSPITAL_PAGES = {   # page -> (screen, permissions of which one is enough to see it in the menu)
     "Overview": (hospital_overview, ("staff.manage", "grants.approve")), "Employees": (employees, ("staff.manage",)), "Access requests": (access_requests, ("staff.manage", "grants.approve")),
-    "Departments": (departments, ("departments.manage",)), "Roles": (roles, ("roles.manage",)), "Audit history": (hospital_audit, ("audit.view",))}
+    "Departments": (departments, ("departments.manage",)), "Roles": (roles, ("roles.manage",)), "Audit history": (hospital_audit, ("audit.view",)),
+    "Intelligence": (intelligence, ("reports.hospital", "reports.team", "reports.own", "reports.flow", "reports.finance", "reports.staffing", "reports.admin"))}
 
 
 # ---------------------------------------------------------------------------------------------------------------- platform
@@ -508,4 +535,20 @@ def platform_audit(c, me):
     _audit_table(c.get("/platform/audit?limit=1000"), "paudit_find", 1000)
 
 
-PLATFORM_PAGES = {"Hospitals": hospitals, "Platform administrators": administrators, "Audit history": platform_audit}
+def platform_usage(c, me):
+    st.subheader("Platform usage")
+    out = c.get("/platform/usage")
+    for column, (state, n) in zip(st.columns(len(out["hospitals_by_status"])), out["hospitals_by_status"].items()):
+        column.metric(state.capitalize(), n)
+    st.caption(f"Hospitals by state. Sign-ins of the last {out['days']} days. Requests, patients and reports of a hospital are not visible here.")
+    table(out["hospitals"], {"Hospital": "name", "ID": "id", "Status": "status", "Active employees": "active_employees", "Invited": "invited_employees", "Staff sign-ins": "sessions", "People who signed in": "people_signed_in",
+                             "Last staff activity (UTC)": lambda r: when(r["last_staff_activity"]), "Created (UTC)": lambda r: when(r["created_at"]), "Synthetic": "synthetic"})
+    st.markdown("**Administrative actions**")
+    if out["administrative_actions"]:
+        table(out["administrative_actions"], {"Action": "event_type", "Number": "n"})
+    else:
+        st.caption("None in this period.")
+    st.info(out["not_available"])
+
+
+PLATFORM_PAGES = {"Hospitals": hospitals, "Usage": platform_usage, "Platform administrators": administrators, "Audit history": platform_audit}

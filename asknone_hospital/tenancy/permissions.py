@@ -7,31 +7,46 @@ create its own roles, without a code change. No role gets a permission that is n
 
 _REQUESTS = {"handoff.view_team", "handoff.create", "handoff.act", "patient.view_assigned"}
 _DESK = {"patient.lookup", "appointments.manage", "visits.manage"}
+_OWN, _TEAM = {"reports.own"}, {"reports.own", "reports.team"}     # REPORT_PERMISSION_MATRIX.md
+_WHOLE = {"reports.hospital", "reports.flow", "reports.export"}
 
 TEMPLATES = {   # template key -> (role name, description, permissions)
     "receptionist": ("Receptionist", "Front desk: finds and registers patients, appointments, visits and the queue. No clinical, admission or bill details.",
-                     _REQUESTS | _DESK | {"patient.register"}),
+                     _REQUESTS | _DESK | _OWN | {"patient.register", "reports.flow"}),
     "doctor": ("Doctor", "Patients in care: clinical history, prescriptions, appointments and approval of clinical content. No administration.",
-               _REQUESTS | {"patient.view_placed", "patient.view_admissions", "clinical.view", "prescriptions.read", "prescriptions.write",
+               _REQUESTS | _OWN | {"patient.view_placed", "patient.view_admissions", "clinical.view", "prescriptions.read", "prescriptions.write",
                             "content.review", "visits.manage", "appointments.manage"}),
     "nurse": ("Nurse", "Patients in care: clinical history and admission details, prescriptions read-only.",
-              _REQUESTS | {"patient.view_placed", "patient.view_admissions", "clinical.view", "prescriptions.read", "visits.manage"}),
+              _REQUESTS | _TEAM | {"patient.view_placed", "patient.view_admissions", "clinical.view", "prescriptions.read", "visits.manage"}),
     "care_coordinator": ("Care Coordinator", "Follows families through the journey, including admission and bill status.",
-                         _REQUESTS | {"patient.view_placed", "patient.view_admissions", "patient.view_financial", "patient.register", "patient.place",
+                         _REQUESTS | _TEAM | {"patient.view_placed", "patient.view_admissions", "patient.view_financial", "patient.register", "patient.place",
                                       "appointments.manage"}),
     "department_supervisor": ("Department Supervisor", "Sees and reassigns every request, manages the roster, views analytics.",
-                              _REQUESTS | _DESK | {"handoff.view_all", "handoff.act_any_team", "handoff.reassign_any", "patient.view_placed",
+                              _REQUESTS | _DESK | _TEAM | _WHOLE | {"reports.workforce", "reports.staffing", "handoff.view_all", "handoff.act_any_team", "handoff.reassign_any", "patient.view_placed",
                                            "patient.view_admissions", "patient.place", "roster.manage", "scheduler.run", "ops.view"}),
-    "billing": ("Billing Staff", "Bills of every patient, and bill and estimate questions of its own team.", _REQUESTS | {"patient.view_financial", "patient.lookup"}),
+    "billing": ("Billing Staff", "Bills of every patient, and bill and estimate questions of its own team.", _REQUESTS | _TEAM | {"patient.view_financial", "patient.lookup", "reports.finance", "reports.export"}),
     "insurance": ("Insurance Staff", "Insurance questions of its own team, with admission details.",
-                  _REQUESTS | {"patient.view_financial", "patient.view_admissions"}),
+                  _REQUESTS | _TEAM | {"patient.view_financial", "patient.view_admissions"}),
     "hospital_super_admin": ("Hospital Super Admin", "Employees, departments, roles, configuration, dashboards and audit of this hospital. "
                                                      "No patient records.",
                              {"staff.manage", "departments.manage", "roles.manage", "roster.manage", "config.view", "config.propose", "config.approve",
-                              "config.activate", "ops.view", "audit.view", "audit.export", "elevation.approve"}),
+                              "config.activate", "ops.view", "audit.view", "audit.export", "elevation.approve", "reports.staffing", "reports.admin"} | _WHOLE),
     # Kept apart from the administrator on purpose: who hands out roles is not who approves patient access (access.py).
     "access_approver": ("Access Approver", "Approves or rejects patient access that an administrator requested. No patient records and no administration.",
                         {"grants.approve"}),
+    # Management: figures, no patient record. What a manager may open behind a figure needs the patient permissions, which are approved one by one.
+    "executive": ("Executive", "Hospital-wide figures and reports: requests, SLA, patient flow, billing by month, employees. No patient records and no names of employees in reports.",
+                  _WHOLE | {"reports.finance", "reports.staffing"}),
+    "general_manager": ("General Manager", "Hospital-wide figures and reports, including workload by employee and billing by month. No patient records.",
+                        _WHOLE | {"reports.finance", "reports.staffing", "reports.workforce"}),
+    "operations_manager": ("Operations Manager", "Hospital-wide figures on requests, SLA, patient flow and workload by employee. No billing and no patient records.",
+                           _WHOLE | {"reports.workforce", "reports.staffing"}),
+    "department_head": ("Department Head", "Figures and requests of the own departments, with workload by employee. Nothing of other departments.",
+                        _TEAM | {"reports.workforce", "reports.export", "handoff.view_team"}),
+    "finance_head": ("Finance Head", "Billing figures and the bills behind them. No clinical records.",
+                     {"reports.finance", "reports.export", "patient.view_financial", "patient.lookup"}),
+    "hr_manager": ("HR Manager", "Employees by status, role and department, the duty roster and administrative activity. No patient records and no requests.",
+                   {"reports.staffing", "reports.admin", "reports.export"}),
 }
 ADMIN_TEMPLATE = "hospital_super_admin"
 APPROVER_TEMPLATE = "access_approver"

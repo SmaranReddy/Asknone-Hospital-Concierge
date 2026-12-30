@@ -183,8 +183,8 @@ def seed_day(store, data, now=None):
     return True
 
 
-def seed(db, owner_url, hospitals=HOSPITALS, clock_spec=None):
-    """{hospital: {patients, new_day}}. `clock_spec` (ADR-016) puts NEW hospitals on a simulated time, e.g. to show a morning clinic in the evening."""
+def seed(db, owner_url, hospitals=HOSPITALS, clock_spec=None, history=False):
+    """{hospital: {patients, new_day}}. `history`: also weeks of generated requests, appointments and bills for AskNone Intelligence, for NEW hospitals only (demo_history.py). `clock_spec` (ADR-016) puts NEW hospitals on a simulated time, e.g. to show a morning clinic in the evening."""
     from asknone_hospital.auth import settings
     from asknone_hospital.tenancy.db import PgStore
     from scripts import backend_db
@@ -198,6 +198,9 @@ def seed(db, owner_url, hospitals=HOSPITALS, clock_spec=None):
         store = PgStore(db, h)
         if "demo_people" not in store.deployment_meta():
             seed_people(db, owner_url, h, data, now)
+            if history:
+                from scripts import demo_history
+                demo_history.for_demo(db, owner_url, h, data)
             with store.connect() as con:                  # last: a run that was interrupted is simply repeated
                 _once(con, "demo_people", now)
         fresh = seed_day(store, data)

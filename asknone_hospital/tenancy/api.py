@@ -23,7 +23,7 @@ from .. import config_registry, hospital_config
 from ..auth import runtime as patient_runtime, settings
 from ..auth.scope import AccessDenied, AuthRequired, PatientScope
 from ..staff.scope import StaffAuthRequired, StaffForbidden
-from . import desk_api
+from . import desk_api, intelligence_api
 from .db import BackendError, Database, PgStore, TenantUnavailable
 from .hospital_admin import Conflict, HospitalAdmin
 from .identity import Identity, NotSignedIn, SignInMismatch, TenantStaffAuth, TooManyAttempts
@@ -421,6 +421,10 @@ def create_app(db: Database, identity: Identity) -> FastAPI:
     def hospitals(p: Platform):
         return p.hospitals()
 
+    @app.get(f"{v1}/platform/usage", tags=["platform"])
+    def usage(p: Platform):
+        return p.usage()
+
     @app.post(f"{v1}/platform/hospitals", status_code=201, tags=["platform"])
     def create_hospital(body: NewHospital, p: Platform):
         return p.create_hospital(body.id, body.name)
@@ -817,6 +821,7 @@ def create_app(db: Database, identity: Identity) -> FastAPI:
         f.send_message(conversation, body.text)
         return f.list_messages(conversation)
 
+    intelligence_api.add_routes(app, v1, staff)
     desk_api.add_routes(app, v1, staff, family, HospitalId)
     return app
 

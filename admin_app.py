@@ -126,8 +126,8 @@ def hospital_screens(c, me, method):
     st.caption("Hospital")
     st.title(admin_console.plain(next(h["name"] for h in me["hospitals"] if h["hospital_id"] == me["hospital_id"])))
     pages = {k: v for k, (v, needs) in admin_console.HOSPITAL_PAGES.items() if set(needs) & set(me["permissions"])}
-    if not pages:
-        st.info("Your roles at this hospital include no administration.")
+    if set(pages) <= {"Intelligence"}:                    # who only has reports finds them in the staff dashboard
+        st.info("Your roles at this hospital include no administration." + (" Reports are in the staff dashboard, under Intelligence." if pages else ""))
         return
     if st.session_state.pop("admin_home", None):
         st.session_state["admin_page"] = next(iter(pages))

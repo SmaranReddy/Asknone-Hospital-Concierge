@@ -19,16 +19,23 @@ def render(title, facts, body, footer, synthetic=True):
     lines += [("F", 10, "")] + [("F", 9, x) for x in textwrap.wrap(footer, 105)]
     per_page = (HEIGHT - 2 * MARGIN - 30) // LINE
     pages = [lines[i:i + per_page] for i in range(0, len(lines), per_page)]
-    objects = [b"<</Type/Catalog/Pages 2 0 R>>", b"", b"<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>",
-               b"<</Type/Font/Subtype/Type1/BaseFont/Helvetica-Bold/Encoding/WinAnsiEncoding>>"]
-    kids = []
+    streams = []
     for page in pages:
         out = [b"BT /B 9 Tf 0.75 0.1 0.1 rg %d %d Td (%s) Tj ET" % (MARGIN, HEIGHT - 36, STAMP.encode())] if synthetic else []
         y = HEIGHT - MARGIN - 20
         for font, size, text in page:
             out.append(b"BT /%s %d Tf 0.07 0.13 0.27 rg %d %d Td (%s) Tj ET" % (font.encode(), size, MARGIN, y, _escape(text)))
             y -= LINE if size < 14 else 22
-        stream = b"\n".join(out)
+        streams.append(b"\n".join(out))
+    return assemble(streams)
+
+
+def assemble(streams):
+    """A PDF file of A4 pages from their content streams; fonts F (Helvetica) and B (bold)."""
+    objects = [b"<</Type/Catalog/Pages 2 0 R>>", b"", b"<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>",
+               b"<</Type/Font/Subtype/Type1/BaseFont/Helvetica-Bold/Encoding/WinAnsiEncoding>>"]
+    kids = []
+    for stream in streams:
         objects.append(b"<</Length %d>>stream\n%s\nendstream" % (len(stream), stream))
         objects.append(b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 %d %d]/Resources<</Font<</F 3 0 R/B 4 0 R>>>>/Contents %d 0 R>>" % (WIDTH, HEIGHT, len(objects)))
         kids.append(len(objects))

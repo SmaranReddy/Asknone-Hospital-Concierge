@@ -80,10 +80,16 @@ class Verified(Api):
 
 
 class Approval(Verified):
+    def nothing_approved(self, token):
+        """Report permissions need no approval, but without an approved department or patient there is nothing they show (test_intelligence_api.py)."""
+        me = self.call(token, "GET", "/me")
+        self.assertLessEqual(set(me["permissions"]), {"reports.own", "reports.team"})
+        self.assertEqual(me["teams"], [])
+
     def test_the_intended_way_works_and_is_recorded(self):
         staff_id, rid, token, _ = self.invite()
         self.reads(token, 403)
-        self.assertEqual(self.call(token, "GET", "/me")["permissions"], [])
+        self.nothing_approved(token)
         self.assertIn("clinical.view", self.employee(staff_id)["awaiting_approval"])
         granted = self.approve(rid)["granted"]
         self.assertIn("clinical.view", granted)
@@ -162,7 +168,7 @@ class Approval(Verified):
     def test_4_custom_and_changed_roles_do_not_go_round_approval(self):
         adm = self.admin[self.a][1]
         everything = [p["key"] for p in self.call(adm, "GET", "/hospital/permissions")]
-        self.assertEqual(len(everything), 35)
+        self.assertEqual(len(everything), 44)
         role = self.post(adm, "/hospital/roles", 201, name=f"All {self.n}", permissions=everything)["id"]
         staff_id, rid, token, _ = self.invite(role_ids=[role], reason=None)
         sensitive = {p["key"] for p in self.call(adm, "GET", "/hospital/permissions") if p["sensitive"]}
@@ -221,7 +227,7 @@ class Approval(Verified):
         self.reads(token, 403)
         for method, path, body in (("GET", f"/requests/{hid}", {}), ("POST", f"/requests/{hid}/reply", {"text": "hello"}), ("GET", "/patients/PT-1004", {})):
             self.call(token, method, path, 403, **body)
-        self.assertEqual(self.call(token, "GET", "/me")["permissions"], [])
+        self.nothing_approved(token)
         self.assertIn("access.revoked", [e["event_type"] for e in self.events()])
 
     def test_5b_revoking_one_permission_and_ending_sessions(self):

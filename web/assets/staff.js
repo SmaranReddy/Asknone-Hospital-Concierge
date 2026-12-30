@@ -1,5 +1,6 @@
 // The staff dashboard. What a person sees follows their permissions, but the server decides: a screen that is not offered here is also refused there.
 import { add, api, ApiError, bare, busy, clock, day, dialog, download, empty, failure, field, get, h, icon, inIndia, initials, loading, logo, mark, month, notice, onSessionEnd, options, plus, post, put, rupees, session, theme, time, toast, weekday, when, words } from "./lib.js";
+import { intelligence } from "./intelligence.js";
 
 session.key = "asknone.staff.session"; session.cookie = true;
 const NOTICE = "SYNTHETIC DEMO DATA — NOT REAL PATIENT RECORDS", app = document.getElementById("app");
@@ -21,6 +22,7 @@ const PAGES = [
   ["requests", "Requests", "chat", () => can("handoff.view_team", "handoff.view_all", "handoff.act"), requests],
   ["billing", "Billing", "bill", () => can("patient.view_financial"), billing],
   ["reports", "Reports", "chart", () => can("clinical.view", "ops.view", "visits.manage"), reports],
+  ["intelligence", "Intelligence", "spark", () => me.permissions.some((x) => x.startsWith("reports.") && x !== "reports.export"), (parts, q, current) => intelligence({ me, can, title, sure, form, small, refresh, goto, open: remember }, parts, q, current)],
   ["settings", "Settings", "gear", () => true, settings],
 ];
 const allowed = () => PAGES.filter((p) => p[3]());
@@ -112,7 +114,8 @@ async function notifications() {
 function help() {
   dialog("Help", [h("p", {}, "Everything here is saved in the hospital's database the moment you confirm it. Patients see their own appointments and released reports in the website chat."),
     h("ul", {}, [["patients", "Find a patient by UHID, name or mobile number, then open the overview."], ["appointments", "Book, move or cancel. A moved appointment gets a new reference; the old one stays in the history."], ["queue", "Registering a visit gives the patient a token and opens the record for the doctor they came to see."],
-      ["requests", "Accepting a request makes you its owner. The assistant stays silent in that chat until you return or resolve it."], ["billing", "Bills are read-only. Questions about a bill go to the billing team as a request."], ["reports", "Only a doctor can release a report to the patient."]].filter(([k]) => allowed().some((p) => p[0] === k)).map(([, t]) => h("li", {}, t))),
+      ["requests", "Accepting a request makes you its owner. The assistant stays silent in that chat until you return or resolve it."], ["billing", "Bills are read-only. Questions about a bill go to the billing team as a request."], ["reports", "Only a doctor can release a report to the patient."],
+      ["intelligence", "Figures about the hospital's operations: look at the overview, ask a question or build a report. Every figure says how it is calculated."]].filter(([k]) => allowed().some((p) => p[0] === k)).map(([, t]) => h("li", {}, t))),
     h("p", {}, "Clinical details are shown to the patient's care team only. If something is restricted, the screen says so."), h("p.muted", {}, "AskNone coordinates care. It does not diagnose, prescribe or replace the hospital's record system.")]);
 }
 

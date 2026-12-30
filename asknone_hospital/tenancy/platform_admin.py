@@ -10,7 +10,7 @@ hospital, read-only, for minutes, ended by the hospital at any time, and written
 """
 import json
 import secrets
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from .. import hospital_config as hc, ports
 from . import permissions
@@ -164,6 +164,22 @@ class PlatformAdmin:
         if hospital_id and not rows:
             raise NotFound("no such hospital")
         return rows
+
+    def usage(self, days=30):
+        """Adoption of the platform: hospitals by state, accounts and staff sign-ins. Registry data only; this role cannot read a request, a patient or a hospital's reports."""
+        self.user
+        since = iso(self.identity.now() - timedelta(days=days))
+        with self.db.control() as con:
+            hospitals = con.execute(
+                "SELECT t.id, t.name, t.status, t.synthetic, t.created_at, (SELECT count(*) FROM asknone.memberships m WHERE m.tenant_id=t.id AND m.status='ACTIVE') AS active_employees, "
+                "(SELECT count(*) FROM asknone.memberships m WHERE m.tenant_id=t.id AND m.status='INVITED') AS invited_employees, "
+                "(SELECT count(*) FROM asknone.staff_sessions s WHERE s.tenant_id=t.id AND s.created_at>=%s) AS sessions, "
+                "(SELECT count(DISTINCT s.staff_id) FROM asknone.staff_sessions s WHERE s.tenant_id=t.id AND s.created_at>=%s) AS people_signed_in, "
+                "(SELECT max(s.last_seen_at) FROM asknone.staff_sessions s WHERE s.tenant_id=t.id) AS last_staff_activity FROM asknone.tenants t ORDER BY t.id", (since, since)).fetchall()
+            events = con.execute("SELECT event_type, count(*) AS n FROM asknone.platform_audit WHERE created_at>=%s GROUP BY event_type ORDER BY n DESC, event_type", (since,)).fetchall()
+        states = {s: sum(h["status"] == s for h in hospitals) for s in ("ONBOARDING", "ACTIVE", "SUSPENDED", "DEACTIVATED")}
+        return {"days": days, "since": since, "hospitals_by_status": states, "hospitals": hospitals, "administrative_actions": events,
+                "not_available": "Health of a hospital's integrations is known only inside the hospital's own service and is not collected here."}
 
     def create_hospital(self, hospital_id, name, synthetic=True):
         u = self.user

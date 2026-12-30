@@ -125,6 +125,7 @@ def banner(base, seeded):
     line = "=" * 100
     print(f"\n{line}\n  SYNTHETIC DEMO DATA — NOT REAL PATIENT RECORDS\n{line}")
     print(f"  Staff dashboard      {base}/staff")
+    print(f"  Intelligence         {base}/staff#/intelligence")
     for h, now in seeded.items():
         print(f"  Website and chat     {base}/h/{h}    (hospital time {now:%a %d %b %Y %H:%M})")
     print("\n  Staff sign in with a user ID and the public demo password: see DEMO_RUNBOOK.md, \"Accounts\".\n\n  User IDs")
@@ -144,6 +145,7 @@ def main():
     ap.add_argument("--at", metavar="HH:MM", help="a new demo database on a simulated clock that starts at this time today")
     ap.add_argument("--admin-url", help="use this PostgreSQL server instead of a private one")
     ap.add_argument("--patient-codes", action="store_true", help="patients of the website chat sign in with a one-time code from this window, instead of being shown at once")
+    ap.add_argument("--no-history", action="store_true", help="a new demo database without the generated weeks of requests, appointments and bills that Intelligence reports on")
     ap.add_argument("--code-file", help="for automated browser checks only: also write one-time codes to this file")
     a = ap.parse_args()
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -194,7 +196,7 @@ def main():
         os.environ.update({"ASKNONE_PG_APP_URL": urls["app"], "ASKNONE_PG_CONTROL_URL": urls["control"]})
         spec = clock.simulation_spec(now.replace(hour=int(a.at[:2]), minute=int(a.at[3:]), second=0, microsecond=0)) if a.at else None
         db = Database(urls["app"], urls["control"], pool_size=4)
-        seeded = seed_hospital_demo.seed(db, urls["owner"], clock_spec=spec)
+        seeded = seed_hospital_demo.seed(db, urls["owner"], clock_spec=spec, history=not a.no_history)
         clocks = {h: to_local(PgStore(db, h).now()) for h in seeded}
         db.close()
         import uvicorn

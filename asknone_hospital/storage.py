@@ -813,7 +813,7 @@ class Store:
             con.execute("UPDATE conversations SET owner_mode='HUMAN', updated_at=? WHERE id=?", (now_s, row["conversation_id"]))
             self._audit(con, row["patient_id"], row["conversation_id"], handoff_id, reviewer,
                         "handoff.accepted" if row["status"] == "PENDING" else "handoff.retaken",
-                        {"previous_status": row["status"], "resolve_due_at": due}, now)
+                        {"previous_status": row["status"], "resolve_due_at": due, "staff_id": reviewer_id}, now)
             lang = self._ctx_lang(con, row["conversation_id"])
             self._append(con, row["conversation_id"], "system",
                          say(lang, "joined", name=reviewer, team=team_name(lang, row["assigned_to"]), ref=handoff_id))
@@ -901,7 +901,7 @@ class Store:
             ctx["awaiting_confirmation"] = handoff_id
             con.execute("UPDATE conversations SET context_json=? WHERE id=?", (json.dumps(ctx, ensure_ascii=False), row["conversation_id"]))
             self._audit(con, row["patient_id"], row["conversation_id"], handoff_id, reviewer, "handoff.resolved",
-                        {"note": note, "awaiting_patient_confirmation": True}, now)
+                        {"note": note, "awaiting_patient_confirmation": True, "staff_id": reviewer_id}, now)
             self._snapshot(con, handoff_id, row["conversation_id"])
             return True
 
@@ -938,7 +938,7 @@ class Store:
             self._clear_awaiting(con, row["conversation_id"], handoff_id)
             lang = self._ctx_lang(con, row["conversation_id"])
             self._append(con, row["conversation_id"], "system", say(lang, "reopened", ref=handoff_id, team=team_name(lang, row["assigned_to"])))
-            self._audit(con, row["patient_id"], row["conversation_id"], handoff_id, by, "handoff.reopened", {"reason": reason}, now)
+            self._audit(con, row["patient_id"], row["conversation_id"], handoff_id, by, "handoff.reopened", {"reason": reason, "due_at": due}, now)
             self._snapshot(con, handoff_id, row["conversation_id"])
             return True
 
@@ -973,7 +973,7 @@ class Store:
             lang = self._ctx_lang(con, row["conversation_id"])
             self._append(con, row["conversation_id"], "system", say(lang, "reassigned", ref=handoff_id, team=team_name(lang, new_assignee)))
             self._audit(con, row["patient_id"], row["conversation_id"], handoff_id, by, "handoff.reassigned",
-                        {"from": row["assigned_to"], "from_owner": row["accepted_by"], "to": new_assignee, "note": note}, now)
+                        {"from": row["assigned_to"], "from_owner": row["accepted_by"], "to": new_assignee, "note": note, "due_at": due}, now)
             self._snapshot(con, handoff_id, row["conversation_id"])
             return True
 
@@ -1019,7 +1019,7 @@ class Store:
                     self._append(con, row["conversation_id"], "system", say(lang, "escalated", ref=row["id"], team=team_name(lang, target)))
                     self._audit(con, row["patient_id"], row["conversation_id"], row["id"], "system", "handoff.escalated",
                                 {"from": row["assigned_to"], "to": target, "level": level + 1, "assignment_basis": a.basis,
-                                 "assigned_staff_id": a.staff_id}, now)
+                                 "assigned_staff_id": a.staff_id, "due_at": due}, now)
                     self._snapshot(con, row["id"], row["conversation_id"])
                 else:
                     con.execute("UPDATE handoffs SET sla_breached=1, due_at=?, updated_at=? WHERE id=?", (due, now_s, row["id"]))
