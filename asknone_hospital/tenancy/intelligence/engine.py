@@ -234,17 +234,22 @@ def _shown(m, items, left):
     return dict(NOT_SHOWN) if not items and left.get(TOO_FEW_BILLS) else figure(m, items)
 
 
-def _align(rows, spec):
+def _align(rows, spec, earlier=()):
     """Every figure of a report has the same groups in the same order: what one of them has and another has not is 0 there, or no value for a share or an average."""
     dim, names, order = spec["group_by"], {}, metrics.DIMENSIONS[spec["group_by"]][1]
     for r in rows:
         for g in r["groups"]:
             names.setdefault(g["key"], g["label"])
+    for key, label in earlier:                            # there before and gone now: a zero worth seeing
+        names.setdefault(key, label)
     keys = list(names)
     if dim == "employee" or spec["sort"] == "name":
         keys.sort(key=lambda k: str(names[k]).lower())
     elif order and spec["sort"] == "auto":
         keys.sort(key=lambda k: order.index(k) if k in order else 99)
+    elif spec["sort"] == "lowest":
+        first = {g["key"]: g["value"] or 0 for g in rows[0]["groups"]}
+        keys.sort(key=lambda k: first.get(k, 0))
     for r in rows:
         have = {g["key"]: g for g in r["groups"]}
         r["groups"] = [have.get(k) or {"key": k, "label": names[k], **figure(METRICS[r["id"]], [])} for k in keys]
@@ -311,7 +316,8 @@ def run(spec, period, access, facts, hospital):
     """(result, records): the figures, and for every figure the records behind it, which stay on the server."""
     names = options(facts, hospital) if spec["group_by"] or spec["filters"] else {}
     before = periods.previous(period) if spec["comparison"] else None
-    out, records = [], {}
+    out, records, earlier, timed = [], {}, {}, spec["group_by"] in TIME
+    whole = [METRICS[i].basis == "period" for i in spec["metrics"]]
     for m in (METRICS[i] for i in spec["metrics"]):
         items, left = _count(m, period, spec, access, facts)
         level = access.level(m, names_employees(spec), only_me(spec))
@@ -321,7 +327,10 @@ def run(spec, period, access, facts, hospital):
                          "availability": m.availability}}
         records[m.id] = {"": [i.ref for i in items]} if m.record else {}
         if m.basis != "now" and before is not None:
-            row["previous"] = _shown(m, *_count(m, before, spec, access, facts))
+            then = _count(m, before, spec, access, facts)
+            row["previous"] = _shown(m, *then)
+            if spec["group_by"] and not timed:
+                earlier[m.id] = {k: (label, v) for k, label, v in _groups(m, before, spec, access, facts, then[0], names)}
             row["change"] = change(m, row["total"], row["previous"])
         elif before is not None:
             row["change"] = {"note": "Only the present situation is recorded, so there is no earlier period."}
@@ -333,8 +342,20 @@ def run(spec, period, access, facts, hospital):
             if m.record:
                 records[m.id].update({k: [i.ref for i in v] for k, _l, v in groups})
         out.append(row)
-    if spec["group_by"] and spec["group_by"] not in TIME and len(out) > 1:
-        _align(out, spec)
+    if spec["group_by"] and not timed:
+        _align(out, spec, [(k, label) for old in earlier.values() for k, (label, _v) in old.items()])
+        for r in out:
+            for g in r["groups"] if r["id"] in earlier else ():
+                g["previous"] = figure(METRICS[r["id"]], earlier[r["id"]].get(g["key"], (None, []))[1])
+                g["change"] = change(METRICS[r["id"]], g, g["previous"])
+                if spec["group_by"] == "employee":
+                    g["change"].pop("good", None)         # workload of a person is neither good nor bad
+    if timed and any(whole):
+        for r in out:
+            for g in r["groups"]:
+                part = periods.cut(period, spec["group_by"], g["key"])
+                if part:
+                    g.update(tick=g["label"], part=part, label=f"{g['label']} ({part})")
     chart = spec["visualization"]
     if chart == "donut" and any(len(r["groups"]) > MAX_DONUT for r in out):
         chart = "bar"

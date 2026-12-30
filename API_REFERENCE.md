@@ -10,6 +10,7 @@
 | Behaviour: conventions, errors catalogue, idempotency, `If-Match`, ownership state machine and transition table, SSE framing/replay, authentication, authorisation matrix, integration boundaries, requirements trace | **This file** |
 | Wire shapes: paths, parameters, request/response schemas, problem responses, examples, SSE event `data` schemas | [`openapi/asknone-api-v1.yaml`](openapi/asknone-api-v1.yaml) (OpenAPI 3.1) |
 
+- **The multi-tenant backend is a different, smaller API** (ADR-022): `MULTI_TENANCY.md` §5, interactive at `/docs`. Its report routes `/api/v1/intelligence/*` and `/api/v1/platform/usage` are described in `INTELLIGENCE_REPORTING.md` §5 (ADR-027).
 - The two must agree. A disagreement is a defect in whichever file changed last; fix both in the same change.
 - This file does not repeat field lists. Read the schemas in the YAML.
 - `BACKEND_ARCHITECTURE_AND_IMPLEMENTATION_PLAN.md` §F was the input proposal. Where this file differs, this file wins (ADR-003 lists the differences).

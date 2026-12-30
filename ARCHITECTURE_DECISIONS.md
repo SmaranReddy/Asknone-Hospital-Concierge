@@ -647,3 +647,20 @@ Record every significant technical decision here: what was decided, why, and wha
 - **Decision:** `scripts/hospital_demo.py` sets the existing `ASKNONE_DEMO_PICKER=1`. `POST /h/{hospital}/patient/auth/demo` then opens a normal, audited patient session for the hospital's example patient (`deployment_meta.demo_patient`) or for a typed number or UHID. Everything after that is unchanged: `PatientScope`, one hospital, emergency first.
 - **Limits:** needs the setting, demo mode, a synthetic hospital and registration details. Production refuses the setting. Off everywhere else; the sign-in with a code stays (`--patient-codes`).
 - **Consequence:** in this demo anybody at the computer sees every synthetic patient. The presenter must say that real patients prove who they are.
+
+---
+
+## ADR-027: AskNone Intelligence: one metric registry behind dashboard, questions and reports
+
+- **Status:** Accepted (2026-12-30, project owner's request). Multi-tenant backend only, synthetic data only.
+- **Requirement:** Management asks operational questions in words, sees dashboards, builds, saves and downloads reports. Numbers must be right, limited by role, and never invented.
+- **Decision:**
+  1. **One registry of metrics in code** (`intelligence/metrics.py`). Dashboard, builder and questions produce the same small specification; one engine checks and runs it. The catalogue document is generated from it.
+  2. **History is replayed from the append-only audit events.** The request row keeps the present state only. Three audit events got additional details (`staff_id`, `due_at`); nothing else in the core changed.
+  3. **Rules read the question first; the model is a fallback** that picks from lists. It never sees SQL, records or names of people, and only words finished figures.
+  4. **Report permissions are separate and not sensitive** (`reports.*`, 9 of them), because they open figures. The records behind a figure need the existing, approved permissions. Billing without access to bills is limited to complete months with enough bills.
+  5. **Every report is stored with the scope it was made under.** Exports read the stored result; opening it checks the present permissions against that scope.
+  6. **PDF, Excel and CSV are written with the standard library.**
+- **Alternatives:** text-to-SQL by a model (cannot be proved right, and makes the model a security boundary); a BI tool (second application, second permission system); SQL views per metric (the replay is hard to read and test in SQL); pre-calculated tables (no measured need yet); extending the older Insights page (Streamlit, SQLite, other definitions).
+- **Consequences:** a new figure needs code, a hand-calculated test and a new version. Every report reads the hospital's whole request history, which needs measuring before a large hospital. The older Insights figures stay and can differ (catalogue §6).
+- **Revisit when:** a report takes more than about two seconds, or a hospital needs its own definitions, working hours or time zone.

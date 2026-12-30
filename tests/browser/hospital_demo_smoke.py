@@ -454,9 +454,9 @@ def desk(b):
 
 # ---------------------------------------------------------------------------------------------------------------- who sees what
 def roles(b):
-    want = {"reception": ["Patient Lookup", "Appointments", "Registration", "Queue & Token", "Requests", "Reports", "Settings"], "doctor": ["Patient Lookup", "Appointments", "Queue & Token", "Requests", "Reports", "Settings"],
-            "nurse": ["Patient Lookup", "Appointments", "Queue & Token", "Requests", "Reports", "Settings"], "billing": ["Patient Lookup", "Requests", "Billing", "Settings"],
-            "supervisor": ["Patient Lookup", "Appointments", "Queue & Token", "Requests", "Reports", "Settings"], "admin": ["Reports", "Settings"], "approver": ["Settings"]}
+    want = {"reception": ["Patient Lookup", "Appointments", "Registration", "Queue & Token", "Requests", "Reports", "Intelligence", "Settings"], "doctor": ["Patient Lookup", "Appointments", "Queue & Token", "Requests", "Reports", "Intelligence", "Settings"],
+            "nurse": ["Patient Lookup", "Appointments", "Queue & Token", "Requests", "Reports", "Intelligence", "Settings"], "billing": ["Patient Lookup", "Requests", "Billing", "Intelligence", "Settings"],
+            "supervisor": ["Patient Lookup", "Appointments", "Queue & Token", "Requests", "Reports", "Intelligence", "Settings"], "admin": ["Reports", "Intelligence", "Settings"], "approver": ["Settings"]}
     for who, pages in want.items():
         s = b.staff(f"maa-{who}")
         check(f"{who}: {', '.join(pages)}", s.locator(".side nav a").all_inner_texts() == pages)

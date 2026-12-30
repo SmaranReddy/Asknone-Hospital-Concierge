@@ -174,6 +174,13 @@ class Wording(unittest.TestCase):
         with mock.patch.object(llm_client, "enabled", return_value=True), mock.patch.object(llm_client, "call", return_value="x"), mock.patch.object(llm_client, "text_of", return_value=text):
             return ask.explain(self.report(), why)
 
+    def test_what_went_up_and_what_went_down_is_named(self):
+        def g(name, now, before, small=False):
+            return {"key": name, "label": name, "value": now, "text": str(now), "n": now, "previous": {"value": before, "text": str(before), "n": before}, "change": {"difference": now - before, "text": f"{now - before:+d}", "small": small}}
+        text = ask.sentences(self.report(groups=[g("Billing", 48, 40), g("Insurance", 10, 21), g("OPD nursing", 5, 1, True), g("Same", 9, 9)]))
+        self.assertIn("Up: Billing from 40 to 48; OPD nursing from 1 to 5 (few cases). Down: Insurance from 21 to 10.", text)
+        self.assertIn("Up: none. Down: none.", ask.sentences(self.report(groups=[g("Billing", 4, 4), g("Insurance", 2, 2)])))
+
     def test_computed(self):
         text, how = ask.explain(self.report(), True)
         self.assertEqual(how, "computed")

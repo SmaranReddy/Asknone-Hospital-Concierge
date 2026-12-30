@@ -42,21 +42,21 @@ function delta(m) {
   const arrow = c.difference > 0 ? "▲" : c.difference < 0 ? "▼" : "", tone = c.small || c.good === undefined ? "" : c.good ? "good" : "bad";
   return h("small.delta", { class: tone, title: c.note || (m.previous && `Before: ${m.previous.text}`) }, arrow && h("span", { "aria-hidden": "true" }, arrow), h("span.sr", {}, c.difference > 0 ? "Up:" : c.difference < 0 ? "Down:" : ""), h("b", {}, c.text.replace(/^[+-]/, "")), h("span", {}, c.small ? "few cases" : `before: ${m.previous.text}`));
 }
-function basis(m) {
+function basis(m, running) {
   if (m.unit === "percent" && m.total.n) return `${m.total.numerator} of ${m.total.denominator}`;
   if (m.unit === "minutes" && m.total.n) return `Average of ${m.total.n}. Median ${m.total.median < 60 ? `${m.total.median} min` : `${Math.floor(m.total.median / 60)} h ${Math.round(m.total.median % 60)} min`}`;
   if (m.unit === "inr" && m.total.n) return `${m.total.n} ${m.total.n === 1 ? "bill" : "bills"}`;
-  return m.basis === "now" ? "At this moment" : m.basis === "as_of" ? "At the end of the period" : "";
+  return m.basis === "now" || (m.basis === "as_of" && running) ? "Now" : m.basis === "as_of" ? "At the end of the period" : "";
 }
 function tiles(result, drill) {
   return h("div.kpis", {}, result.metrics.map((m) => { const open = m.record && m.total.n > 0; return h(open ? "button.kpi" : "div.kpi", { type: open && "button", onclick: open ? () => drill(m, null) : null, "aria-describedby": null },
-    h("span.kpi-name", {}, m.name), h("strong", { class: m.total.value === null ? "none" : "" }, m.total.text), h("small", {}, basis(m)), delta(m), open && h("span.sr", {}, "Show the records")); }));
+    h("span.kpi-name", {}, m.name), h("strong", { class: m.total.value === null ? "none" : "" }, m.total.text), h("small", {}, basis(m, result.period.running)), delta(m), open && h("span.sr", {}, "Show the records")); }));
 }
 
 // Sorting and pages in the browser: the figures are all here already.
 function dataTable(result, drill) {
   const many = result.metrics, dim = result.group_by, value = (g) => g?.text || "No data", cell = (m, g) => m.record && g?.n > 0 ? h("button.link", { type: "button", "aria-label": `${value(g)}, ${m.name}, ${g.label ?? "total"}. Show the records`, onclick: () => drill(m, g.key === undefined ? null : g) }, value(g)) : value(g);
-  if (!dim) return h("div.panel.table", {}, h("table", {}, h("thead", {}, h("tr", {}, ["Figure", "Value", "Based on", ...(result.comparison ? ["Period before", "Change"] : []), "Left out"].map((x) => h("th", { scope: "col" }, x)))), h("tbody", {}, many.map((m) => h("tr", {}, [["Figure", m.name], ["Value", cell(m, m.total)], ["Based on", basis(m) || "-"],
+  if (!dim) return h("div.panel.table", {}, h("table", {}, h("thead", {}, h("tr", {}, ["Figure", "Value", "Based on", ...(result.comparison ? ["Period before", "Change"] : []), "Left out"].map((x) => h("th", { scope: "col" }, x)))), h("tbody", {}, many.map((m) => h("tr", {}, [["Figure", m.name], ["Value", cell(m, m.total)], ["Based on", basis(m, result.period.running) || "-"],
     ...(result.comparison ? [["Period before", m.previous?.text || "-"], ["Change", [m.change?.text || "-", m.change?.note && h("small.muted.block", {}, m.change.note)]]] : []), ["Left out", m.left_out.map((x) => `${x.n} ${x.why}`).join(", ") || "-"]].map(([k, v]) => h("td", { "data-label": k }, v)))))));
   const rows = many[0].groups.map((g) => ({ g, all: many.map((m) => m.groups.find((x) => x.key === g.key)) })), size = 25, fixed = dim === "employee";
   let sort = -1, up = true, page = 0, find = "";
@@ -68,7 +68,7 @@ function dataTable(result, drill) {
     if (sort > 0) list = [...list].sort((a, b) => ((a.all[sort - 1]?.value ?? -1) - (b.all[sort - 1]?.value ?? -1)) * (up ? 1 : -1));
     const pages = Math.max(1, Math.ceil(list.length / size)), heads = [result.group_name, ...many.map((m) => m.name)];
     put(box, h("div.panel.table", {}, h("table", {}, h("thead", {}, h("tr", {}, heads.map((x, i) => h("th", { scope: "col", class: i ? "num" : "", "aria-sort": sort === i ? (up ? "ascending" : "descending") : null }, fixed && i ? x : h("button.sort", { type: "button", onclick: () => by(i) }, x, h("span", { "aria-hidden": "true" }, sort === i ? (up ? "▲" : "▼") : "↕")))))),
-      h("tbody", {}, list.length ? list.slice(page * size, (page + 1) * size).map((r) => h("tr", {}, h("td", { "data-label": heads[0] }, r.g.label), many.map((m, i) => h("td.num", { "data-label": m.name }, cell(m, r.all[i]), m.unit === "percent" && r.all[i]?.n > 0 && h("small.muted", {}, ` ${r.all[i].numerator} of ${r.all[i].denominator}`), m.unit === "minutes" && r.all[i]?.n > 0 && h("small.muted", {}, ` of ${r.all[i].n}`))))) : h("tr", {}, h("td", { colspan: heads.length }, "Nothing found."))),
+      h("tbody", {}, list.length ? list.slice(page * size, (page + 1) * size).map((r) => h("tr", {}, h("td", { "data-label": heads[0] }, r.g.label), many.map((m, i) => h("td.num", { "data-label": m.name }, cell(m, r.all[i]), r.all[i]?.previous && h("small.muted.block", {}, `before: ${r.all[i].previous.text}${r.all[i].change.text && r.all[i].change.difference ? ` (${r.all[i].change.text})` : ""}${r.all[i].change.small ? ", few cases" : ""}`), m.unit === "percent" && r.all[i]?.n > 0 && h("small.muted", {}, ` ${r.all[i].numerator} of ${r.all[i].denominator}`), m.unit === "minutes" && r.all[i]?.n > 0 && h("small.muted", {}, ` of ${r.all[i].n}`))))) : h("tr", {}, h("td", { colspan: heads.length }, "Nothing found."))),
       h("tfoot", {}, h("tr", {}, h("td", { "data-label": "" }, h("b", {}, "All together")), many.map((m) => h("td.num", { "data-label": m.name }, cell(m, m.total))))))),
       pages > 1 && h("div.pages", {}, h("button.btn.small.quiet", { type: "button", disabled: !page, onclick: () => { page--; draw(); } }, "Back"), `Page ${page + 1} of ${pages}`, h("button.btn.small.quiet", { type: "button", disabled: page + 1 >= pages, onclick: () => { page++; draw(); } }, "Next")));
   };
@@ -81,15 +81,23 @@ function chart(section, drill) {
   const { result, title } = section, series = result.metrics.map((m, i) => ({ ...m, slot: i })), time = ["day", "week", "month"].includes(result.group_by);
   if (result.chart === "kpi") return tiles(result, drill);
   if (result.chart === "table") return dataTable(result, drill);
-  if (!series.some((m) => m.groups.length && m.total.n)) return empty("Nothing was recorded for this period and these filters.", "chart");
+  if (series.every((m) => m.groups.every((g) => !g.value && !g.previous?.value))) return series.some((m) => m.total.text === "Not shown" || m.groups.some((g) => g.text === "Not shown")) ? empty("There are figures for this period that your role cannot be shown, because they would point to single bills.", "lock") : empty("Nothing was recorded for this period and these filters.", "chart");
   if (result.chart === "donut") return h("div.multiples", {}, series.map((m) => h("figure", {}, series.length > 1 && h("figcaption", {}, m.name), donut(m, { pick: drill }))));
   const sets = [];                                                      // one unit per axis, and never more than three metrics in one picture
   for (const m of series) { const set = sets.find((x) => x[0].unit === m.unit && series.filter((y) => y.unit === m.unit).length <= 3); if (set) set.push(m); else sets.push([m]); }
   return h("div", { class: sets.length > 1 ? "multiples" : "" }, sets.map((set) => {
     if (sets.length > 1 && set.length === 1) set = [{ ...set[0], slot: 0 }];
     const o = { unit: set[0].unit, pick: set.some((m) => m.record) ? (m, g) => drill(m, g) : null, label: set.map((m) => m.name).join(" and ") };
-    return h("figure", {}, (sets.length > 1 || (set.length === 1 && set[0].name !== title && !title.startsWith(set[0].name))) && h("figcaption", {}, set.length === 1 ? set[0].name : ""), legend(set), time ? overTime(set, { ...o, columns: result.chart === "bar" }) : bars(set, o));
+    return h("figure", {}, (sets.length > 1 || (set.length === 1 && set[0].name !== title && !title.startsWith(set[0].name))) && h("figcaption", {}, set.length === 1 ? set[0].name : ""), legend(set), time ? overTime(set, { ...o, pick: o.pick && ((list) => which(list, drill)), columns: result.chart === "bar" }) : bars(set, o));
   }));
+}
+
+// A point in time can belong to several lines: ask which records are meant.
+function which(list, drill) {
+  const full = list.filter(([m, g]) => m.record && g.n > 0);
+  if (full.length === 1) return drill(...full[0]);
+  if (!full.length) return void toast("There are no records behind this point.");
+  const d = dialog(full[0][1].label, [h("p", {}, "Which records do you want to see?"), full.map(([m, g]) => h("button.btn.quiet", { type: "button", onclick: () => { d.close(); drill(m, g); } }, `${m.name}: ${g.text}`))]);
 }
 
 function sectionView(doc, section, n, single) {
@@ -237,8 +245,9 @@ async function build(q, current) {
     f.filters.some((d) => (book.options[d] || []).length) && [h("h3", {}, "Filters"), h("div.filter-list", {}, f.filters.map(choice))]);
     if (active) document.getElementById(active)?.focus();
   };
-  const go = h("button.btn.primary", { type: "button", onclick: () => busy(go, async () => { put(error); put(out, loading("Calculating…")); const doc = await post(`${BASE}/reports`, { spec: spec(), title: null }); put(out, reportView(doc)); if (innerWidth < 1100) out.scrollIntoView({ block: "start" }); }, (e) => { put(error, e.message); put(out, start()); }) }, "Show report");
-  const save = h("button.btn", { type: "button", onclick: () => { put(error); if (!s.metrics.length) return void put(error, "Choose at least one figure."); saveForm(spec(), editing?.name || "", editing); } }, icon("save", 18), editing ? "Save changes" : "Save");
+  const missing = () => !s.metrics.length ? "Choose at least one figure." : s.range === "custom" && !(s.first && s.last) ? "Choose the first and the last day." : s.range === "custom" && s.first > s.last ? "The first day has to be before the last day." : "";
+  const go = h("button.btn.primary", { type: "button", onclick: () => missing() ? put(error, missing()) : busy(go, async () => { put(error); put(out, loading("Calculating…")); const doc = await post(`${BASE}/reports`, { spec: spec(), title: null }); put(out, reportView(doc)); if (innerWidth < 1100) out.scrollIntoView({ block: "start" }); }, (e) => { put(error, e.message); put(out, start()); }) }, "Show report");
+  const save = h("button.btn", { type: "button", onclick: () => { put(error); if (missing()) return void put(error, missing()); saveForm(spec(), editing?.name || "", editing); } }, icon("save", 18), editing ? "Save changes" : "Save");
   put(box, h("h2", {}, editing ? `Change "${editing.name}"` : "Build a report"), gone.length > 0 && h("div.hint", {}, icon("alert", 18), "Some figures of this report are no longer available to you and were left out."), h("h3", {}, "Figures ", count), find, picks, rest, error, h("div.actions.stick", {}, save, go));
   put(out, start()); draw();
   return h("div.build", {}, box, out);

@@ -104,6 +104,16 @@ def previous(p: Period) -> Period:
     return Period("previous", first, last, day_start(first, p.tz), end, end, p.tz)
 
 
+def cut(p: Period, unit, key) -> str:
+    """Why a day, week or month of a period is not a whole one; "" if it is. Beside whole ones it would look like a drop."""
+    d = date.fromisoformat(key)
+    whole = d if unit == "day" else d - d.weekday() * DAY if unit == "week" else d.replace(day=1)
+    after = d + DAY if unit == "day" else whole + 7 * DAY if unit == "week" else _month_after(d)
+    if day_start(min(after, p.last + DAY), p.tz) > p.as_of:
+        return "so far"
+    return f"part of a {unit}" if whole < d or after > p.last + DAY else ""
+
+
 def buckets(p: Period, unit) -> list:
     """[(key, label, start, as_of)] by day, week (Monday) or month; buckets that have not started are left out."""
     out, d = [], p.first

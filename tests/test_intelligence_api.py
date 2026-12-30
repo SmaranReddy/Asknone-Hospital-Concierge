@@ -7,6 +7,7 @@ import re
 import unittest
 import zipfile
 from datetime import datetime, timedelta, timezone
+from urllib.parse import quote
 from xml.etree import ElementTree
 
 import psycopg
@@ -450,6 +451,27 @@ class Files(Intel):
                 self.assertFalse(cell.startswith(("=", "+", "@")), cell)
         with zipfile.ZipFile(io.BytesIO(self.file("xlsx", run))) as z:
             self.assertNotIn(b"<f>", z.read("xl/worksheets/sheet1.xml") + z.read("xl/worksheets/sheet3.xml"))
+
+    def test_an_overview_file_says_what_each_part_covers(self):
+        """With a department chosen, appointments still cover the hospital and billing a whole month: every row and every part of the PDF has to say so."""
+        doc = self.call("ceo", "GET", "/overview?range=last_30_days&department=" + quote(TEAMS["billing"]))
+        kinds = set()
+        body = list(csv.reader(io.StringIO(self.file("csv", doc["id"], "ceo").decode("utf-8-sig"))))
+        pdf = self.file("pdf", doc["id"], "ceo").decode("latin-1")
+        for sec in doc["sections"]:
+            r = sec["result"]
+            filters = "; ".join(f"{f['name']}: {', '.join(f['values'])}" for f in r["filters"]) or "None"
+            rows = [x for x in body if x and x[0] == sec["title"] and x[2] == "Total"]
+            self.assertEqual([(x[1], x[3]) for x in rows], [(m["name"], m["total"]["text"]) for m in r["metrics"]], sec["title"])
+            for x in rows:
+                self.assertTrue(x[13].startswith(f"{r['period']['first']} to {r['period']['last']}") and x[15] == filters, (sec["title"], x))
+                self.assertIn(sec["note"], x[12])
+            self.assertIn(f"{r['period']['first']} to {r['period']['last']}", pdf)
+            kinds.add((filters, r["period"]["first"]))
+        self.assertGreaterEqual(len(kinds), 3)
+        self.assertIn("Complete last month", pdf)
+        self.assertIn("Not limited to the chosen department", pdf)
+        self.assertIn("not the same for all parts", dict(x[:2] for x in body if len(x) > 1)["Filters"])
 
     def test_exports_are_audited(self):
         self.file("csv")

@@ -365,6 +365,11 @@ def sentences(report, why=False):
             top = max(groups, key=lambda g: g["value"])
             same = [g["label"] for g in groups if g["value"] == top["value"]]
             s += f" Highest: {', '.join(same[:3])} with {top['text']}." if len(same) < len(groups) else f" All groups are at {top['text']}."
+        moved = [g for g in m.get("groups", []) if (g.get("change") or {}).get("difference")] if r["group_by"] != "employee" else []
+        if any(g.get("change") for g in m.get("groups", [])) and r["group_by"] != "employee":
+            for word, side in (("Up", [g for g in moved if g["change"]["difference"] > 0]), ("Down", [g for g in moved if g["change"]["difference"] < 0])):
+                side.sort(key=lambda g: -abs(g["change"]["difference"]))
+                s += f" {word}: " + ("; ".join(f"{g['label']} from {g['previous']['text']} to {g['text']}" + (" (few cases)" if g["change"].get("small") else "") for g in side[:4]) + (f"; and {len(side) - 4} more" if len(side) > 4 else "") if side else "none") + "."
         out.append(s)
     if why:
         out.append("AskNone records what happened, not why. The figures show where and when; the reasons need a conversation with the departments.")
@@ -386,7 +391,7 @@ def explain(report, why):
               "filters": {f["name"]: f["values"] for f in r["filters"]},
               "figures": [{"metric": m["name"], "meaning": m["about"]["definition"], "figure": m["total"]["text"], "counted": f"{m['total']['numerator']} of {m['total']['denominator']}" if "numerator" in m["total"] else m["total"]["n"], **({"period_before": m["previous"]["text"]} if "previous" in m else {}),
                            **({"change": m["change"].get("text"), "note": m["change"].get("note")} if m.get("change") else {}),
-                           **({f"by_{_by(r)}": [{"team": g["label"], "figure": g["text"]} for g in m["groups"]]} if m.get("groups") and len(m["groups"]) <= 31 else {})} for m in r["metrics"]]}
+                           **({f"by_{_by(r)}": [{"team": g["label"], "figure": g["text"], **({"before": g["previous"]["text"], "change": g["change"].get("text"), "few_cases": bool(g["change"].get("small"))} if g.get("previous") else {})} for g in m["groups"]]} if m.get("groups") and len(m["groups"]) <= 31 else {})} for m in r["metrics"]]}
     resp = llm_client.call("intelligence.explain", 20.0, model=llm_client.main_model(), max_tokens=1200, output_config={"effort": "low"}, system=_SAY,
                            messages=[{"role": "user", "content": f"<report>\n{json.dumps(bundle, ensure_ascii=False, indent=1)}\n</report>"}])
     if resp is None:

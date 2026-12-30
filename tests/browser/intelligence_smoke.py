@@ -100,6 +100,15 @@ def overview(b):
     panel.get_by_role("button", name=re.compile("as a table")).click()
     panel.locator("svg.chart").hover()
     check("the chart names the point under the pointer", page.locator(".tip strong").count() == 2)
+    panel.locator("svg.chart").click()
+    page.wait_for_selector("dialog[open]")
+    picks = page.locator("dialog .btn.quiet").all_inner_texts()
+    if picks:                                             # both lines have records on this day: the page asks which
+        page.locator("dialog .btn.quiet", has_text="Resolved requests").click()
+    page.wait_for_selector("dialog table tbody tr")
+    check("a point of a chart opens the records of the line that is meant", not picks or "Resolved requests" in page.locator("dialog h2").inner_text(), picks)
+    page.keyboard.press("Escape")
+    check("a day that is still running is marked", "so far" in panel.inner_text())
     panel.locator("svg.chart").focus()
     page.keyboard.press("End")
     check("and reads it out with the arrow keys", "New requests" in panel.locator(".sr[aria-live]").inner_text())
@@ -122,6 +131,8 @@ def asking(b):
     ask(page, "Compare SLA performance across departments this month")
     shown = page.locator(".reply").inner_text()
     check("the answer says how the question was read and that rules calculated it", "How the question was read" in shown and "SLA compliance, by department" in shown and "not from AI" in shown, shown)
+    ask(page, "Which request categories are increasing this month?")
+    check("a question about change names what changed", re.search(r"Up: \w.* from \d+ to \d+", page.locator(".reply").inner_text()) and "before:" in page.locator("#report .bars").inner_text(), page.locator(".reply").inner_text())
     ask(page, "What is the average response time this month?")
     check("an ambiguous question is asked back", "One question first" in page.locator(".reply").inner_text() and page.locator(".reply .chip").count() == 3)
     page.locator(".reply .chip").first.click()
@@ -177,7 +188,7 @@ def build(b):
     page.select_option("#b-range", "custom")
     page.get_by_role("button", name="Show report").click()
     page.wait_for_function("() => document.querySelector('.build-form .error').innerText")
-    check("a missing date is explained", True)
+    check("a missing date is explained in plain words", page.locator(".build-form .error").inner_text() == "Choose the first and the last day.")
     page.select_option("#b-range", "today")
     page.fill("input[aria-label='Find a figure']", "wait")
     check("figures can be searched", 0 < page.locator(".picks details:not(.missing) .pick-row").count() < 8)
@@ -229,7 +240,7 @@ def exports(b):
     open_(page, "ask", "#ask")
     ask(page, "Compare new requests by department last 30 days")
     page.locator("#report").get_by_role("button", name=re.compile("as a table")).click()
-    screen = {r.locator("td").first.inner_text(): r.locator("td").nth(1).inner_text().split(" ")[0] for r in page.locator("#report tbody tr").all()}
+    screen = {r.locator("td").first.inner_text(): r.locator("td").nth(1).inner_text().split()[0] for r in page.locator("#report tbody tr").all()}
     files = {}
     for name in ("PDF", "Excel", "CSV"):
         with page.expect_download() as d:

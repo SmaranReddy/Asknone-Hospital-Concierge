@@ -13,12 +13,12 @@ Install [Python 3.11 or newer](https://www.python.org/downloads/), [Git](https:/
 ```powershell
 git clone https://github.com/SmaranReddy/Asknone-Hospital-Concierge.git
 cd Asknone-Hospital-Concierge
-git checkout feat/maa-ent-patient-management
+git checkout feat/asknone-intelligence-reporting
 py -m venv .venv
 .venv\Scripts\python -m pip install -r requirements-backend.txt
 ```
 
-Already cloned: `git fetch`, `git checkout feat/maa-ent-patient-management`, `git pull`, then the `pip install` line again.
+Already cloned: `git fetch`, `git checkout feat/asknone-intelligence-reporting`, `git pull`, then the `pip install` line again.
 
 macOS or Linux: `python3 -m venv .venv` and `.venv/bin/python` instead (written for it, not tested there).
 
@@ -34,6 +34,7 @@ This one command creates the database, runs the migrations, loads the synthetic 
 |---|---|
 | Hospital website and chat | http://127.0.0.1:8800/h/maa-ent-hospitals |
 | Staff dashboard | http://127.0.0.1:8800/staff |
+| AskNone Intelligence | http://127.0.0.1:8800/staff#/intelligence |
 | Second hospital | http://127.0.0.1:8800/h/sunrise-ent-clinic |
 
 | Command | Use it for |
@@ -42,6 +43,7 @@ This one command creates the database, runs the migrations, loads the synthetic 
 | no option | Real time. Keeps its data between starts |
 | `--fresh` | Real time, new empty start |
 | `--port 8900` | Port 8800 is taken |
+| `--no-history` | A new database without the 75 generated days that Intelligence reports on |
 
 - **Start it again on the morning of the presentation.** "Today" is filled when the demo starts, for that day only. On a Sunday the clinics are closed.
 - Every `--at` is a new start: what was done before is not in it.
@@ -123,6 +125,19 @@ Two browser windows side by side: the website, and the dashboard signed in as **
 | 11 | Website: **Check Reports** | The report appears now, not before |
 | 12 | Website: type *"I'd like to talk to a person"*. Dashboard: sign in as **maa-coordinator**, **Requests**, open Mrs. Kavitha R's, **Accept**, reply | "Accepting pauses the assistant. A person has the conversation." |
 | 13 | Still as coordinator: **Resolve**. The patient is asked whether it is solved | "Closed only when the family says so." |
+
+**AskNone Intelligence (5 minutes).** The 75 days before today are generated: made-up requests taken through the real services, plus made-up appointments and bills. How good or bad they look says nothing about any hospital, and the presenter should say so.
+
+| Step | Do | Say |
+|---|---|---|
+| 1 | Sign in as **maa-gm**, **Intelligence** | "Every figure comes from the records behind it. Select the **i** to see how it is calculated." |
+| 2 | Choose a department, then **Last 7 days** | "The page says for whom and for which days it counts." |
+| 3 | **Ask**: *"Which request categories are increasing this month?"* | "It shows how it read the question. The figures come from fixed rules, not from AI." |
+| 4 | *"What is the average response time this month?"* | "Two things could be meant, so it asks back instead of guessing." |
+| 5 | *"What was our profit last month?"* | "It says what is not recorded, and why. It never invents a figure." |
+| 6 | **Build a report**: New requests and Resolved requests, group by Department, **Show report**, **Save**, then **Excel** | "The file holds exactly the figures on the screen." |
+| 7 | Sign in as **maa-supervisor**, select **New requests** | "The supervisor may open the requests behind the figure. The general manager sees the figure only." |
+| 8 | Sign in as **maa-billing-head**, then as **sunrise-ceo** | "One sees one department, the other sees another hospital." |
 
 Also worth showing:
 - **Safety:** type *"I can't breathe"*. The emergency instruction comes first, also without signing in.

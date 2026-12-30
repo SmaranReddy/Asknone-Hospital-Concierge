@@ -73,7 +73,7 @@ Code asks for a permission, never for a role name. A role is a row the hospital 
 | Employees, departments, roles, configuration, audit and its export, elevation decisions | – | – | – | – | – | – | – | ✔ | – |
 | **Approve patient access (`grants.approve`)** 🔒 | – | – | – | – | – | – | – | – | ✔ |
 
-In the catalogue but in no template: `patient.view_all`, `events.simulate`. The catalogue has **35 permissions**: the 31 of migration 0001, `grants.approve` of 0002 and the three of 0003 (§4d). Every permission in the categories patients, clinical and requests, and `grants.approve`, is **sensitive** (🔒 in the screens): a role alone does not make it work, see §4a.
+In the catalogue but in no template: `patient.view_all`, `events.simulate`. The catalogue has **44 permissions**: the 31 of migration 0001, `grants.approve` of 0002, the three of 0003 (§4d) and the nine `reports.*` of 0005 (ADR-027). Six more templates came with 0005: Executive, General Manager, Operations Manager, Department Head, Finance Head, HR Manager. Who sees which report: `REPORT_PERMISSION_MATRIX.md`. Every permission in the categories patients, clinical and requests, and `grants.approve`, is **sensitive** (🔒 in the screens): a role alone does not make it work, see §4a.
 
 **Attributes:** hospital (always), site, department and ward (`staff_placements` against `patient_placements`), care team, the request's team or owner, and on-duty status (a role marked `on_duty_only` works only during a rostered shift).
 
@@ -155,8 +155,9 @@ A platform administrator is never an employee account, and the other way round. 
 | Employees: search, filter by status, invite, roles, departments and wards, request approval, revoke, sign out, deactivate, reactivate | Platform administrators: list, request, approve, reject, withdraw, sign out, deactivate, reactivate, activity |
 | Access requests: approve, reject, withdraw, history | Audit history: search, filter by event |
 | Departments: add, rename, close and reopen sites, departments and wards; teams | |
-| Roles: templates, custom roles, all 35 permissions, comparison of all roles | |
-| Audit history (latest 1,000): search, filter by event; CSV export (up to 10,000) | |
+| Roles: templates, custom roles, all 44 permissions, comparison of all roles | |
+| Audit history (latest 1,000): search, filter by event; CSV export (up to 10,000) | Usage: hospitals by state, accounts, staff sign-ins of 30 days, administrative actions |
+| Intelligence: the overview, with a link to the staff page (ADR-027) | |
 
 A new hospital: *create → invite administrator and access approver (two people) → both sign in → activate → the administrator adds departments and employees → the approver decides about patient access*.
 
@@ -228,6 +229,7 @@ All under `/api/v1`; interactive reference at `/docs`. Bodies refuse unknown fie
 | Patients and attendants | `h/{hospital}/patient/...`: the hospital in the path only says where to look the session up |
 
 | Patient desk | `desk/hospital`, `desk/patients` (search, register, `{id}`), `desk/doctors`, `desk/availability`, `desk/slots`, `desk/appointments` (`{id}/move`, `cancel`, `no-show`), `desk/visits`, `desk/queue` (`{token}/status`), `desk/bills` (`{id}/file`), `desk/requests`, `desk/reports` (`{id}/file`, `release`), `desk/activity`, `desk/notifications` (`seen`) |
+| Intelligence (ADR-027) | `intelligence/catalogue`, `overview`, `ask`, `reports` (`{id}`, `file`, `records`), `saved` (`{id}`, `run`); `platform/usage`. Contract: `INTELLIGENCE_REPORTING.md` §5 |
 | Website, no sign-in | `h/{hospital}/site`, `doctors`, `slots`, `ask` |
 | Signed-in patient, added | `h/{hospital}/patient/home`, `chat` (open, `{conversation}`), `appointments` (`{id}/move`, `cancel`), `followup-requests`, `reports/{id}/file` |
 
@@ -294,6 +296,7 @@ What changes on import:
 **Upgrade an existing backend database:** `pg_dump`, stop API and worker, `backend_db.py upgrade`, start again. Then invite an access approver per hospital, link accounts, and review the access marked `migration`.
 
 **Roll back:**
+- *Only Intelligence (0005):* `backend_db.py downgrade --revision 0004 --yes`, together with the older code. This deletes stored and saved reports and the `reports.*` permissions; a new role that somebody already has stays, without them. Tested down and up.
 - *Only the password sign-in (0004):* `backend_db.py downgrade --revision 0003 --yes`, together with the older code. This deletes every password; people, roles and patients stay. Tested with data in both directions.
 - *To the demo:* nothing to undo. It never stopped using its SQLite file. Work done in the backend after the import is not copied back.
 - *Only access approval (0002):* `pg_dump` first, then `backend_db.py downgrade --revision 0001 --yes`, together with the older code. This deletes requests, approvals and provider links, and **opens the hole of §4a again**. Tested with data in both directions.
@@ -332,6 +335,7 @@ Known smaller gap: if an employee is deactivated in the same instant as they acc
 | `tests/test_tenancy_demo.py` | Hospital A, Hospital B and the hosted demo in one database with their scenarios; worker; migrations; import; configuration |
 | `tests/test_patient_desk.py` | Patient desk, website, chat, demo seed, separation of the new tables, migration 0003 down and up |
 | `tests/browser/hospital_demo_smoke.py` | The same in a real browser: the whole journey, roles, two hospitals, four screen sizes, every button |
+| `tests/test_intelligence_*.py`, `tests/browser/intelligence_smoke.py` | Reports: `INTELLIGENCE_REPORTING.md` §7 |
 | `tests/test_tenancy_parity.py` | 23 existing test modules, unchanged, on PostgreSQL. `NOT_APPLICABLE` lists what is left out, and why. A test that opens a SQLite store fails |
 
 | # | Requirement | Test |

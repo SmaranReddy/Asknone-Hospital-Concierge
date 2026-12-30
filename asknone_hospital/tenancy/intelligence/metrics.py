@@ -17,7 +17,7 @@ from typing import Callable, Optional
 from ...insights import CATEGORIES, PRIORITIES
 from .facts import ACCEPT, AREA_NAMES, RESOLVE
 
-VERSION = "2026-12-30.1"
+VERSION = "2026-12-30.2"
 SMALL = 5                                    # fewer things than this: shown, but no comparison is drawn from them
 DUE_SOON = timedelta(minutes=60)
 AHEAD = timedelta(days=7)

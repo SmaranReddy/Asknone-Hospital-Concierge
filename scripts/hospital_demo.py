@@ -181,10 +181,10 @@ def main():
             admin = private.url
         file.write_text(json.dumps(conf))                 # before anything uses the passwords
         now = datetime.now(IST)
-        # "+id": since the sign-in with a user ID (ADR-025). An older demo database has other logins; it stays on disk, unused.
-        kind, names = "at+id" if a.at else "live+id", conf.setdefault("databases", {})
+        # "+intel": since AskNone Intelligence (ADR-027). An older demo database has other accounts and no history; it stays on disk, unused.
+        kind, names = "at+intel" if a.at else "live+intel", conf.setdefault("databases", {})
         if a.fresh or a.at or kind not in names:          # a simulated clock starts once, with its database: --at always means a new one
-            names[kind] = f"demo_{kind[:-3]}_{now:%Y%m%d%H%M%S}"
+            names[kind] = f"demo_{kind.partition('+')[0]}_{now:%Y%m%d%H%M%S}"
         urls = urls_for(admin, conf, names[kind])
         file.write_text(json.dumps(conf))
         from asknone_hospital import clock

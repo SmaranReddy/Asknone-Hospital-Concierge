@@ -51,7 +51,7 @@ export function overTime(series, { unit, columns, pick, label }) {
     const svg = s("svg", { viewBox: `0 0 ${W} ${H}`, width: W, height: H, role: "group", tabindex: "0", "aria-label": `${label}. ${n} points. Use the arrow keys to read them; the table shows all values.`, class: "chart" });
     for (const t of ticks) svg.append(s("line", { x1: left, x2: W - right, y1: y(t), y2: y(t), class: t ? "grid" : "base" }), s("text", { x: left - 8, y: y(t) + 4, "text-anchor": "end", class: "tick" }, short(t, unit)));
     const every = Math.max(1, Math.ceil(n / Math.max(2, Math.floor((W - left) / 74))));
-    groups.forEach((g, i) => { if (i % every === 0) svg.append(s("text", { x: x(i), y: H - 8, "text-anchor": "middle", class: "tick" }, g.label)); });
+    groups.forEach((g, i) => { if (i % every === 0) svg.append(s("text", { x: x(i), y: H - 8, "text-anchor": "middle", class: "tick" }, `${g.tick || g.label}${g.part ? "*" : ""}`)); });
     const cross = s("line", { y1: top, y2: H - bottom, class: "cross", visibility: "hidden" });
     svg.append(cross);
     if (columns) {
@@ -80,27 +80,28 @@ export function overTime(series, { unit, columns, pick, label }) {
     };
     const leave = () => { cross.setAttribute("visibility", "hidden"); hide(); }, where = (e) => { const r = svg.getBoundingClientRect(); return Math.max(0, Math.min(n - 1, Math.floor(((e.clientX - r.left) * W / r.width - left) / slot))); };
     svg.addEventListener("pointermove", (e) => read(where(e), e.clientX, e.clientY)); svg.addEventListener("pointerleave", leave); svg.addEventListener("blur", leave);
-    if (pick) { svg.classList.add("picks"); svg.addEventListener("click", (e) => pick(series[0], groups[where(e)])); }
+    if (pick) { svg.classList.add("picks"); svg.addEventListener("click", (e) => { hide(); pick(series.map((m) => [m, m.groups[where(e)]])); }); }
     svg.addEventListener("keydown", (e) => {
       const next = { ArrowRight: Math.min(n - 1, at + 1), ArrowLeft: Math.max(0, at < 0 ? n - 1 : at - 1), Home: 0, End: n - 1 }[e.key];
-      if (next !== undefined) { e.preventDefault(); read(next); } else if (e.key === "Escape") leave(); else if (e.key === "Enter" && pick && at >= 0) pick(series[0], groups[at]);
+      if (next !== undefined) { e.preventDefault(); read(next); } else if (e.key === "Escape") leave(); else if (e.key === "Enter" && pick && at >= 0) pick(series.map((m) => [m, m.groups[at]]));
     });
     put(box, svg, live);
   };
   const live = h("span.sr", { "aria-live": "polite" });
+  const cut = groups.filter((g) => g.part);
   new ResizeObserver(([e]) => { const w = Math.floor(e.contentRect.width); if (w > 40 && Math.abs(w - width) > 1) { width = w; draw(); } }).observe(box);
-  return box;
+  return h("div", {}, box, cut.length > 0 && h("p.muted.small-note", {}, `* Not whole: ${cut.map((g) => g.label).join(", ")}. A lower figure there is not a drop.`));
 }
 
 // ------------------------------------------------------------ by group: horizontal bars, so that long names stay readable
 const MOST = 12;
 export function bars(series, { unit, pick }) {
-  const rows = series[0].groups, max = unit === "percent" ? 100 : Math.max(1, ...series.flatMap((m) => m.groups.map((g) => g.value || 0))), list = h("ul.bars"), one = series.length === 1;
+  const rows = series[0].groups, max = unit === "percent" ? 100 : Math.max(1, ...series.flatMap((m) => m.groups.map((g) => g.value || 0))), list = h("ul.bars", { class: series.some((m) => m.groups.some((g) => g.previous)) ? "with-before" : "" }), one = series.length === 1;
   const line = (i) => h("li", {}, h("span.bar-name", { title: rows[i].label }, rows[i].label), h("div.bar-set", {}, series.map((m) => {
     const g = m.groups.find((x) => x.key === rows[i].key) || { value: null, text: "No data", n: 0 }, open = pick && m.record && g.n > 0;
     const fill = h("i.bar-fill", { class: `s${m.slot + 1}`, "aria-hidden": "true" }); fill.style.setProperty("--share", g.value ? Math.max(0.006, g.value / max) : 0);
-    const say = `${rows[i].label}, ${m.name}: ${g.text}${unit === "percent" && g.n ? ` (${g.numerator} of ${g.denominator})` : unit === "minutes" && g.n ? ` (${g.n})` : ""}`;
-    const row = h(open ? "button.bar-row" : "div.bar-row", { type: open && "button", "aria-label": open ? `${say}. Show the records` : say, role: open ? null : "img", onclick: open ? () => pick(m, g) : null }, fill, h("span.bar-value", { class: g.value === null ? "none" : "" }, g.text, (unit === "percent" || unit === "minutes") && g.n > 0 && g.n < 5 && h("small", {}, " few cases")));
+    const say = `${rows[i].label}, ${m.name}: ${g.text}${unit === "percent" && g.n ? ` (${g.numerator} of ${g.denominator})` : unit === "minutes" && g.n ? ` (${g.n})` : ""}${g.previous ? `, before: ${g.previous.text}` : ""}`;
+    const row = h(open ? "button.bar-row" : "div.bar-row", { type: open && "button", "aria-label": open ? `${say}. Show the records` : say, role: open ? null : "img", onclick: open ? () => pick(m, g) : null }, fill, h("span.bar-value", { class: g.value === null ? "none" : "" }, g.text, (unit === "percent" || unit === "minutes") && g.n > 0 && g.n < 5 && h("small", {}, " few cases"), g.previous && h("small", {}, ` before: ${g.previous.text}`)));
     row.addEventListener("pointermove", (e) => show(e.clientX, e.clientY, rows[i].label, [{ slot: one ? undefined : m.slot, name: one ? "" : m.name, text: say.split(": ").pop() }])); row.addEventListener("pointerleave", hide);
     return row;
   })));

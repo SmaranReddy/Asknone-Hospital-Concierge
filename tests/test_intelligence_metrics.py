@@ -16,7 +16,7 @@ from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
 from asknone_hospital.insights import DISPLAY_TZ
-from asknone_hospital.tenancy.intelligence import facts, metrics, periods
+from asknone_hospital.tenancy.intelligence import engine, facts, metrics, periods
 
 
 def ist(text):
@@ -84,6 +84,28 @@ class Base(unittest.TestCase):
 
     def value(self, metric, p=None, w=None):
         return self.of(metric, p, w)[0]["value"]
+
+    def grouped(self, first, last, metric="new_requests", now="12-14T09:00", by="department", **more):
+        access = SimpleNamespace(level=lambda *a: engine.HOSPITAL, keep=lambda m, level, i: i, all_bills=True, staff_id="S1", can=lambda x: True)
+        hospital = SimpleNamespace(teams=("Billing", "Insurance"))
+        w = world(now=now, employees=[], doctors={}, invoices=[])
+        spec, p = engine.validate({"metrics": [metric], "date_range": {"key": "custom", "first": first, "last": last}, "group_by": by, **more}, access, w, hospital)
+        return engine.run(spec, p, access, w, hospital)[0]["metrics"][0]
+
+    def test_every_group_is_compared_with_itself(self):
+        m = self.grouped("2026-12-07", "2026-12-13", comparison="previous")                 # the week before holds D only
+        self.assertEqual([(g["label"], g["value"], g["previous"]["value"], g["change"]["difference"], g["change"]["small"]) for g in m["groups"]],
+                         [("Billing", 3, 1, 2, True), ("Insurance", 1, 0, 1, True)])
+        m = self.grouped("2026-12-08", "2026-12-08", comparison="previous")                 # Tuesday: nothing. Monday: A and B, which must not vanish
+        self.assertEqual([(g["label"], g["value"], g["previous"]["value"]) for g in m["groups"]], [("Billing", 0, 2)])
+        self.assertNotIn("previous", self.grouped("2026-12-07", "2026-12-13")["groups"][0])
+
+    def test_a_cut_week_or_day_says_so(self):
+        labels = [g["label"] for g in self.grouped("2026-12-09", "2026-12-15", now="12-15T12:00", by="week")["groups"]]
+        self.assertEqual(labels, ["09 Dec to 13 Dec (part of a week)", "14 Dec to 15 Dec (so far)"])
+        self.assertEqual([g.get("part") for g in self.grouped("2026-12-13", "2026-12-14", now="12-14T09:00", by="day")["groups"]], [None, "so far"])
+        self.assertEqual([g.get("part") for g in self.grouped("2026-12-07", "2026-12-20", now="12-28T09:00", by="week")["groups"]], [None, None])
+        self.assertEqual([g.get("part") for g in self.grouped("2026-11-15", "2026-12-31", now="12-31T09:00", by="month")["groups"]], ["part of a month", "so far"])
 
     def refs(self, metric, p=None, w=None):
         return sorted(i.ref for i in self.of(metric, p, w)[1].items)
