@@ -62,7 +62,7 @@ _GROUPS = ((r"\b(by|per|each|every|which|what|across|between|compare|comparing|t
            (r"\b(monthly|month by month|month[- ]?wise|per month|by month|each month)\b", "month"))
 _TREND = r"\b(trends?|over time|development|evolution)\b"
 _RISING = r"\b(increas\w*|decreas\w*|rising|falling|growing|going (up|down)|declin\w*|improv\w*|worse\w*|dropp?\w*|chang(e|ed|ing))\b"
-_COMPARE = r"\b(compar\w*|versus|vs\.?|against|than|difference between)\b"
+_COMPARE = r"\b((compar\w* )?(with|to) the (period before|(previous|earlier) period)|compar\w*|versus|vs\.?|against|than|difference between)\b"
 _CATEGORY = ((r"insurance|tpa|pre-?auth\w*", "Insurance"), (r"billing|estimates?|payments?", "Billing & estimates"), (r"discharge", "Discharge"), (r"admissions?|beds?", "Admission & beds"),
              (r"diagnostics?|reports?|lab|scans?", "Diagnostics & reports"), (r"appointments?|opd", "Appointments & OPD"), (r"inpatient|ward", "Inpatient care"), (r"complaints?", "Complaints"),
              (r"follow-?up|recovery", "Recovery & follow-up"), (r"clinical", "Clinical questions"), (r"safety|emergency", "Safety & urgent"))
@@ -361,12 +361,12 @@ def sentences(report, why=False):
             if ch.get("small") or (m["unit"] != "count" and total["n"] < SMALL):
                 s += f" This rests on fewer than {SMALL} in one period, too few to speak of a trend." if ch.get("small") else f" This rests on only {total['n']}."
         groups = [g for g in m.get("groups", []) if g["value"] is not None]
-        if len(groups) > 1 and r["group_by"] not in ("employee", *metrics.TIME) and total["value"]:
+        if len(groups) > 1 and r["group_by"] not in (*engine.PEOPLE, *metrics.TIME) and total["value"]:
             top = max(groups, key=lambda g: g["value"])
             same = [g["label"] for g in groups if g["value"] == top["value"]]
             s += f" Highest: {', '.join(same[:3])} with {top['text']}." if len(same) < len(groups) else f" All groups are at {top['text']}."
-        moved = [g for g in m.get("groups", []) if (g.get("change") or {}).get("difference")] if r["group_by"] != "employee" else []
-        if any(g.get("change") for g in m.get("groups", [])) and r["group_by"] != "employee":
+        moved = [g for g in m.get("groups", []) if (g.get("change") or {}).get("difference")] if r["group_by"] not in engine.PEOPLE else []
+        if any(g.get("change") for g in m.get("groups", [])) and r["group_by"] not in engine.PEOPLE:
             for word, side in (("Up", [g for g in moved if g["change"]["difference"] > 0]), ("Down", [g for g in moved if g["change"]["difference"] < 0])):
                 side.sort(key=lambda g: -abs(g["change"]["difference"]))
                 s += f" {word}: " + ("; ".join(f"{g['label']} from {g['previous']['text']} to {g['text']}" + (" (few cases)" if g["change"].get("small") else "") for g in side[:4]) + (f"; and {len(side) - 4} more" if len(side) > 4 else "") if side else "none") + "."
@@ -385,7 +385,7 @@ def explain(report, why):
     """(answer, 'computed' | 'ai'). The model gets the finished figures and never the question, which may hold a name. It may only reword figures that code has calculated; a wording with any other figure, a cause or a judgement is dropped."""
     text = sentences(report, why)
     r = report["sections"][0]["result"]
-    if not llm_client.enabled() or r["group_by"] == "employee" or "employee" in {f["key"] for f in r["filters"]}:      # names of employees stay here
+    if not llm_client.enabled() or {r["group_by"], *(f["key"] for f in r["filters"])} & set(engine.PEOPLE):      # names of employees and doctors stay here
         return text, "computed"
     bundle = {"asked_why": why, "period": {k: r["period"][k] for k in ("label", "first", "last", "running")}, "compared_with": r["comparison"] and {k: r["comparison"][k] for k in ("first", "last")},
               "filters": {f["name"]: f["values"] for f in r["filters"]},

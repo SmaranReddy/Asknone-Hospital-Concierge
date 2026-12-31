@@ -200,8 +200,11 @@ def seed(db, owner_url, hospitals=HOSPITALS, clock_spec=None, history=False):
             seed_people(db, owner_url, h, data, now)
             if history:
                 from scripts import demo_history
+                with store.connect() as con:
+                    if not _once(con, "demo_history", now):      # history cannot be written twice without counting everything twice
+                        raise SystemExit("The first start was interrupted while the demo history was written. Start again with --fresh (or --at).")
                 demo_history.for_demo(db, owner_url, h, data)
-            with store.connect() as con:                  # last: a run that was interrupted is simply repeated
+            with store.connect() as con:                  # last: a run that was interrupted is repeated, unless it had begun the history
                 _once(con, "demo_people", now)
         fresh = seed_day(store, data)
         with store.connect(False) as con:

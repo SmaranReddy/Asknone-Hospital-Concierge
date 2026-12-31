@@ -65,6 +65,8 @@ class Reading(unittest.TestCase):
         self.reads("insurance requests this month", ["new_requests"], "this_month", category=["Insurance"])
         self.reads("Requests of the billing department this month", ["new_requests"], "this_month", department=["Billing"])
         self.reads("visits per doctor this week", ["visits"], "this_week", "doctor")
+        got = ask_("New requests per week last 30 days compared with the period before")
+        self.assertEqual((got["spec"]["comparison"], got["spec"]["group_by"], got["unused"]), ("previous", "week", []))
         self.reads("requests from 2026-12-01 to 2026-12-15", ["new_requests"], {"key": "custom", "first": "2026-12-01", "last": "2026-12-15"})
         self.reads("How many employees by role?", ["employees"], "today", "role")
         self.reads("request trend last 90 days", ["new_requests"], "last_90_days", "week")
@@ -199,9 +201,14 @@ class Wording(unittest.TestCase):
 
     def test_names_of_employees_are_not_sent(self):
         r = self.report()
-        r["sections"][0]["result"]["group_by"] = "employee"
         with mock.patch.object(llm_client, "enabled", return_value=True), mock.patch.object(llm_client, "call", side_effect=AssertionError("sent")):
-            self.assertEqual(ask.explain(r, False)[1], "computed")
+            for who in ("employee", "doctor"):
+                r["sections"][0]["result"].update(group_by=who, filters=[])
+                text, how = ask.explain(r, False)
+                self.assertEqual(how, "computed")
+                self.assertNotIn("Highest", text)                       # people are not ranked
+                r["sections"][0]["result"].update(group_by=None, filters=[{"key": who, "name": who, "values": ["Somebody"]}])
+                self.assertEqual(ask.explain(r, False)[1], "computed")
 
     def test_a_small_number_is_marked(self):
         r = self.report(change={"difference": 1, "text": "+1 points", "small": True})

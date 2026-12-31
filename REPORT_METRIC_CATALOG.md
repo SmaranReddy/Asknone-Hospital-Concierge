@@ -28,7 +28,7 @@ A figure exists here or it does not exist in AskNone Intelligence. The dashboard
 | Cut days, weeks, months | A first or last week that is not a whole one is marked "part of a week", one still running "so far", on the screen and in every file |
 | Hidden | "Not shown" is not zero: something was recorded and may not be shown to this person |
 | Few cases | Below 5 in either period a difference is shown and no trend is drawn from it |
-| Employees | Listed by name, never ranked. Counts of requests are workload, not performance |
+| Employees and doctors | Listed by name, never ranked. Counts of requests are workload, not performance |
 | Rounding | Averages and shares to one decimal; the median beside each average |
 | Freshness | Calculated from the records when the report is made. The report keeps that moment and never changes; running it again makes a new one |
 

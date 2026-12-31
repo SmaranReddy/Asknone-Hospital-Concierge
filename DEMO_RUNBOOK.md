@@ -78,7 +78,7 @@ Staff and administrators enter a user ID and a password. That is all: no code, n
 | `sunrise-doctor` | Doctor, second hospital | Its own three patients |
 | `sunrise-approver` | Access approver, second hospital | Access requests, no patient |
 | `relief-reception` | Receptionist at both | Chooses a hospital after signing in |
-| `maa-ceo` | Executive | **Intelligence** for the whole hospital, billing by month; no patient, no names of employees |
+| `maa-ceo` | Executive | **Intelligence** for the whole hospital, billing by month; no patient, no figures per employee; doctors are named in visit figures |
 | `maa-gm` | General Manager | Intelligence for the whole hospital, with workload by employee |
 | `maa-operations` | Operations Manager | The same without billing |
 | `maa-billing-head` | Department Head, Billing | Intelligence for the billing department only |

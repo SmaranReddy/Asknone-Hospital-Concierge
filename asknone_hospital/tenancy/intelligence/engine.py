@@ -19,6 +19,7 @@ CHARTS = ("auto", "kpi", "bar", "line", "donut", "table")
 SORTS = ("auto", "name", "highest", "lowest")
 MAX_METRICS, MAX_DAYS_BY_DAY, MAX_DONUT = 6, 92, 6
 FILTERS = ("department", "category", "priority", "status", "employee", "doctor", "booked_via", "deadline")
+PEOPLE = ("employee", "doctor")                                  # listed by name, never ranked, and their names never reach a model
 KEYS = {"metrics", "date_range", "group_by", "filters", "comparison", "visualization", "sort"}
 ME = "me"
 TOO_FEW_BILLS = "month(s) with too few bills to show without pointing to one of them"
@@ -167,8 +168,8 @@ def validate(spec, access, facts, hospital):
     if out["visualization"] not in CHARTS or out["sort"] not in SORTS:
         raise ReportError("unknown chart or order")
     _chart_fits(out, chosen)
-    if dim == "employee" and out["sort"] in ("highest", "lowest"):
-        raise ReportError("employees are listed by name: these figures are not a ranking")
+    if dim in PEOPLE and out["sort"] in ("highest", "lowest"):
+        raise ReportError("people are listed by name: these figures are not a ranking")
     for m in chosen:
         level = access.level(m, names_employees(out), only_me(out))
         if level is None:
@@ -243,7 +244,7 @@ def _align(rows, spec, earlier=()):
     for key, label in earlier:                            # there before and gone now: a zero worth seeing
         names.setdefault(key, label)
     keys = list(names)
-    if dim == "employee" or spec["sort"] == "name":
+    if dim in PEOPLE or spec["sort"] == "name":
         keys.sort(key=lambda k: str(names[k]).lower())
     elif order and spec["sort"] == "auto":
         keys.sort(key=lambda k: order.index(k) if k in order else 99)
@@ -289,7 +290,7 @@ def _groups(m, p, spec, access, facts, items, names):
     rows = [(k, names.get(dim, {}).get(k, k), v) for k, v in by.items()]
     if order and spec["sort"] == "auto":
         return sorted(rows, key=lambda r: order.index(r[0]) if r[0] in order else 99)
-    if dim == "employee" or spec["sort"] == "name":
+    if dim in PEOPLE or spec["sort"] == "name":
         return sorted(rows, key=lambda r: str(r[1]).lower())
     up = spec["sort"] == "lowest"
     return sorted(rows, key=lambda r: ((figure(m, r[2])["value"] or 0) * (1 if up else -1), str(r[1]).lower()))
@@ -348,7 +349,7 @@ def run(spec, period, access, facts, hospital):
             for g in r["groups"] if r["id"] in earlier else ():
                 g["previous"] = figure(METRICS[r["id"]], earlier[r["id"]].get(g["key"], (None, []))[1])
                 g["change"] = change(METRICS[r["id"]], g, g["previous"])
-                if spec["group_by"] == "employee":
+                if spec["group_by"] in PEOPLE:
                     g["change"].pop("good", None)         # workload of a person is neither good nor bad
     if timed and any(whole):
         for r in out:

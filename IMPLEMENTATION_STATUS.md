@@ -11,7 +11,16 @@ The single source of truth for what exists. **Update it in the same change that 
 
 Last verified: **18 Dec 2026** (see the first dated entry below); earlier: **11 Dec 2026** on branch `integration/asknone-prototype` (merge of `feat/phase-1-api-contract` and `aahil/ui-ai-booking`), by reading the code and running the suite: `python -m unittest discover -s tests` → **Ran 462 tests, OK**. Also run on 11 Dec: app start + `/_stcore/health` = `ok`; real-Chrome `tests/browser/browser_smoke.py` **PASSED** and `tests/browser/live_update_smoke.py` **PASSED** (two browser sessions, reload) against scratch DBs; restart persistence checked; one launch configured only through `.env`. **Not** run: a live Anthropic API call (no credentials on the dev machine), a Docker build (daemon not running), `openapi/check_contract.py` (PyYAML not installed; contract unchanged).
 
-**29 Dec 2026 (latest), chat of the hospital demo without a code (ADR-026), same branch:**
+**30 Dec 2026 (latest), AskNone Intelligence (ADR-027), branch `feat/asknone-intelligence-reporting`:**
+- **Implemented, multi-tenant backend, synthetic data only:** one registry of metrics (`REPORT_METRIC_CATALOG.md`), overview by role, questions in words, report builder, stored and saved reports, PDF, Excel and CSV, nine `reports.*` permissions and six management roles (migration 0005, `REPORT_PERMISSION_MATRIX.md`), a page in the staff dashboard and one in the administration screens, usage page for the platform. The demo command generates 75 days of made-up history through the real services.
+- **Partial:** Claude for questions the rules do not understand, and for wording. Off by default; tested with recorded and hostile answers only, **not run against the live API**. The administration screens show the overview only and link to the staff page.
+- **Unavailable, and said so on the screen:** everything without a reliable source, for example collections, profit, claims, satisfaction, length of stay, occupancy, attendance, clinical outcomes (catalogue, section 4).
+- **Not built:** scheduled reports and e-mail, sharing a saved report, working hours, a time zone per hospital, health of integrations for the platform.
+- **Changed in the core:** five audit events carry `staff_id` or `due_at` in addition. Nothing else about requests changed.
+- **Not measured:** speed with years of data. With the demo's data a 90-day overview took about 0.2 s.
+- **Verified, locally:** see `TEST_REPORT.md`.
+
+**29 Dec 2026, chat of the hospital demo without a code (ADR-026), branch `feat/maa-ent-patient-management`:**
 - **Implemented, local demonstration only:** the request leads straight to the patient card of the example patient; **Change** takes another one. Look of the reference design: dimmed page, one bubble with the card, paperclip and microphone.
 - **Not implemented, and said so on the screen:** file upload and voice behind those two buttons.
 

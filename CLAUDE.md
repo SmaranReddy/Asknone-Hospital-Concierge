@@ -66,7 +66,7 @@ There is **one Streamlit prototype process** (`app.py`, `ui/`) that calls the Py
 
 **AskNone Intelligence (ADR-027, `INTELLIGENCE_REPORTING.md`):** `tenancy/intelligence/` answers every report, dashboard and question from one metric registry. A figure exists in `metrics.py` or nowhere: never put SQL, a formula or a limit elsewhere, and never let the model choose either. A changed metric needs a hand-calculated test, a new `VERSION` and `scripts/metric_catalog.py` (writes `REPORT_METRIC_CATALOG.md` and `REPORT_PERMISSION_MATRIX.md`; a test compares). Requests are replayed from audit events: keep `staff_id` and `due_at` in the `handoff.*` details.
 
-1949 `unittest` tests exist (577 of them are existing tests repeated on PostgreSQL).
+2061 `unittest` tests exist (583 of them are existing tests repeated on PostgreSQL).
 
 **It does not have:**
 - the draft v1 HTTP contract (the multi-tenant backend has its own, smaller API);
@@ -137,7 +137,7 @@ The production backend in `BACKEND_ARCHITECTURE_AND_IMPLEMENTATION_PLAN.md` is a
 ```powershell
 .\run_demo.bat                                            # create .venv, install requirements, start the app
 .venv\Scripts\python -m streamlit run app.py              # http://localhost:8501  (health: /_stcore/health)
-.venv\Scripts\python -m unittest discover -s tests -v     # full suite: 1949 tests, ~8-20 min in 3 parallel parts, longer in one process, no network (localhost only for the OIDC round-trip test)
+.venv\Scripts\python -m unittest discover -s tests -v     # full suite: 2061 tests, ~8-20 min in 3 parallel parts, longer in one process, no network (localhost only for the OIDC round-trip test)
 .venv\Scripts\python scripts\worker.py --once                # one scheduler tick (SLA, follow-ups, bill check) on ASKNONE_DB_PATH
 .venv\Scripts\python scripts\ops_report.py                  # outcome metrics as JSON (no patient text)
 # MIMIC import/validate scripts are QUARANTINED (ADR-015): they refuse to run

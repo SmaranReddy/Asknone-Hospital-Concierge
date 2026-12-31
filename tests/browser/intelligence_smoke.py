@@ -133,6 +133,8 @@ def asking(b):
     check("the answer says how the question was read and that rules calculated it", "How the question was read" in shown and "SLA compliance, by department" in shown and "not from AI" in shown, shown)
     ask(page, "Which request categories are increasing this month?")
     check("a question about change names what changed", re.search(r"Up: \w.* from \d+ to \d+", page.locator(".reply").inner_text()) and "before:" in page.locator("#report .bars").inner_text(), page.locator(".reply").inner_text())
+    ask(page, "Show new requests per week last 30 days compared with the period before")
+    check("a report by time shows the change of the total", page.locator("#report .totals .delta").count() == 1 and "before:" in page.locator("#report .totals").inner_text(), page.locator("#report").inner_text()[:300])
     ask(page, "What is the average response time this month?")
     check("an ambiguous question is asked back", "One question first" in page.locator(".reply").inner_text() and page.locator(".reply .chip").count() == 3)
     page.locator(".reply .chip").first.click()

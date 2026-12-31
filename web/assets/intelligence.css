@@ -32,3 +32,6 @@ figure { margin: 0; min-width: 0; } figcaption { font-size: 14px; font-weight: 6
 @media (max-width: 1100px) { .board, .build { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 760px) { .build-out { scroll-margin-top: 110px; } .intel .tablist a { padding: 11px 10px 9px; } .ask-line { flex-direction: column; } .intel-filters .field { flex: 1 1 140px; } .intel-filters select { width: 100%; } .intel-filters .exports { margin-left: 0; } .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; } .kpi { padding: 10px 11px; } .kpi strong { font-size: 22px; } .section { padding: 10px 12px 14px; } .bars li { grid-template-columns: 1fr; gap: 2px; } .intel .num { text-align: left; } .about dl { grid-template-columns: 1fr; gap: 0; } .about dd { margin-bottom: 6px; } }
 @media print { .exports, .report-tools, .tablist, .section .icon, .filters { display: none !important; } .section { break-inside: avoid; } }
+
+.totals { margin-bottom: 18px; }
+.totals .kpi { max-width: 320px; }

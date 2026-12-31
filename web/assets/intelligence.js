@@ -3,6 +3,7 @@ import { api, bare, busy, day, dialog, download, empty, failure, field, get, h, 
 import { bars, donut, legend, overTime } from "./charts.js";
 
 const BASE = "/intelligence", TABS = [["overview", "Overview", "chart"], ["ask", "Ask", "chat"], ["build", "Build a report", "edit"], ["saved", "Saved and history", "save"]];
+const PEOPLE = ["employee", "doctor"];                                  // listed by name, never ranked
 const KIND = { request: ["request", "requests"], appointment: ["appointment", "appointments"], bill: ["bill", "bills"] };
 let ui, book, owner = "", asked = null;                                  // book: the catalogue as this person may use it; asked: the last question of this session
 
@@ -58,7 +59,7 @@ function dataTable(result, drill) {
   const many = result.metrics, dim = result.group_by, value = (g) => g?.text || "No data", cell = (m, g) => m.record && g?.n > 0 ? h("button.link", { type: "button", "aria-label": `${value(g)}, ${m.name}, ${g.label ?? "total"}. Show the records`, onclick: () => drill(m, g.key === undefined ? null : g) }, value(g)) : value(g);
   if (!dim) return h("div.panel.table", {}, h("table", {}, h("thead", {}, h("tr", {}, ["Figure", "Value", "Based on", ...(result.comparison ? ["Period before", "Change"] : []), "Left out"].map((x) => h("th", { scope: "col" }, x)))), h("tbody", {}, many.map((m) => h("tr", {}, [["Figure", m.name], ["Value", cell(m, m.total)], ["Based on", basis(m, result.period.running) || "-"],
     ...(result.comparison ? [["Period before", m.previous?.text || "-"], ["Change", [m.change?.text || "-", m.change?.note && h("small.muted.block", {}, m.change.note)]]] : []), ["Left out", m.left_out.map((x) => `${x.n} ${x.why}`).join(", ") || "-"]].map(([k, v]) => h("td", { "data-label": k }, v)))))));
-  const rows = many[0].groups.map((g) => ({ g, all: many.map((m) => m.groups.find((x) => x.key === g.key)) })), size = 25, fixed = dim === "employee";
+  const rows = many[0].groups.map((g) => ({ g, all: many.map((m) => m.groups.find((x) => x.key === g.key)) })), size = 25, fixed = PEOPLE.includes(dim);
   let sort = -1, up = true, page = 0, find = "";
   const box = h("div"), search = rows.length > 10 && h("input", { type: "search", "aria-label": `Find in ${result.group_name}`, placeholder: `Find ${result.group_name.toLowerCase()}`, oninput: (e) => { find = e.target.value.trim().toLowerCase(); page = 0; draw(); } });
   const by = (i) => { if (sort === i) up = !up; else { sort = i; up = i === 0; } page = 0; draw(); };
@@ -69,7 +70,7 @@ function dataTable(result, drill) {
     const pages = Math.max(1, Math.ceil(list.length / size)), heads = [result.group_name, ...many.map((m) => m.name)];
     put(box, h("div.panel.table", {}, h("table", {}, h("thead", {}, h("tr", {}, heads.map((x, i) => h("th", { scope: "col", class: i ? "num" : "", "aria-sort": sort === i ? (up ? "ascending" : "descending") : null }, fixed && i ? x : h("button.sort", { type: "button", onclick: () => by(i) }, x, h("span", { "aria-hidden": "true" }, sort === i ? (up ? "▲" : "▼") : "↕")))))),
       h("tbody", {}, list.length ? list.slice(page * size, (page + 1) * size).map((r) => h("tr", {}, h("td", { "data-label": heads[0] }, r.g.label), many.map((m, i) => h("td.num", { "data-label": m.name }, cell(m, r.all[i]), r.all[i]?.previous && h("small.muted.block", {}, `before: ${r.all[i].previous.text}${r.all[i].change.text && r.all[i].change.difference ? ` (${r.all[i].change.text})` : ""}${r.all[i].change.small ? ", few cases" : ""}`), m.unit === "percent" && r.all[i]?.n > 0 && h("small.muted", {}, ` ${r.all[i].numerator} of ${r.all[i].denominator}`), m.unit === "minutes" && r.all[i]?.n > 0 && h("small.muted", {}, ` of ${r.all[i].n}`))))) : h("tr", {}, h("td", { colspan: heads.length }, "Nothing found."))),
-      h("tfoot", {}, h("tr", {}, h("td", { "data-label": "" }, h("b", {}, "All together")), many.map((m) => h("td.num", { "data-label": m.name }, cell(m, m.total))))))),
+      h("tfoot", {}, h("tr", {}, h("td", { "data-label": "" }, h("b", {}, "All together")), many.map((m) => h("td.num", { "data-label": m.name }, cell(m, m.total), delta(m))))))),
       pages > 1 && h("div.pages", {}, h("button.btn.small.quiet", { type: "button", disabled: !page, onclick: () => { page--; draw(); } }, "Back"), `Page ${page + 1} of ${pages}`, h("button.btn.small.quiet", { type: "button", disabled: page + 1 >= pages, onclick: () => { page++; draw(); } }, "Next")));
   };
   draw();
@@ -81,7 +82,7 @@ function chart(section, drill) {
   const { result, title } = section, series = result.metrics.map((m, i) => ({ ...m, slot: i })), time = ["day", "week", "month"].includes(result.group_by);
   if (result.chart === "kpi") return tiles(result, drill);
   if (result.chart === "table") return dataTable(result, drill);
-  if (series.every((m) => m.groups.every((g) => !g.value && !g.previous?.value))) return series.some((m) => m.total.text === "Not shown" || m.groups.some((g) => g.text === "Not shown")) ? empty("There are figures for this period that your role cannot be shown, because they would point to single bills.", "lock") : empty("Nothing was recorded for this period and these filters.", "chart");
+  if (series.every((m) => m.groups.every((g) => !g.n && !g.previous?.n))) return series.some((m) => m.total.text === "Not shown" || m.groups.some((g) => g.text === "Not shown")) ? empty("There are figures for this period that your role cannot be shown, because they would point to single bills.", "lock") : empty("Nothing was recorded for this period and these filters.", "chart");
   if (result.chart === "donut") return h("div.multiples", {}, series.map((m) => h("figure", {}, series.length > 1 && h("figcaption", {}, m.name), donut(m, { pick: drill }))));
   const sets = [];                                                      // one unit per axis, and never more than three metrics in one picture
   for (const m of series) { const set = sets.find((x) => x[0].unit === m.unit && series.filter((y) => y.unit === m.unit).length <= 3); if (set) set.push(m); else sets.push([m]); }
@@ -101,9 +102,9 @@ function which(list, drill) {
 }
 
 function sectionView(doc, section, n, single) {
-  const drill = (m, g) => records(doc, n, m, g), body = h("div.section-body", {}, chart(section, drill)), result = section.result, plain = result.chart === "kpi" && !single;
+  const drill = (m, g) => records(doc, n, m, g), result = section.result, picture = () => [single && result.group_by && result.comparison && result.chart !== "table" && h("div.totals", {}, tiles(result, drill)), chart(section, drill)], body = h("div.section-body", {}, picture()), plain = result.chart === "kpi" && !single;
   let table = false;
-  const flip = result.chart !== "table" && h("button.icon", { type: "button", "aria-label": `Show ${section.title} as a table`, title: "Show as a table", "aria-pressed": "false", onclick: () => { table = !table; flip.setAttribute("aria-pressed", String(table)); put(body, table ? dataTable(result, drill) : chart(section, drill)); } }, icon("table", 19));
+  const flip = result.chart !== "table" && h("button.icon", { type: "button", "aria-label": `Show ${section.title} as a table`, title: "Show as a table", "aria-pressed": "false", onclick: () => { table = !table; flip.setAttribute("aria-pressed", String(table)); put(body, table ? dataTable(result, drill) : picture()); } }, icon("table", 19));
   const small = result.metrics.filter((m) => m.change?.small).length;
   const left = result.metrics.filter((m) => m.left_out.length);
   return h("section.panel.section", { class: plain ? "wide" : "", "aria-label": section.title }, h("header", {}, h("h2", {}, section.title), h("div", {}, flip, h("button.icon", { type: "button", "aria-label": `How ${section.title} is calculated`, title: "How this is calculated", onclick: () => about(result.metrics, result) }, icon("info", 19)))),
@@ -211,7 +212,7 @@ async function build(q, current) {
     const parts = s.group && !time && picked.every((m) => ["count", "inr"].includes(m.unit) && !m.overlapping.includes(s.group));
     const charts = [["auto", "Automatic"], !s.group && ["kpi", "Key figures"], s.group && ["bar", "Bars"], time && ["line", "Lines"], parts && ["donut", "Donut"], ["table", "Table"]].filter(Boolean);
     if (!charts.some(([k]) => k === s.chart)) s.chart = "auto";
-    const sorts = [["auto", "Usual order"], ["name", "By name"], s.group !== "employee" && ["highest", "Highest first"], s.group !== "employee" && ["lowest", "Lowest first"]].filter(Boolean);
+    const sorts = [["auto", "Usual order"], ["name", "By name"], !PEOPLE.includes(s.group) && ["highest", "Highest first"], !PEOPLE.includes(s.group) && ["lowest", "Lowest first"]].filter(Boolean);
     if (!s.group || time || !sorts.some(([k]) => k === s.sort)) s.sort = "auto";
     const months = picked.some((m) => m.months_only), ranges = Object.entries(book.ranges).filter(([k]) => !months || k === "last_month" || k === "custom");
     if (!ranges.some(([k]) => k === s.range)) s.range = "last_month";

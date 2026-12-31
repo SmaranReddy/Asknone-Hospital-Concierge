@@ -54,7 +54,7 @@ Optional and off by default, as everywhere (`llm_client.py`). The demo command r
 | | It may | It gets | It may not |
 |---|---|---|---|
 | Understanding | Choose from the person's own metrics, periods, groupings, departments, categories, when the rules found nothing | The question. Never one with a record number, a phone number, or a word that is part of a patient's or employee's name here | Write SQL, choose the hospital, or name anything outside the lists. Its answer is checked like any other specification |
-| Wording | Put finished figures into sentences | Finished figures and department names. Not the question, no names of people | Use a figure that is not in the report, name a cause, judge. Such a text is dropped and the calculated sentence is shown |
+| Wording | Put finished figures into sentences | Finished figures and department names. Not the question. A report by employee or by doctor is never sent, so no names of people | Use a figure that is not in the report, name a cause, judge. Such a text is dropped and the calculated sentence is shown |
 
 The screen says which it was: "Calculated" or "Wording by AI". Without the model, after a timeout or an unusable answer, everything works with the rules. Tested with recorded and hostile answers. **It was not run against the live Claude API.**
 

@@ -1,6 +1,21 @@
 # Test Report
 
-## Current baseline (29 Dec 2026: sign-in with a user ID and a password, ADR-025; chat without a code, ADR-026)
+## Current baseline (30 Dec 2026: AskNone Intelligence, ADR-027)
+
+| Kind | Command | Result |
+|---|---|---|
+| Complete suite, PostgreSQL 18.4 | every module in its own process, seven at a time | **2,061 tests, 0 failures, 0 skipped** (1,478 plus 583 repeated on PostgreSQL), 9.5 minutes |
+| Intelligence, Chromium: overview, ask, build, saved, exports, roles, layout | `tests/browser/intelligence_smoke.py` | 16, 21, 11, 8, 4, 11 and 13 checks, all passed |
+| Patient journey, chat, desk; roles, tenants, layout; every button; Chromium | `tests/browser/hospital_demo_smoke.py` | 47/47, 43/43, 19/19 |
+| Sign-in for every account | `tests/browser/password_login_smoke.py` | 34/34 staff page, 16/16 administration screens |
+| Administration, Chromium | `admin_smoke.py`; `admin_workflows.py platform hospital` at 1400, 820 and 390 px | 15/15; 42, 43 and 43, no problem |
+| Files opened by other programs | openpyxl, pypdf | Excel and CSV hold the same values; billing amounts readable in the PDF |
+
+- Expected menus in two older browser checks were changed, because the menus have a new page. Nothing else in them.
+- Not run: the live Claude API, WebKit, a second computer, large amounts of data.
+- Every number of the metric tests was worked out by hand from a fixture of five requests, not copied from the program.
+
+## Earlier baseline (29 Dec 2026: sign-in with a user ID and a password, ADR-025; chat without a code, ADR-026)
 
 | Kind | Command | Result |
 |---|---|---|

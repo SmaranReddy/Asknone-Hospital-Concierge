@@ -150,7 +150,7 @@ def ended(person, why):
 
 def platform(browser):
     one, two, new = Person(browser, "root-one", True), Person(browser, "root-two", True), "Sunset Hospital (synthetic)"
-    check("a platform administrator sees hospitals, administrators and the audit, and no page with patients", one.pages(3) == ["Hospitals", "Platform administrators", "Audit history"])
+    check("a platform administrator sees hospitals, usage, administrators and the audit, and no page with patients", one.pages(4) == ["Hospitals", "Usage", "Platform administrators", "Audit history"])
     one.tick("Create a hospital")
     one.fill("Short ID (small letters, digits, hyphens)", "Not Valid!")
     one.fill("Name", new)
@@ -284,7 +284,7 @@ def platform(browser):
 def hospital(browser):
     admin, approver = Person(browser, "admin-a"), Person(browser, "approver-a")
     if SIZE != "desktop":
-        check("every page fits the window", not any((admin.go(n), admin.over())[1] for n in ("Overview", "Employees", "Access requests", "Departments", "Roles", "Audit history")))
+        check("every page fits the window", not any((admin.go(n), admin.over())[1] for n in ("Overview", "Employees", "Access requests", "Departments", "Roles", "Audit history", "Intelligence")))
     admin.go("Departments")
     admin.fill("New department", "Audiology (demo)")
     admin.press("Add department")
@@ -470,7 +470,7 @@ def hospital(browser):
             approver.menu(False)
         expect(approver.main.get_by_role("heading", name=name)).to_be_visible()
     switch(NAME_B)
-    expect(approver.side.locator("label[data-baseweb=radio]")).to_have_count(6)
+    expect(approver.side.locator("label[data-baseweb=radio]")).to_have_count(7)
     approver.go("Employees")
     check("at hospital B: its administrator, with its people and none of hospital A", bool(approver.options("Manage an employee", "ST-B01")) and not approver.options("Manage an employee", "ST-A01"))
     approver.fill("Search by name, ID, login or role", "typed at hospital B")

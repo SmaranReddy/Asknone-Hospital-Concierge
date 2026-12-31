@@ -248,6 +248,17 @@ class Rights(Intel):
         self.assertIsNone(self.total("ceo", "amount_billed", first="2026-10-01", last="2026-10-31")["value"])
         self.assertEqual(self.total("finance", "amount_billed", first="2026-10-01", last="2026-10-31")["value"], 77777)
 
+    def test_billing_is_compared_by_whole_months(self):
+        """30 days before November begin on 2 October: taken from the figure for October, that would give away the bills of the 1st."""
+        got = self.run_("ceo", "amount_billed", first="2026-11-01", last="2026-11-30", comparison="previous")["sections"][0]["result"]
+        self.assertEqual((got["comparison"]["first"], got["comparison"]["last"]), ("2026-10-01", "2026-10-31"))
+        self.assertNotIn("77777", json.dumps(got))
+        self.run_("ceo", "amount_billed", first="2026-12-01", last="2026-12-31", expect_=422)            # not over yet
+
+    def test_people_are_not_ranked(self):
+        for by, metric in (("doctor", "visits"), ("employee", "owned_requests")):
+            self.assertIn("not a ranking", self.run_("gm", metric, group_by=by, sort="highest", expect_=422)["detail"])
+
     def test_a_hidden_month_is_not_a_zero(self):
         self.assertEqual(self.total("ceo", "bills_issued", first="2026-10-01", last="2026-10-31"), {"value": None, "n": 0, "text": "Not shown"})
         m = self.run_("ceo", "bills_issued", first="2026-10-01", last="2026-11-30", group_by="month")["sections"][0]["result"]["metrics"][0]
